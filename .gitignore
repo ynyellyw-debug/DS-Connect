@@ -1,0 +1,32 @@
+# Dependencies & build artifacts
+node_modules/
+dist/
+dist-ssr/
+src-tauri/target/
+src-tauri/gen/schemas/
+
+# Environment, secrets & runtime user data
+.env
+.env.*
+*.local
+profiles.json
+*.json.tmp
+
+# Binaries, installers & drivers (distribute via GitHub Releases)
+*.exe
+*.msi
+*.dll
+*.sys
+*.pdb
+*.zip
+*.7z
+
+# Personal media, notes & scratch design assets
+*.mp4
+*.mov
+*.mkv
+*.avi
+cmd run.txt
+design-demos/
+.DS_Store
+Thumbs.db

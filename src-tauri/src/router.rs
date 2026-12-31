@@ -1,0 +1,2509 @@
+use std::collections::VecDeque;
+use std::path::PathBuf;
+use std::sync::mpsc;
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, Emitter};
+use vigem_client::{Client as VigemClient, DS4Report, DualShock4Wired, TargetId};
+
+use crate::bumpers::{BumperConfig, BumperOutput, BumperState};
+use crate::dsp::{
+    compute_rim_gains, denormalize_u8, normalize_axis, quantize_norm, StickCalibration, StickConfig,
+    StickFilterState, StickOutput, RIM_CAL_SECTORS,
+};
+use crate::dualsense::{
+    build_led_output_report, build_motor_quiesce_report, build_trigger_stop_report,
+    evaluate_lightbar_rgb, firmware_dt_secs, is_dualsense_pid, parse_firmware_info_report,
+    parse_imu_calibration_report, parse_input_report, DualSenseFirmwareInfo, DualSenseInput,
+    ImuFactoryCalibration, LightbarConfig, Transport, SONY_VID,
+};
+use crate::gyro::{
+    emit_mouse_delta, fuse_stick_with_gyro, GyroCalibration, GyroCalibrationSession,
+    GyroCalibrationSnapshot, GyroConfig, GyroOutput, GyroOutputMode, GyroProcessor,
+};
+use crate::profiles::{default_store_path, load_from_path, save_to_path, ProfileStore};
+use crate::triggers::{
+    PhysicalTriggerStop, TriggerConfig, TriggerOutput, TriggerState,
+};
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum OutputMode {
+    VirtualDs4,
+    NativePassThrough,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum StickSide {
+    Left,
+    Right,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProfileState {
+    pub name: String,
+    pub output_mode: OutputMode,
+    pub left_stick: StickConfig,
+    pub right_stick: StickConfig,
+    #[serde(default)]
+    pub left_trigger: TriggerConfig,
+    #[serde(default)]
+    pub right_trigger: TriggerConfig,
+    #[serde(default)]
+    pub left_bumper: BumperConfig,
+    #[serde(default)]
+    pub right_bumper: BumperConfig,
+    #[serde(default)]
+    pub gyro: GyroConfig,
+    #[serde(default)]
+    pub lightbar: LightbarConfig,
+}
+
+impl Default for ProfileState {
+    fn default() -> Self {
+        Self {
+            name: "Steady Beam Treshold 1".to_string(),
+            output_mode: OutputMode::VirtualDs4,
+            left_stick: StickConfig::default(),
+            right_stick: StickConfig::default(),
+            left_trigger: TriggerConfig::default(),
+            right_trigger: TriggerConfig::default(),
+            left_bumper: BumperConfig::default(),
+            right_bumper: BumperConfig::default(),
+            gyro: GyroConfig::default(),
+            lightbar: LightbarConfig::default(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+pub struct WaveSample {
+    pub rx: i8,
+    pub ry: i8,
+    pub fx: i8,
+    pub fy: i8,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum CalibrationPhase {
+    Idle,
+    Neutral,
+    Cardinal,
+    RimSweep,
+    Done,
+}
+
+impl Default for CalibrationPhase {
+    fn default() -> Self {
+        Self::Idle
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CalibrationSnapshot {
+    pub active_side: Option<StickSide>,
+    pub phase: CalibrationPhase,
+    pub neutral_progress: f64,
+    pub jitter_x_lsb: f64,
+    pub jitter_y_lsb: f64,
+    pub sampled_cx: f64,
+    pub sampled_cy: f64,
+    pub cardinal_step: u8,
+    pub cardinal_done: [bool; 4],
+    pub cardinal_min_x: f64,
+    pub cardinal_max_x: f64,
+    pub cardinal_min_y: f64,
+    pub cardinal_max_y: f64,
+    pub cardinal_holding: bool,
+    pub rim_max: Vec<f64>,
+    pub rim_coverage_pct: f64,
+    pub err_before_pct: f64,
+    pub err_after_pct: f64,
+}
+
+impl Default for CalibrationSnapshot {
+    fn default() -> Self {
+        Self {
+            active_side: None,
+            phase: CalibrationPhase::Idle,
+            neutral_progress: 0.0,
+            jitter_x_lsb: 0.0,
+            jitter_y_lsb: 0.0,
+            sampled_cx: 128.0,
+            sampled_cy: 128.0,
+            cardinal_step: 0,
+            cardinal_done: [false; 4],
+            cardinal_min_x: 0.0,
+            cardinal_max_x: 255.0,
+            cardinal_min_y: 0.0,
+            cardinal_max_y: 255.0,
+            cardinal_holding: false,
+            rim_max: vec![0.0; RIM_CAL_SECTORS],
+            rim_coverage_pct: 0.0,
+            err_before_pct: 0.0,
+            err_after_pct: 0.0,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct CalibrationSession {
+    pub side: StickSide,
+    pub phase: CalibrationPhase,
+    neutral_target: u32,
+    neutral_count: u32,
+    sum_x: f64,
+    sum_y: f64,
+    n_min_x: u8,
+    n_max_x: u8,
+    n_min_y: u8,
+    n_max_y: u8,
+    pub sampled_cx: f64,
+    pub sampled_cy: f64,
+    pub cardinal_step: u8,
+    pub cardinal_done: [bool; 4],
+    pub cardinal_holding: bool,
+    pub cardinal_min_x: f64,
+    pub cardinal_max_x: f64,
+    pub cardinal_min_y: f64,
+    pub cardinal_max_y: f64,
+    pub rim_max: [f64; RIM_CAL_SECTORS],
+}
+
+impl CalibrationSession {
+    pub fn start(side: StickSide, neutral_target: u32) -> Self {
+        Self {
+            side,
+            phase: CalibrationPhase::Neutral,
+            neutral_target: neutral_target.max(16),
+            neutral_count: 0,
+            sum_x: 0.0,
+            sum_y: 0.0,
+            n_min_x: 255,
+            n_max_x: 0,
+            n_min_y: 255,
+            n_max_y: 0,
+            sampled_cx: 128.0,
+            sampled_cy: 128.0,
+            cardinal_step: 0,
+            cardinal_done: [false; 4],
+            cardinal_holding: false,
+            cardinal_min_x: 128.0,
+            cardinal_max_x: 128.0,
+            cardinal_min_y: 128.0,
+            cardinal_max_y: 128.0,
+            rim_max: [0.0; RIM_CAL_SECTORS],
+        }
+    }
+
+    pub fn push_sample(&mut self, rx: u8, ry: u8) {
+        let fx = rx as f64;
+        let fy = ry as f64;
+        match self.phase {
+            CalibrationPhase::Neutral => {
+                self.sum_x += fx;
+                self.sum_y += fy;
+                self.n_min_x = self.n_min_x.min(rx);
+                self.n_max_x = self.n_max_x.max(rx);
+                self.n_min_y = self.n_min_y.min(ry);
+                self.n_max_y = self.n_max_y.max(ry);
+                self.neutral_count += 1;
+                self.sampled_cx = self.sum_x / self.neutral_count as f64;
+                self.sampled_cy = self.sum_y / self.neutral_count as f64;
+                if self.neutral_count >= self.neutral_target {
+                    self.cardinal_min_x = self.sampled_cx;
+                    self.cardinal_max_x = self.sampled_cx;
+                    self.cardinal_min_y = self.sampled_cy;
+                    self.cardinal_max_y = self.sampled_cy;
+                    self.cardinal_step = 0;
+                    self.cardinal_holding = false;
+                    self.phase = CalibrationPhase::Cardinal;
+                }
+            }
+            CalibrationPhase::Cardinal => {
+                match self.cardinal_step {
+                    0 => {
+                        // Right (+X)
+                        if fx - self.sampled_cx >= 65.0 {
+                            self.cardinal_holding = true;
+                            self.cardinal_max_x = self.cardinal_max_x.max(fx);
+                        } else if self.cardinal_holding && fx - self.sampled_cx <= 28.0 {
+                            self.cardinal_done[0] = true;
+                            self.cardinal_holding = false;
+                            self.cardinal_step = 1;
+                        }
+                    }
+                    1 => {
+                        // Down (+Y)
+                        if fy - self.sampled_cy >= 65.0 {
+                            self.cardinal_holding = true;
+                            self.cardinal_max_y = self.cardinal_max_y.max(fy);
+                        } else if self.cardinal_holding && fy - self.sampled_cy <= 28.0 {
+                            self.cardinal_done[1] = true;
+                            self.cardinal_holding = false;
+                            self.cardinal_step = 2;
+                        }
+                    }
+                    2 => {
+                        // Left (-X)
+                        if self.sampled_cx - fx >= 65.0 {
+                            self.cardinal_holding = true;
+                            self.cardinal_min_x = self.cardinal_min_x.min(fx);
+                        } else if self.cardinal_holding && self.sampled_cx - fx <= 28.0 {
+                            self.cardinal_done[2] = true;
+                            self.cardinal_holding = false;
+                            self.cardinal_step = 3;
+                        }
+                    }
+                    _ => {
+                        // Up (-Y)
+                        if self.sampled_cy - fy >= 65.0 {
+                            self.cardinal_holding = true;
+                            self.cardinal_min_y = self.cardinal_min_y.min(fy);
+                        } else if self.cardinal_holding && self.sampled_cy - fy <= 28.0 {
+                            self.cardinal_done[3] = true;
+                            self.cardinal_holding = false;
+                            self.phase = CalibrationPhase::RimSweep;
+                        }
+                    }
+                }
+            }
+            CalibrationPhase::RimSweep => {
+                let min_x = if self.cardinal_min_x < self.sampled_cx - 40.0 {
+                    self.cardinal_min_x
+                } else {
+                    0.0
+                };
+                let max_x = if self.cardinal_max_x > self.sampled_cx + 40.0 {
+                    self.cardinal_max_x
+                } else {
+                    255.0
+                };
+                let min_y = if self.cardinal_min_y < self.sampled_cy - 40.0 {
+                    self.cardinal_min_y
+                } else {
+                    0.0
+                };
+                let max_y = if self.cardinal_max_y > self.sampled_cy + 40.0 {
+                    self.cardinal_max_y
+                } else {
+                    255.0
+                };
+                let nx = normalize_axis(fx, self.sampled_cx, min_x, max_x);
+                let ny = normalize_axis(fy, self.sampled_cy, min_y, max_y);
+                let r = nx.hypot(ny);
+                if r >= 0.55 {
+                    let deg = ny.atan2(nx).to_degrees().rem_euclid(360.0);
+                    let idx = (deg / (360.0 / RIM_CAL_SECTORS as f64)).floor() as usize
+                        % RIM_CAL_SECTORS;
+                    if r > self.rim_max[idx] {
+                        self.rim_max[idx] = r;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    pub fn advance(&mut self) {
+        match self.phase {
+            CalibrationPhase::Neutral => {
+                if self.neutral_count == 0 {
+                    self.sampled_cx = 128.0;
+                    self.sampled_cy = 128.0;
+                }
+                self.cardinal_min_x = self.sampled_cx;
+                self.cardinal_max_x = self.sampled_cx;
+                self.cardinal_min_y = self.sampled_cy;
+                self.cardinal_max_y = self.sampled_cy;
+                self.cardinal_step = 0;
+                self.cardinal_holding = false;
+                self.phase = CalibrationPhase::Cardinal;
+            }
+            CalibrationPhase::Cardinal => {
+                let s = self.cardinal_step as usize;
+                if s < 4 {
+                    self.cardinal_done[s] = true;
+                }
+                self.cardinal_holding = false;
+                if self.cardinal_step >= 3 {
+                    self.phase = CalibrationPhase::RimSweep;
+                } else {
+                    self.cardinal_step += 1;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    pub fn apply_to(&self, prev: &StickCalibration) -> StickCalibration {
+        let cx = if self.neutral_count > 0 {
+            (self.sampled_cx * 100.0).round() / 100.0
+        } else {
+            prev.center_x
+        };
+        let cy = if self.neutral_count > 0 {
+            (self.sampled_cy * 100.0).round() / 100.0
+        } else {
+            prev.center_y
+        };
+        let min_x = if self.cardinal_min_x < cx - 40.0 {
+            self.cardinal_min_x.round()
+        } else {
+            prev.min_x
+        };
+        let max_x = if self.cardinal_max_x > cx + 40.0 {
+            self.cardinal_max_x.round()
+        } else {
+            prev.max_x
+        };
+        let min_y = if self.cardinal_min_y < cy - 40.0 {
+            self.cardinal_min_y.round()
+        } else {
+            prev.min_y
+        };
+        let max_y = if self.cardinal_max_y > cy + 40.0 {
+            self.cardinal_max_y.round()
+        } else {
+            prev.max_y
+        };
+        let covered = self.rim_max.iter().filter(|&&r| r >= 0.55).count();
+        let (rim_gains, rim_cal_enabled) = if covered >= 8 {
+            let (gains, _, _) = compute_rim_gains(&self.rim_max);
+            (gains, true)
+        } else {
+            (prev.rim_gains.clone(), prev.rim_cal_enabled)
+        };
+        StickCalibration {
+            center_x: cx,
+            center_y: cy,
+            min_x,
+            max_x,
+            min_y,
+            max_y,
+            neutral_trim_x: 0.0,
+            neutral_trim_y: 0.0,
+            up_scale: prev.up_scale,
+            down_scale: prev.down_scale,
+            left_scale: prev.left_scale,
+            right_scale: prev.right_scale,
+            rim_cal_enabled,
+            rim_gains,
+        }
+    }
+
+    pub fn snapshot(&self) -> CalibrationSnapshot {
+        let covered = self.rim_max.iter().filter(|&&r| r >= 0.55).count();
+        let (_, err_before, err_after) = if covered >= 4 {
+            compute_rim_gains(&self.rim_max)
+        } else {
+            (Vec::new(), 0.0, 0.0)
+        };
+        CalibrationSnapshot {
+            active_side: Some(self.side),
+            phase: self.phase,
+            neutral_progress: (self.neutral_count as f64 / self.neutral_target as f64).min(1.0),
+            jitter_x_lsb: if self.neutral_count > 0 {
+                (self.n_max_x.saturating_sub(self.n_min_x)) as f64
+            } else {
+                0.0
+            },
+            jitter_y_lsb: if self.neutral_count > 0 {
+                (self.n_max_y.saturating_sub(self.n_min_y)) as f64
+            } else {
+                0.0
+            },
+            sampled_cx: self.sampled_cx,
+            sampled_cy: self.sampled_cy,
+            cardinal_step: self.cardinal_step,
+            cardinal_done: self.cardinal_done,
+            cardinal_min_x: self.cardinal_min_x,
+            cardinal_max_x: self.cardinal_max_x,
+            cardinal_min_y: self.cardinal_min_y,
+            cardinal_max_y: self.cardinal_max_y,
+            cardinal_holding: self.cardinal_holding,
+            rim_max: self.rim_max.to_vec(),
+            rim_coverage_pct: (covered as f64 / RIM_CAL_SECTORS as f64) * 100.0,
+            err_before_pct: err_before,
+            err_after_pct: err_after,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TelemetryFrame {
+    pub connected: bool,
+    pub transport: &'static str,
+    pub device_name: String,
+    pub polling_hz: u32,
+    #[serde(default)]
+    pub mcu_hz: u32,
+    #[serde(default)]
+    pub monitor_hz: u32,
+    #[serde(default)]
+    pub firmware_info: Option<DualSenseFirmwareInfo>,
+    pub vigem_available: bool,
+    pub hidhide_detected: bool,
+    pub output_mode: OutputMode,
+    pub active_profile: String,
+    pub raw_lx: u8,
+    pub raw_ly: u8,
+    pub raw_rx: u8,
+    pub raw_ry: u8,
+    pub raw_l2: u8,
+    pub raw_r2: u8,
+    pub left_out: StickOutput,
+    pub right_out: StickOutput,
+    pub left_wave: Vec<WaveSample>,
+    pub right_wave: Vec<WaveSample>,
+    pub left_trigger_out: TriggerOutput,
+    pub right_trigger_out: TriggerOutput,
+    pub left_bumper_out: BumperOutput,
+    pub right_bumper_out: BumperOutput,
+    #[serde(default)]
+    pub calibration: CalibrationSnapshot,
+    #[serde(default)]
+    pub gyro_out: GyroOutput,
+    #[serde(default)]
+    pub gyro_calibration: GyroCalibrationSnapshot,
+    #[serde(default)]
+    pub lightbar_rgb: [u8; 3],
+    #[serde(default = "default_neutral_buttons")]
+    pub raw_buttons: u16,
+    #[serde(default)]
+    pub raw_special: u8,
+    pub last_error: Option<String>,
+}
+
+fn default_neutral_buttons() -> u16 {
+    0x0008
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct UiEmitSig {
+    lx: u8,
+    ly: u8,
+    rx: u8,
+    ry: u8,
+    l2: u8,
+    r2: u8,
+    out_lx: u8,
+    out_ly: u8,
+    out_rx: u8,
+    out_ry: u8,
+    out_l2: u8,
+    out_r2: u8,
+    buttons: u16,
+    special: u8,
+    lightbar: [u8; 3],
+    connected: bool,
+    polling_hz: u32,
+}
+
+#[inline]
+fn ui_significant_change(prev: Option<&UiEmitSig>, next: &UiEmitSig) -> bool {
+    let Some(p) = prev else {
+        return true;
+    };
+    if p.connected != next.connected
+        || p.buttons != next.buttons
+        || p.special != next.special
+        || p.lightbar != next.lightbar
+        || p.out_lx != next.out_lx
+        || p.out_ly != next.out_ly
+        || p.out_rx != next.out_rx
+        || p.out_ry != next.out_ry
+        || p.out_l2 != next.out_l2
+        || p.out_r2 != next.out_r2
+        || p.l2.abs_diff(next.l2) >= 2
+        || p.r2.abs_diff(next.r2) >= 2
+    {
+        return true;
+    }
+    // Suppress +-1 LSB resting ADC flicker at idle so Chromium GPU stays idle instead of repainting 240+ FPS.
+    p.lx.abs_diff(next.lx) >= 2
+        || p.ly.abs_diff(next.ly) >= 2
+        || p.rx.abs_diff(next.rx) >= 2
+        || p.ry.abs_diff(next.ry) >= 2
+}
+
+#[inline]
+pub fn should_emit_ui_telemetry(
+    ui_active: bool,
+    ui_focused: bool,
+    changed: bool,
+    exact_same: bool,
+    elapsed: Duration,
+) -> bool {
+    if !ui_active {
+        return false;
+    }
+    if changed {
+        let min_gap_ms = if ui_focused { 16 } else { 160 };
+        return elapsed >= Duration::from_millis(min_gap_ms);
+    }
+    if exact_same {
+        let keepalive_ms = if ui_focused { 1000 } else { 2000 };
+        return elapsed >= Duration::from_millis(keepalive_ms);
+    }
+    let idle_ms = if ui_focused { 250 } else { 600 };
+    elapsed >= Duration::from_millis(idle_ms)
+}
+
+pub fn detect_monitor_refresh_hz() -> u32 {
+    #[cfg(target_os = "windows")]
+    unsafe {
+        use winapi::um::wingdi::DEVMODEW;
+        use winapi::um::winuser::{EnumDisplaySettingsW, ENUM_CURRENT_SETTINGS};
+        let mut dm: DEVMODEW = std::mem::zeroed();
+        dm.dmSize = std::mem::size_of::<DEVMODEW>() as u16;
+        if EnumDisplaySettingsW(std::ptr::null(), ENUM_CURRENT_SETTINGS, &mut dm) != 0 {
+            let hz = dm.dmDisplayFrequency;
+            if (24..=500).contains(&hz) {
+                return hz;
+            }
+        }
+        60
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        60
+    }
+}
+
+pub fn build_quick_profile(kind: &str) -> Option<ProfileState> {
+    match kind {
+        "casual" => Some(ProfileState {
+            name: "Casual Friendly (DS5)".to_string(),
+            output_mode: OutputMode::NativePassThrough,
+            left_stick: StickConfig {
+                deadzone: crate::dsp::DeadzoneConfig {
+                    mode: crate::dsp::DeadzoneMode::Radial,
+                    inner: 0.04,
+                    outer: 1.0,
+                    anti_inner: 0.0,
+                    anti_outer: 1.0,
+                },
+                rc_filter: crate::dsp::RcFilterConfig {
+                    enabled: false,
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+            right_stick: StickConfig {
+                deadzone: crate::dsp::DeadzoneConfig {
+                    mode: crate::dsp::DeadzoneMode::Radial,
+                    inner: 0.04,
+                    outer: 1.0,
+                    anti_inner: 0.0,
+                    anti_outer: 1.0,
+                },
+                rc_filter: crate::dsp::RcFilterConfig {
+                    enabled: false,
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+            left_trigger: TriggerConfig {
+                deadzone: crate::dsp::DeadzoneConfig {
+                    mode: crate::dsp::DeadzoneMode::Radial,
+                    inner: 0.02,
+                    outer: 1.0,
+                    anti_inner: 0.0,
+                    anti_outer: 1.0,
+                },
+                hair_mode: crate::triggers::HairTriggerMode::Off,
+                actuation_point: 0.12,
+                physical_stop: PhysicalTriggerStop::Off,
+                ..Default::default()
+            },
+            right_trigger: TriggerConfig {
+                deadzone: crate::dsp::DeadzoneConfig {
+                    mode: crate::dsp::DeadzoneMode::Radial,
+                    inner: 0.02,
+                    outer: 1.0,
+                    anti_inner: 0.0,
+                    anti_outer: 1.0,
+                },
+                hair_mode: crate::triggers::HairTriggerMode::Off,
+                actuation_point: 0.12,
+                physical_stop: PhysicalTriggerStop::Off,
+                ..Default::default()
+            },
+            left_bumper: BumperConfig {
+                stabilizer_enabled: false,
+                ..Default::default()
+            },
+            right_bumper: BumperConfig {
+                stabilizer_enabled: false,
+                ..Default::default()
+            },
+            gyro: GyroConfig {
+                enabled: false,
+                output_mode: GyroOutputMode::Off,
+                ..Default::default()
+            },
+            lightbar: LightbarConfig::default(),
+        }),
+        "fps_aa" => Some(ProfileState {
+            name: "FPS Aim Assist+".to_string(),
+            output_mode: OutputMode::VirtualDs4,
+            left_stick: StickConfig {
+                deadzone: crate::dsp::DeadzoneConfig {
+                    mode: crate::dsp::DeadzoneMode::Radial,
+                    inner: 0.02,
+                    outer: 1.0,
+                    anti_inner: 0.0,
+                    anti_outer: 1.0,
+                },
+                rc_filter: crate::dsp::RcFilterConfig {
+                    enabled: false,
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+            right_stick: StickConfig {
+                deadzone: crate::dsp::DeadzoneConfig {
+                    mode: crate::dsp::DeadzoneMode::Radial,
+                    inner: 0.011,
+                    outer: 1.0,
+                    anti_inner: 0.01,
+                    anti_outer: 1.0,
+                },
+                anti_jitter: 0.08,
+                aa_boost: 0.78,
+                x_scale: 0.96,
+                y_scale: 1.12,
+                rc_filter: crate::dsp::RcFilterConfig {
+                    enabled: true,
+                    mode: crate::dsp::FilterUiMode::Advanced,
+                    filter_value: -20,
+                    idle_value: 18,
+                    p1_vel: 5,
+                    p1_value: -20,
+                    p2_vel: 16,
+                    p2_value: -135,
+                    max_speed_value: -215,
+                    time_constant_ms: 5.8,
+                    micro_threshold: 0.0038,
+                },
+                snapback_filter: crate::dsp::SnapbackFilterConfig {
+                    enabled: true,
+                    mode: crate::dsp::FilterUiMode::Advanced,
+                    strength: 12,
+                    sensitivity: 12,
+                    time_ticks: 3,
+                    rc_filter: 10,
+                },
+                point_adjustment: crate::dsp::PointAdjustmentConfig {
+                    enabled: true,
+                    x_offset: 0.0,
+                    y_offset: 0.018,
+                    mode: crate::dsp::PointAdjMode::WhileFiring,
+                },
+                ..Default::default()
+            },
+            left_trigger: TriggerConfig {
+                hair_mode: crate::triggers::HairTriggerMode::Fixed,
+                actuation_point: 0.01,
+                deadzone: crate::dsp::DeadzoneConfig {
+                    mode: crate::dsp::DeadzoneMode::Radial,
+                    inner: 0.0,
+                    outer: 0.98,
+                    anti_inner: 0.0,
+                    anti_outer: 1.0,
+                },
+                ..Default::default()
+            },
+            right_trigger: TriggerConfig {
+                hair_mode: crate::triggers::HairTriggerMode::Fixed,
+                actuation_point: 0.01,
+                deadzone: crate::dsp::DeadzoneConfig {
+                    mode: crate::dsp::DeadzoneMode::Radial,
+                    inner: 0.0,
+                    outer: 0.98,
+                    anti_inner: 0.0,
+                    anti_outer: 1.0,
+                },
+                ..Default::default()
+            },
+            left_bumper: BumperConfig {
+                stabilizer_enabled: true,
+                press_deadzone_ms: 0.0,
+                anti_deadzone_ms: 8.0,
+                release_hold_ms: 4.0,
+                chatter_guard_ms: 0.0,
+                ..Default::default()
+            },
+            right_bumper: BumperConfig {
+                stabilizer_enabled: true,
+                press_deadzone_ms: 0.0,
+                anti_deadzone_ms: 10.0,
+                release_hold_ms: 6.0,
+                chatter_guard_ms: 0.0,
+                ..Default::default()
+            },
+            gyro: GyroConfig::default(),
+            lightbar: LightbarConfig::default(),
+        }),
+        _ => None,
+    }
+}
+
+pub struct RouterState {
+    pub store: ProfileStore,
+    pub store_path: PathBuf,
+    pub config_revision: u64,
+    pub ui_active: bool,
+    pub ui_focused: bool,
+    pub ui_wave_active: bool,
+    pub force_ui_emit: bool,
+    pub sim_lx: u8,
+    pub sim_ly: u8,
+    pub sim_rx: u8,
+    pub sim_ry: u8,
+    pub sim_l2: u8,
+    pub sim_r2: u8,
+    pub sim_l1: bool,
+    pub sim_r1: bool,
+    pub sim_gyro: [f64; 3],
+    pub reset_filter_req: bool,
+    /// Rolling buffer of recent genuine hardware (lx, ly, rx, ry) samples for sub-LSB Zero Center.
+    pub recent_raw_samples: VecDeque<(u8, u8, u8, u8)>,
+    pub calibration_session: Option<CalibrationSession>,
+    pub gyro_calibration_session: Option<GyroCalibrationSession>,
+    pub suspend_hid_until: Option<Instant>,
+    pub latest_telemetry: TelemetryFrame,
+}
+
+impl RouterState {
+    pub fn new(vigem_available: bool, hidhide_detected: bool) -> Self {
+        let store_path = default_store_path();
+        let store = load_from_path(&store_path);
+        let active = store.active().clone();
+        let left_out = active.left_stick.process(128, 128);
+        let right_out = active.right_stick.process(128, 128);
+        let mut t_state = TriggerState::default();
+        let left_trigger_out = active.left_trigger.process(0, &mut t_state);
+        let right_trigger_out = active.right_trigger.process(0, &mut t_state);
+        let left_bumper_out = BumperOutput::default();
+        let right_bumper_out = left_bumper_out;
+        let lightbar_rgb = evaluate_lightbar_rgb(&active.lightbar, 0.0, false, false);
+        let monitor_hz = detect_monitor_refresh_hz();
+        Self {
+            latest_telemetry: TelemetryFrame {
+                connected: false,
+                transport: "simulated",
+                device_name: "None".to_string(),
+                polling_hz: 0,
+                mcu_hz: 0,
+                monitor_hz,
+                firmware_info: None,
+                vigem_available,
+                hidhide_detected,
+                output_mode: active.output_mode,
+                active_profile: active.name,
+                raw_lx: 128,
+                raw_ly: 128,
+                raw_rx: 128,
+                raw_ry: 128,
+                raw_l2: 0,
+                raw_r2: 0,
+                left_out,
+                right_out,
+                left_wave: Vec::new(),
+                right_wave: Vec::new(),
+                left_trigger_out,
+                right_trigger_out,
+                left_bumper_out,
+                right_bumper_out,
+                calibration: CalibrationSnapshot::default(),
+                gyro_out: GyroOutput::default(),
+                gyro_calibration: GyroCalibrationSnapshot::default(),
+                lightbar_rgb,
+                raw_buttons: 0x0008,
+                raw_special: 0,
+                last_error: None,
+            },
+            store,
+            store_path,
+            config_revision: 1,
+            ui_active: true,
+            ui_focused: true,
+            ui_wave_active: false,
+            force_ui_emit: false,
+            sim_lx: 128,
+            sim_ly: 128,
+            sim_rx: 128,
+            sim_ry: 128,
+            sim_l2: 0,
+            sim_r2: 0,
+            sim_l1: false,
+            sim_r1: false,
+            sim_gyro: [0.0; 3],
+            reset_filter_req: false,
+            recent_raw_samples: VecDeque::with_capacity(256),
+            calibration_session: None,
+            gyro_calibration_session: None,
+            suspend_hid_until: None,
+        }
+    }
+
+    pub fn bump_revision(&mut self) {
+        self.config_revision = self.config_revision.wrapping_add(1);
+    }
+
+    pub fn persist_store(&self) -> Result<(), String> {
+        save_to_path(&self.store_path, &self.store)
+    }
+}
+
+pub fn check_hidhide_installed() -> bool {
+    std::path::Path::new(r"C:\Windows\System32\drivers\HidHide.sys").exists()
+}
+
+fn strip_win_verbatim_and_quotes(raw: &str) -> String {
+    let trimmed = raw.trim().trim_matches('"').trim();
+    trimmed
+        .strip_prefix(r"\\?\")
+        .unwrap_or(trimmed)
+        .to_string()
+}
+
+fn normalize_win_exe_path(raw: &str) -> String {
+    strip_win_verbatim_and_quotes(raw)
+        .replace('/', r"\")
+        .to_ascii_lowercase()
+}
+
+fn hidhide_app_list_contains(app_list_stdout: &str, exe_path: &str) -> bool {
+    let target = normalize_win_exe_path(exe_path);
+    if target.is_empty() {
+        return false;
+    }
+    app_list_stdout.lines().any(|line| {
+        let entry = line
+            .trim()
+            .strip_prefix("--app-reg")
+            .map(str::trim)
+            .unwrap_or_else(|| line.trim());
+        normalize_win_exe_path(entry) == target
+    })
+}
+
+fn hidhide_dev_list_has_dualsense(dev_list_stdout: &str) -> bool {
+    dev_list_stdout.lines().any(|line| {
+        let upper = line.to_ascii_uppercase();
+        upper.contains("VID_054C&PID_0CE6") || upper.contains("VID_054C&PID_0DF2")
+    })
+}
+
+fn dualsense_candidate_priority(usage_page: u16, usage: u16) -> u8 {
+    if usage_page == 0x0001 && (usage == 0x0005 || usage == 0x0004) {
+        0
+    } else if usage_page == 0x0001 {
+        1
+    } else {
+        2
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn read_hklm_program_files_roots() -> Vec<std::path::PathBuf> {
+    use std::ffi::OsString;
+    use std::os::windows::ffi::OsStringExt;
+    use winapi::shared::minwindef::HKEY;
+    use winapi::shared::winerror::ERROR_SUCCESS;
+    use winapi::um::winnt::{KEY_READ, REG_SZ};
+    use winapi::um::winreg::{
+        RegCloseKey, RegOpenKeyExW, RegQueryValueExW, HKEY_LOCAL_MACHINE,
+    };
+
+    let subkey: Vec<u16> = "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\0"
+        .encode_utf16()
+        .collect();
+    let mut hkey: HKEY = std::ptr::null_mut();
+    let rc = unsafe { RegOpenKeyExW(HKEY_LOCAL_MACHINE, subkey.as_ptr(), 0, KEY_READ, &mut hkey) };
+    let mut roots = Vec::new();
+    if rc == ERROR_SUCCESS as i32 && !hkey.is_null() {
+        for val_name in ["ProgramW6432Dir\0", "ProgramFilesDir\0", "ProgramFilesDir (x86)\0"] {
+            let wname: Vec<u16> = val_name.encode_utf16().collect();
+            let mut ty: u32 = 0;
+            let mut bytes: u32 = 0;
+            let q1 = unsafe {
+                RegQueryValueExW(
+                    hkey,
+                    wname.as_ptr(),
+                    std::ptr::null_mut(),
+                    &mut ty,
+                    std::ptr::null_mut(),
+                    &mut bytes,
+                )
+            };
+            if q1 == ERROR_SUCCESS as i32 && ty == REG_SZ && bytes >= 2 {
+                let mut buf = vec![0u16; (bytes as usize + 1) / 2];
+                let q2 = unsafe {
+                    RegQueryValueExW(
+                        hkey,
+                        wname.as_ptr(),
+                        std::ptr::null_mut(),
+                        &mut ty,
+                        buf.as_mut_ptr() as *mut u8,
+                        &mut bytes,
+                    )
+                };
+                if q2 == ERROR_SUCCESS as i32 {
+                    let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+                    let s = OsString::from_wide(&buf[..end]).to_string_lossy().into_owned();
+                    if !s.is_empty() && !s.starts_with(r"\\") {
+                        let pb = std::path::PathBuf::from(s);
+                        if !roots.contains(&pb) {
+                            roots.push(pb);
+                        }
+                    }
+                }
+            }
+        }
+        unsafe {
+            RegCloseKey(hkey);
+        }
+    }
+    roots
+}
+
+#[cfg(target_os = "windows")]
+fn hidhide_cli_path() -> Option<std::path::PathBuf> {
+    // Only trust HKLM ProgramFiles registry roots so user environment variables cannot hijack HidHideCLI.exe.
+    for root in read_hklm_program_files_roots() {
+        let p = root.join(r"Nefarius Software Solutions\HidHide\x64\HidHideCLI.exe");
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+    None
+}
+
+#[cfg(target_os = "windows")]
+fn run_hidhide_cli(cli: &std::path::Path, args: &[&str]) -> Result<String, String> {
+    use std::os::windows::process::CommandExt;
+    use std::process::{Command, Stdio};
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+    let mut child = Command::new(cli)
+        .args(args)
+        .creation_flags(CREATE_NO_WINDOW)
+        // Prevent HidHideCLI from waiting indefinitely on inherited non-interactive stdin
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("HidHideCLI spawn failed: {e}"))?;
+
+    let deadline = Instant::now() + Duration::from_secs(2);
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => {
+                let out = child
+                    .wait_with_output()
+                    .map_err(|e| format!("HidHideCLI output failed: {e}"))?;
+                let stdout = String::from_utf8_lossy(&out.stdout).to_string();
+                let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+                if out.status.success() {
+                    return Ok(stdout);
+                }
+                let msg = if !stderr.is_empty() {
+                    stderr
+                } else {
+                    stdout.trim().to_string()
+                };
+                return Err(if msg.is_empty() {
+                    format!("HidHideCLI exit {:?}", out.status.code())
+                } else {
+                    msg
+                });
+            }
+            Ok(None) => {
+                if Instant::now() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err("HidHideCLI timed out".to_string());
+                }
+                thread::sleep(Duration::from_millis(10));
+            }
+            Err(e) => return Err(format!("HidHideCLI wait failed: {e}")),
+        }
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn ensure_hidhide_exe_allowed(exe_path: &std::path::Path) -> Result<bool, String> {
+    let Some(cli) = hidhide_cli_path() else {
+        return Ok(false);
+    };
+    let clean_exe = strip_win_verbatim_and_quotes(&exe_path.to_string_lossy());
+    if clean_exe.is_empty() {
+        return Ok(false);
+    }
+    if let Ok(app_list) = run_hidhide_cli(&cli, &["--app-list"]) {
+        if hidhide_app_list_contains(&app_list, &clean_exe) {
+            return Ok(false);
+        }
+    }
+    run_hidhide_cli(&cli, &["--app-reg", &clean_exe])
+        .map(|_| true)
+        .map_err(|e| {
+            format!("DualSense tersembunyi oleh HidHide ({e}) — izinkan DS Connect di HidHide Client atau Run as Admin.")
+        })
+}
+
+#[cfg(target_os = "windows")]
+fn diagnose_hidhide_blocking(exe_path: &std::path::Path) -> Option<String> {
+    let cli = hidhide_cli_path()?;
+    let cloak = run_hidhide_cli(&cli, &["--cloak-state"]).ok()?;
+    if !cloak.to_ascii_lowercase().contains("--cloak-on") {
+        return None;
+    }
+    let devs = run_hidhide_cli(&cli, &["--dev-list"]).ok()?;
+    if !hidhide_dev_list_has_dualsense(&devs) {
+        return None;
+    }
+    let clean_exe = strip_win_verbatim_and_quotes(&exe_path.to_string_lossy());
+    let listed = run_hidhide_cli(&cli, &["--app-list"])
+        .ok()
+        .is_some_and(|list| hidhide_app_list_contains(&list, &clean_exe));
+    if !listed {
+        Some(
+            "DualSense diblokir HidHide — jalankan DS Connect sebagai Administrator atau tambahkan DS Connect.exe ke HidHide Client."
+                .to_string(),
+        )
+    } else {
+        Some(
+            "DualSense terdeteksi di HidHide (--cloak-on) — cabut-pasang USB DualSense atau restart service HidHide."
+                .to_string(),
+        )
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn ensure_hidhide_exe_allowed(_exe_path: &std::path::Path) -> Result<bool, String> {
+    Ok(false)
+}
+
+#[cfg(not(target_os = "windows"))]
+fn diagnose_hidhide_blocking(_exe_path: &std::path::Path) -> Option<String> {
+    None
+}
+
+fn try_open_dualsense(
+    api: &mut hidapi::HidApi,
+    active_dev: &mut Option<(hidapi::HidDevice, String)>,
+    imu_cal: &mut ImuFactoryCalibration,
+    fw_info: &mut Option<DualSenseFirmwareInfo>,
+) -> Result<bool, String> {
+    if let Err(e) = api.refresh_devices() {
+        return Err(format!("HID refresh failed: {e}"));
+    }
+    let mut candidates: Vec<&hidapi::DeviceInfo> = api
+        .device_list()
+        .filter(|d| d.vendor_id() == SONY_VID && is_dualsense_pid(d.product_id()))
+        .collect();
+    if candidates.is_empty() {
+        return Ok(false);
+    }
+    candidates.sort_by_key(|d| dualsense_candidate_priority(d.usage_page(), d.usage()));
+    let mut last_open_err: Option<String> = None;
+    for info in candidates {
+        match info.open_device(api) {
+            Ok(dev) => {
+                let _ = dev.set_blocking_mode(false);
+                let mut cal_buf = [0u8; 41];
+                cal_buf[0] = 0x05;
+                *imu_cal = match dev.get_feature_report(&mut cal_buf) {
+                    Ok(n) => parse_imu_calibration_report(&cal_buf[..n]).unwrap_or_default(),
+                    Err(_) => ImuFactoryCalibration::default(),
+                };
+                let mut fw_buf = [0u8; 64];
+                fw_buf[0] = 0x20;
+                *fw_info = match dev.get_feature_report(&mut fw_buf) {
+                    Ok(n) => parse_firmware_info_report(&fw_buf[..n]),
+                    Err(_) => None,
+                };
+                let quiesce_usb = build_motor_quiesce_report(Transport::Usb);
+                let _ = dev.write(&quiesce_usb);
+                let name = info
+                    .product_string()
+                    .unwrap_or("Sony DualSense")
+                    .to_string();
+                *active_dev = Some((dev, name));
+                return Ok(true);
+            }
+            Err(e) => {
+                last_open_err = Some(format!("DualSense open failed: {e}"));
+            }
+        }
+    }
+    Err(last_open_err.unwrap_or_default())
+}
+
+/// Applies independent Bumper (L1/R1) outputs strictly to DS4 L1 (0x0100) and R1 (0x0200) bits.
+pub fn apply_bumpers(base_buttons: u16, left: &BumperOutput, right: &BumperOutput) -> u16 {
+    let mut buttons = base_buttons & !(0x0100 | 0x0200);
+    if left.out_pressed {
+        buttons |= 0x0100;
+    }
+    if right.out_pressed {
+        buttons |= 0x0200;
+    }
+    buttons
+}
+
+/// Resolves hardware HID state cleanly: retains the last real hardware report on read timeouts
+/// instead of resetting sticks to (128, 128) and releasing held buttons.
+pub fn resolve_hw_input(
+    last_hw: &mut Option<DualSenseInput>,
+    latest_parsed: Option<DualSenseInput>,
+) -> Option<(DualSenseInput, bool)> {
+    if let Some(parsed) = latest_parsed {
+        *last_hw = Some(parsed);
+        Some((parsed, true))
+    } else {
+        last_hw.map(|prev| (prev, false))
+    }
+}
+
+/// Detects redundant USB overclock polls (e.g. 4000/8000 Hz hidusbf reading the same DualSense MCU frame)
+/// so stateful IIR stick/bumper/trigger filters step strictly once per genuine ADC conversion or button change.
+pub fn is_duplicate_mcu_sample(prev: Option<&DualSenseInput>, next: &DualSenseInput) -> bool {
+    let Some(p) = prev else {
+        return false;
+    };
+    next.sensor_timestamp.is_some()
+        && p.sensor_timestamp == next.sensor_timestamp
+        && p.seq_number == next.seq_number
+        && p.lx == next.lx
+        && p.ly == next.ly
+        && p.rx == next.rx
+        && p.ry == next.ry
+        && p.l2 == next.l2
+        && p.r2 == next.r2
+        && p.ds4_buttons == next.ds4_buttons
+        && p.ds4_special == next.ds4_special
+}
+
+/// Submits digital button/trigger edges with zero delay while pacing analog-only updates to >=350 us (~2850 Hz ceiling)
+/// so 1000 Hz USB SOF jitter never drops frames while 4000-8000 Hz overclock never floods ViGEmBus kernel IOCTLs.
+pub fn should_submit_vigem_report(
+    prev: Option<&DS4Report>,
+    next: &DS4Report,
+    elapsed_since_submit: Duration,
+) -> bool {
+    match prev {
+        None => true,
+        Some(p) if p == next => false,
+        Some(p)
+            if p.buttons != next.buttons
+                || p.special != next.special
+                || p.trigger_l != next.trigger_l
+                || p.trigger_r != next.trigger_r =>
+        {
+            true
+        }
+        Some(_) => elapsed_since_submit >= Duration::from_micros(350),
+    }
+}
+
+/// Applies triggers strictly to DS4 L2/R2 bits (0x0400/0x0800) & analog bytes.
+pub fn apply_triggers(
+    base_buttons: u16,
+    left: &TriggerOutput,
+    right: &TriggerOutput,
+) -> (u16, u8, u8) {
+    let mut buttons = base_buttons & !(0x0400 | 0x0800);
+    if left.actuated {
+        buttons |= 0x0400;
+    }
+    if right.actuated {
+        buttons |= 0x0800;
+    }
+    (buttons, left.out_u8, right.out_u8)
+}
+
+/// Fuses gyro stick deflection into post-DSP Right Stick output & updates quantized DS4 u8 bytes.
+pub fn apply_right_gyro_fusion(
+    right_cfg: &StickConfig,
+    gyro_cfg: &GyroConfig,
+    right_out: &mut StickOutput,
+    gyro_out: &GyroOutput,
+) {
+    if !gyro_out.active || gyro_out.route_mode != GyroOutputMode::StickFusion {
+        return;
+    }
+    let (fx, fy) = fuse_stick_with_gyro(
+        right_out.out_norm_x,
+        right_out.out_norm_y,
+        gyro_out.stick_dx,
+        gyro_out.stick_dy,
+        gyro_cfg.stick_blend_mode,
+        gyro_cfg.stick_anti_deadzone,
+    );
+    let qx = quantize_norm(fx, right_cfg.quantization_bits);
+    let qy = quantize_norm(fy, right_cfg.quantization_bits);
+    right_out.out_norm_x = qx;
+    right_out.out_norm_y = qy;
+    right_out.r_final = qx.hypot(qy).min(1.0);
+    right_out.out_u8_x = denormalize_u8(qx);
+    right_out.out_u8_y = denormalize_u8(qy);
+}
+
+/// Guards Win32 SendInput mouse deltas strictly to connected physical DualSense IMU frames.
+pub fn should_emit_os_mouse(connected: bool, has_imu: bool) -> bool {
+    connected && has_imu
+}
+
+fn boost_input_thread_priority() {
+    #[cfg(target_os = "windows")]
+    unsafe {
+        use std::ffi::c_void;
+        use winapi::um::libloaderapi::{GetModuleHandleA, GetProcAddress, LoadLibraryExA};
+        use winapi::um::processthreadsapi::{
+            GetCurrentProcess, GetCurrentThread, SetPriorityClass, SetThreadPriority,
+        };
+        use winapi::um::timeapi::timeBeginPeriod;
+        use winapi::um::winbase::{HIGH_PRIORITY_CLASS, THREAD_PRIORITY_TIME_CRITICAL};
+        const LOAD_LIBRARY_SEARCH_SYSTEM32: u32 = 0x0000_0800;
+        // Lock 1.0 ms Windows kernel timer resolution so Balanced power plan never stretches HID waits to 15.6 ms.
+        timeBeginPeriod(1);
+        SetPriorityClass(GetCurrentProcess(), HIGH_PRIORITY_CLASS);
+        SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL as i32);
+
+        // Disable Windows 11 EcoQoS throttling for process & HID engine thread when minimized behind fullscreen games.
+        #[repr(C)]
+        struct PowerThrottlingState {
+            version: u32,
+            control_mask: u32,
+            state_mask: u32,
+        }
+        let mut pts = PowerThrottlingState {
+            version: 1,
+            control_mask: 1, // PROCESS_POWER_THROTTLING_EXECUTION_SPEED
+            state_mask: 0,
+        };
+        let k32 = GetModuleHandleA(b"kernel32.dll\0".as_ptr() as *const i8);
+        if !k32.is_null() {
+            type SetInfoFn = unsafe extern "system" fn(*mut c_void, u32, *const c_void, u32) -> i32;
+            let p_proc = GetProcAddress(k32, b"SetProcessInformation\0".as_ptr() as *const i8);
+            if !p_proc.is_null() {
+                let f: SetInfoFn = std::mem::transmute(p_proc);
+                let _ = f(
+                    GetCurrentProcess() as *mut c_void,
+                    4, // ProcessPowerThrottling
+                    &pts as *const _ as *const c_void,
+                    std::mem::size_of::<PowerThrottlingState>() as u32,
+                );
+            }
+            let p_thr = GetProcAddress(k32, b"SetThreadInformation\0".as_ptr() as *const i8);
+            if !p_thr.is_null() {
+                let f: SetInfoFn = std::mem::transmute(p_thr);
+                let _ = f(
+                    GetCurrentThread() as *mut c_void,
+                    3, // ThreadPowerThrottling
+                    &mut pts as *mut _ as *mut c_void,
+                    std::mem::size_of::<PowerThrottlingState>() as u32,
+                );
+            }
+        }
+
+        // Request MMCSS "Games" real-time multimedia scheduling on kernel audio/input class (System32 only).
+        let avrt = LoadLibraryExA(
+            b"avrt.dll\0".as_ptr() as *const i8,
+            std::ptr::null_mut(),
+            LOAD_LIBRARY_SEARCH_SYSTEM32,
+        );
+        if !avrt.is_null() {
+            type AvSetMmFn = unsafe extern "system" fn(*const u16, *mut u32) -> *mut c_void;
+            let p_av = GetProcAddress(avrt, b"AvSetMmThreadCharacteristicsW\0".as_ptr() as *const i8);
+            if !p_av.is_null() {
+                let f: AvSetMmFn = std::mem::transmute(p_av);
+                let task: [u16; 6] = [b'G' as u16, b'a' as u16, b'm' as u16, b'e' as u16, b's' as u16, 0];
+                let mut idx: u32 = 0;
+                let _ = f(task.as_ptr(), &mut idx);
+            }
+        }
+    }
+}
+
+fn lower_ipc_thread_priority() {
+    #[cfg(target_os = "windows")]
+    unsafe {
+        use winapi::um::processthreadsapi::{GetCurrentThread, SetThreadPriority};
+        use winapi::um::winbase::THREAD_PRIORITY_BELOW_NORMAL;
+        SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL as i32);
+    }
+}
+
+pub fn spawn_engine_thread(app: AppHandle, state: Arc<Mutex<RouterState>>) {
+    let (ui_tx, ui_rx) = mpsc::sync_channel::<TelemetryFrame>(1);
+    let _ = thread::Builder::new()
+        .name("ds5-telemetry-ipc".to_string())
+        .spawn(move || {
+            lower_ipc_thread_priority();
+            while let Ok(frame) = ui_rx.recv() {
+                let _ = app.emit("telemetry-frame", &frame);
+            }
+        });
+
+    thread::Builder::new()
+        .name("ds5-dsp-loop".to_string())
+        .spawn(move || {
+            // Exceed game (-high) thread scheduling & lock 1ms kernel timer so HID->DSP->ViGEm never stalls.
+            boost_input_thread_priority();
+
+            let mut hidhide_ok = check_hidhide_installed();
+            let mut hidhide_blocked_msg: Option<String> = None;
+            let mut hidhide_checked_while_disconnected = false;
+            if hidhide_ok {
+                if let Ok(exe) = std::env::current_exe() {
+                    if let Err(e) = ensure_hidhide_exe_allowed(&exe) {
+                        hidhide_blocked_msg = Some(e);
+                    }
+                }
+            }
+
+            let mut hid_init_err: Option<String> = None;
+            let mut hid = match hidapi::HidApi::new() {
+                Ok(api) => Some(api),
+                Err(e) => {
+                    hid_init_err = Some(format!("HID init failed: {e}"));
+                    None
+                }
+            };
+            let mut hid_scan_err: Option<String> = None;
+            let mut active_dev: Option<(hidapi::HidDevice, String)> = None;
+            let mut vigem_target: Option<DualShock4Wired<VigemClient>> = None;
+
+            let mut poll_count: u32 = 0;
+            let mut mcu_count: u32 = 0;
+            let mut poll_window_start = Instant::now();
+            let mut measured_hz: u32 = 0;
+            let mut measured_mcu_hz: u32 = 0;
+            let mut monitor_hz: u32 = detect_monitor_refresh_hz();
+            let mut last_ui_emit = Instant::now();
+            let mut last_wave_sample = Instant::now();
+            let mut last_frame_time = Instant::now();
+            let mut last_stick_time = Instant::now();
+            let mut left_filter = StickFilterState::default();
+            let mut right_filter = StickFilterState::default();
+            let mut gyro_proc = GyroProcessor::default();
+            let mut imu_cal = ImuFactoryCalibration::default();
+            let mut fw_info: Option<DualSenseFirmwareInfo> = None;
+            let mut last_hw_input: Option<DualSenseInput> = None;
+            let mut last_left_out = StickConfig::default().process(128, 128);
+            let mut last_right_out = StickConfig::default().process(128, 128);
+            let mut last_gyro_out = GyroOutput::default();
+            let mut left_wave_buf: Vec<WaveSample> = Vec::with_capacity(24);
+            let mut right_wave_buf: Vec<WaveSample> = Vec::with_capacity(24);
+            let mut l2_state = TriggerState::default();
+            let mut r2_state = TriggerState::default();
+            let mut l1_state = BumperState::default();
+            let mut r1_state = BumperState::default();
+            let mut last_l1_out = BumperOutput::default();
+            let mut last_r1_out = last_l1_out;
+            let mut last_l2_out = TriggerConfig::default().process(0, &mut TriggerState::default());
+            let mut last_r2_out = last_l2_out;
+            let mut last_stops: Option<(OutputMode, PhysicalTriggerStop, PhysicalTriggerStop)> =
+                None;
+            let mut last_led_sent: Option<(Transport, [u8; 3], u8)> = None;
+            let mut last_led_write = Instant::now() - Duration::from_secs(1);
+            let mut last_ui_sig: Option<UiEmitSig> = None;
+            let lightbar_epoch = Instant::now();
+            let mut last_sent_report: Option<DS4Report> = None;
+            let mut pending_vigem_flush = false;
+            let mut last_vigem_submit = Instant::now() - Duration::from_millis(5);
+            let mut last_transport = Transport::Usb;
+            let mut last_scan = Instant::now() - Duration::from_secs(5);
+            let mut last_env_poll = Instant::now() - Duration::from_secs(5);
+            let mut vigem_ok = VigemClient::connect().is_ok();
+            let mut buf = [0u8; 128];
+            let mut pkt_batch: Vec<DualSenseInput> = Vec::with_capacity(64);
+            let mut cached_rev: u64 = 0;
+            let mut cached_profile: ProfileState = state
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .store
+                .active()
+                .clone();
+
+            let mut was_usb_suspended = false;
+            loop {
+                let (
+                    sim_sticks,
+                    sim_shoulders,
+                    sim_gyro,
+                    reset_filters,
+                    usb_suspended,
+                    ui_active,
+                    ui_focused,
+                    ui_wave_active,
+                    force_ui_emit,
+                    gcal_active,
+                ) = {
+                    let mut guard = state.lock().unwrap_or_else(|p| p.into_inner());
+                    if guard.config_revision != cached_rev {
+                        cached_profile = guard.store.active().clone();
+                        cached_rev = guard.config_revision;
+                    }
+                    let reset_req = guard.reset_filter_req;
+                    guard.reset_filter_req = false;
+                    let force_emit = guard.force_ui_emit;
+                    guard.force_ui_emit = false;
+                    let usb_susp = guard
+                        .suspend_hid_until
+                        .is_some_and(|until| Instant::now() < until);
+                    if !usb_susp {
+                        guard.suspend_hid_until = None;
+                    }
+                    (
+                        (guard.sim_lx, guard.sim_ly, guard.sim_rx, guard.sim_ry),
+                        (guard.sim_l2, guard.sim_r2, guard.sim_l1, guard.sim_r1),
+                        guard.sim_gyro,
+                        reset_req,
+                        usb_susp,
+                        guard.ui_active,
+                        guard.ui_focused,
+                        guard.ui_wave_active,
+                        force_emit,
+                        guard.gyro_calibration_session.as_ref().is_some_and(|g| !g.done),
+                    )
+                };
+                let desired_mode = cached_profile.output_mode;
+                let left_cfg = &cached_profile.left_stick;
+                let right_cfg = &cached_profile.right_stick;
+                let left_trig_cfg = &cached_profile.left_trigger;
+                let right_trig_cfg = &cached_profile.right_trigger;
+                let left_bump_cfg = &cached_profile.left_bumper;
+                let right_bump_cfg = &cached_profile.right_bumper;
+                let gyro_cfg = &cached_profile.gyro;
+                let lightbar_cfg = cached_profile.lightbar;
+                let prof_name = &cached_profile.name;
+
+                if usb_suspended {
+                    if active_dev.is_some() {
+                        active_dev = None;
+                        imu_cal = ImuFactoryCalibration::default();
+                        fw_info = None;
+                        last_hw_input = None;
+                        last_stops = None;
+                        last_led_sent = None;
+                        pending_vigem_flush = false;
+                        measured_hz = 0;
+                        measured_mcu_hz = 0;
+                        poll_count = 0;
+                        mcu_count = 0;
+                    }
+                    was_usb_suspended = true;
+                    thread::sleep(Duration::from_millis(25));
+                    continue;
+                }
+                if was_usb_suspended {
+                    was_usb_suspended = false;
+                    hidhide_checked_while_disconnected = false;
+                    last_scan = Instant::now() - Duration::from_secs(5);
+                }
+
+                if last_env_poll.elapsed() >= Duration::from_secs(5) {
+                    last_env_poll = Instant::now();
+                    let next_hidhide_ok = check_hidhide_installed();
+                    if next_hidhide_ok && !hidhide_ok {
+                        hidhide_checked_while_disconnected = false;
+                    }
+                    hidhide_ok = next_hidhide_ok;
+                    vigem_ok = vigem_target.is_some() || VigemClient::connect().is_ok();
+                    monitor_hz = detect_monitor_refresh_hz();
+                }
+
+                if active_dev.is_none() && last_scan.elapsed() >= Duration::from_secs(1) {
+                    last_scan = Instant::now();
+                    if active_dev.is_none() {
+                        if hid.is_none() {
+                            match hidapi::HidApi::new() {
+                                Ok(api) => {
+                                    hid_init_err = None;
+                                    hid = Some(api);
+                                }
+                                Err(e) => {
+                                    hid_init_err = Some(format!("HID init failed: {e}"));
+                                }
+                            }
+                        }
+                        let ran_hidhide_check_now = hidhide_ok && !hidhide_checked_while_disconnected;
+                        if !hidhide_ok {
+                            hidhide_blocked_msg = None;
+                        }
+                        if ran_hidhide_check_now {
+                            hidhide_checked_while_disconnected = true;
+                            if let Ok(exe) = std::env::current_exe() {
+                                hidhide_blocked_msg = ensure_hidhide_exe_allowed(&exe).err();
+                            }
+                        }
+                        if let Some(ref mut api) = hid {
+                            match try_open_dualsense(api, &mut active_dev, &mut imu_cal, &mut fw_info) {
+                                Ok(true) => {
+                                    hid_scan_err = None;
+                                    hidhide_blocked_msg = None;
+                                    last_stops = None;
+                                    last_led_sent = None;
+                                    last_ui_sig = None;
+                                    pending_vigem_flush = false;
+                                    hidhide_checked_while_disconnected = false;
+                                }
+                                Ok(false) => {
+                                    hid_scan_err = None;
+                                    if ran_hidhide_check_now && hidhide_blocked_msg.is_none() {
+                                        if let Ok(exe) = std::env::current_exe() {
+                                            hidhide_blocked_msg = diagnose_hidhide_blocking(&exe);
+                                        }
+                                    }
+                                }
+                                Err(e) => {
+                                    hid_scan_err = Some(e);
+                                }
+                            }
+                        } else {
+                            hid_scan_err = hid_init_err.clone();
+                        }
+                    }
+                }
+                if reset_filters {
+                    left_filter.reset();
+                    right_filter.reset();
+                    gyro_proc.reset_filters();
+                }
+
+                let mut last_error: Option<String> = if active_dev.is_none() {
+                    hid_scan_err.clone().or_else(|| hidhide_blocked_msg.clone())
+                } else {
+                    None
+                };
+
+                match desired_mode {
+                    OutputMode::VirtualDs4 => {
+                        if vigem_target.is_none() && active_dev.is_some() {
+                            match VigemClient::connect() {
+                                Ok(client) => {
+                                    let mut target =
+                                        DualShock4Wired::new(client, TargetId::DUALSHOCK4_WIRED);
+                                    if let Err(e) = target.plugin().and_then(|_| target.wait_ready()) {
+                                        last_error = Some(format!("ViGEm plugin error: {e:?}"));
+                                    } else {
+                                        vigem_target = Some(target);
+                                    }
+                                }
+                                Err(e) => {
+                                    last_error = Some(format!("ViGEmBus unavailable: {e:?}"));
+                                }
+                            }
+                        }
+                    }
+                    OutputMode::NativePassThrough => {
+                        if vigem_target.is_some() {
+                            vigem_target = None;
+                            last_sent_report = None;
+                        }
+                    }
+                }
+
+                let mut cal_or_gcal_active = gcal_active;
+                if let Ok(g) = state.try_lock() {
+                    if g.calibration_session.is_some() {
+                        cal_or_gcal_active = true;
+                    }
+                }
+                let passthrough_eco_idle = matches!(desired_mode, OutputMode::NativePassThrough)
+                    && !ui_active
+                    && !cal_or_gcal_active
+                    && !gyro_cfg.enabled;
+
+                let mut connected = false;
+                let mut transport_label = "simulated";
+                let mut sim_buttons = 0x0008_u16;
+                if sim_shoulders.2 {
+                    sim_buttons |= 0x0100;
+                }
+                if sim_shoulders.3 {
+                    sim_buttons |= 0x0200;
+                }
+                let mut input = DualSenseInput {
+                    lx: sim_sticks.0,
+                    ly: sim_sticks.1,
+                    rx: sim_sticks.2,
+                    ry: sim_sticks.3,
+                    l2: sim_shoulders.0,
+                    r2: sim_shoulders.1,
+                    ds4_buttons: sim_buttons,
+                    ..Default::default()
+                };
+
+                let mut has_input_ready = true;
+                pkt_batch.clear();
+
+                if let Some((ref dev, ref _name)) = active_dev {
+                    connected = true;
+                    if passthrough_eco_idle {
+                        // In Casual/Pass-Through while game runs full-screen, drain HID cleanly at ~60Hz (~0% CPU).
+                        while let Ok(m) = dev.read(&mut buf) {
+                            if m == 0 {
+                                break;
+                            }
+                            if let Some(parsed) = parse_input_report(&buf[..m]) {
+                                input = parsed;
+                                last_hw_input = Some(parsed);
+                                last_transport = parsed.transport;
+                                transport_label = match parsed.transport {
+                                    Transport::Usb => "usb",
+                                    Transport::Bluetooth => "bluetooth",
+                                };
+                            }
+                        }
+                        thread::sleep(Duration::from_millis(16));
+                    } else {
+                        let read_wait_ms = if pending_vigem_flush { 1 } else { 2 };
+                        match dev.read_timeout(&mut buf, read_wait_ms) {
+                            Ok(n) if n > 0 => {
+                                if let Some(parsed) = parse_input_report(&buf[..n]) {
+                                    pkt_batch.push(parsed);
+                                    poll_count += 1;
+                                }
+                                let mut drained = 0u32;
+                                while drained < 63 {
+                                    match dev.read(&mut buf) {
+                                        Ok(m) if m > 0 => {
+                                            if let Some(parsed) = parse_input_report(&buf[..m]) {
+                                                pkt_batch.push(parsed);
+                                                poll_count += 1;
+                                            }
+                                            drained += 1;
+                                        }
+                                        _ => break,
+                                    }
+                                }
+                            }
+                            Ok(_) => {}
+                            Err(_) => {
+                                active_dev = None;
+                                imu_cal = ImuFactoryCalibration::default();
+                                fw_info = None;
+                                vigem_target = None;
+                                last_sent_report = None;
+                                pending_vigem_flush = false;
+                                last_hw_input = None;
+                                connected = false;
+                                last_stops = None;
+                                last_led_sent = None;
+                            }
+                        }
+
+                        if connected {
+                            if let Some(&latest_pkt) = pkt_batch.last() {
+                                // Keep last_hw_input pointing to the pre-batch sample so the sequential loop below
+                                // computes firmware_dt_secs(prev_ts, pkt_batch[0].ts) and deduplicates accurately.
+                                input = latest_pkt;
+                                last_transport = latest_pkt.transport;
+                                transport_label = match latest_pkt.transport {
+                                    Transport::Usb => "usb",
+                                    Transport::Bluetooth => "bluetooth",
+                                };
+                            } else if let Some((hw_in, _)) = resolve_hw_input(&mut last_hw_input, None)
+                            {
+                                input = hw_in;
+                                last_transport = hw_in.transport;
+                                transport_label = match hw_in.transport {
+                                    Transport::Usb => "usb",
+                                    Transport::Bluetooth => "bluetooth",
+                                };
+                            } else {
+                                has_input_ready = false;
+                            }
+                        }
+                    }
+                } else {
+                    last_hw_input = None;
+                    let idle_ms = if ui_active && ui_focused { 16 } else { 60 };
+                    thread::sleep(Duration::from_millis(idle_ms));
+                }
+
+                // Sync physical DualSense Adaptive Trigger feel only when mode/stop config changes
+                if let Some((ref dev, _)) = active_dev {
+                    let target_stops = match desired_mode {
+                        OutputMode::VirtualDs4 => (
+                            desired_mode,
+                            left_trig_cfg.physical_stop,
+                            right_trig_cfg.physical_stop,
+                        ),
+                        OutputMode::NativePassThrough => (
+                            desired_mode,
+                            PhysicalTriggerStop::Off,
+                            PhysicalTriggerStop::Off,
+                        ),
+                    };
+                    if last_stops != Some(target_stops) {
+                        let pkt = build_trigger_stop_report(
+                            last_transport,
+                            target_stops.1,
+                            target_stops.2,
+                        );
+                        let _ = dev.write(&pkt);
+                        last_stops = Some(target_stops);
+                    }
+                }
+
+                if poll_window_start.elapsed() >= Duration::from_secs(1) {
+                    measured_hz = poll_count;
+                    measured_mcu_hz = mcu_count;
+                    poll_count = 0;
+                    mcu_count = 0;
+                    poll_window_start = Instant::now();
+                }
+
+                let sim_dt_secs = last_frame_time.elapsed().as_secs_f64();
+                last_frame_time = Instant::now();
+
+                let (left_out, right_out, gyro_out, left_bumper_out, right_bumper_out, left_trigger_out, right_trigger_out) =
+                    if connected {
+                        if !has_input_ready {
+                            (
+                                last_left_out.clone(),
+                                last_right_out.clone(),
+                                last_gyro_out,
+                                last_l1_out,
+                                last_r1_out,
+                                last_l2_out,
+                                last_r2_out,
+                            )
+                        } else if !pkt_batch.is_empty() {
+                            let host_batch_dt = last_stick_time.elapsed().as_secs_f64();
+                            // Count genuine new MCU frames so host fallback dt distributes evenly across bursts.
+                            let mut probe_prev = last_hw_input;
+                            let mut new_samples = 0usize;
+                            for pkt in &pkt_batch {
+                                if !is_duplicate_mcu_sample(probe_prev.as_ref(), pkt) {
+                                    new_samples += 1;
+                                    probe_prev = Some(*pkt);
+                                }
+                            }
+                            if new_samples > 0 {
+                                last_stick_time = Instant::now();
+                            }
+                            let fallback_dt =
+                                (host_batch_dt / (new_samples.max(1) as f64)).clamp(0.0001, 0.05);
+                            let mut batch_mouse_dx = 0i32;
+                            let mut batch_mouse_dy = 0i32;
+
+                            for (idx, pkt) in pkt_batch.iter().copied().enumerate() {
+                                if is_duplicate_mcu_sample(last_hw_input.as_ref(), &pkt) {
+                                    continue;
+                                }
+                                mcu_count += 1;
+                                let prev_ts = last_hw_input.and_then(|h| h.sensor_timestamp);
+                                let sample_dt = firmware_dt_secs(prev_ts, pkt.sensor_timestamp)
+                                    .filter(|&d| d > 0.0)
+                                    .unwrap_or(fallback_dt);
+                                let sample_dt_ms = sample_dt * 1000.0;
+                                last_hw_input = Some(pkt);
+                                input = pkt;
+
+                                let l1_raw = (pkt.ds4_buttons & 0x0100) != 0;
+                                let r1_raw = (pkt.ds4_buttons & 0x0200) != 0;
+                                last_l1_out = l1_state.process(l1_raw, &left_bump_cfg, sample_dt_ms);
+                                last_r1_out = r1_state.process(r1_raw, &right_bump_cfg, sample_dt_ms);
+                                last_l2_out = left_trig_cfg.process_dt(pkt.l2, &mut l2_state, sample_dt_ms);
+                                last_r2_out = right_trig_cfg.process_dt(pkt.r2, &mut r2_state, sample_dt_ms);
+
+                                let ads_active = last_l1_out.held_pressed || last_l2_out.held_actuated;
+                                let fire_active = last_r1_out.held_pressed || last_r2_out.held_actuated;
+                                let touchpad_held = (pkt.ds4_special & 0x02) != 0;
+
+                                let mut finished_gyro_cal: Option<GyroCalibration> = None;
+                                if ui_active || cal_or_gcal_active {
+                                    if let Ok(mut guard) = state.try_lock() {
+                                        if ui_active {
+                                            if guard.recent_raw_samples.len() >= 256 {
+                                                guard.recent_raw_samples.pop_front();
+                                            }
+                                            guard
+                                                .recent_raw_samples
+                                                .push_back((pkt.lx, pkt.ly, pkt.rx, pkt.ry));
+                                        }
+                                        if let Some(ref mut sess) = guard.calibration_session {
+                                            let (cx, cy) = match sess.side {
+                                                StickSide::Left => (pkt.lx, pkt.ly),
+                                                StickSide::Right => (pkt.rx, pkt.ry),
+                                            };
+                                            sess.push_sample(cx, cy);
+                                        }
+                                        if pkt.has_imu && gcal_active {
+                                            let raw_gyro_dps = imu_cal.calibrated_gyro_dps(pkt.raw_gyro);
+                                            if let Some(ref mut gcal) = guard.gyro_calibration_session {
+                                                if !gcal.done && gcal.push_sample(raw_gyro_dps) {
+                                                    finished_gyro_cal =
+                                                        Some(gcal.apply_to(&gyro_cfg.calibration));
+                                                }
+                                            }
+                                            if let Some(c) = finished_gyro_cal {
+                                                guard.store.active_mut().gyro.calibration = c;
+                                                guard.bump_revision();
+                                            }
+                                        }
+                                    }
+                                }
+
+                                last_left_out = left_cfg.process_with_filter(
+                                    pkt.lx,
+                                    pkt.ly,
+                                    Some(&mut left_filter),
+                                    sample_dt,
+                                );
+                                last_right_out = right_cfg.process_with_context(
+                                    pkt.rx,
+                                    pkt.ry,
+                                    Some(&mut right_filter),
+                                    sample_dt,
+                                    ads_active,
+                                    fire_active,
+                                );
+                                if pkt.has_imu && gyro_cfg.enabled {
+                                    if let Some(c) = finished_gyro_cal {
+                                        let mut next = gyro_cfg.clone();
+                                        next.calibration = c;
+                                        last_gyro_out = gyro_proc.process(
+                                            &next,
+                                            pkt.raw_gyro,
+                                            pkt.raw_accel,
+                                            &imu_cal,
+                                            sample_dt,
+                                            ads_active,
+                                            fire_active,
+                                            touchpad_held,
+                                        );
+                                        apply_right_gyro_fusion(
+                                            right_cfg,
+                                            &next,
+                                            &mut last_right_out,
+                                            &last_gyro_out,
+                                        );
+                                    } else {
+                                        last_gyro_out = gyro_proc.process(
+                                            gyro_cfg,
+                                            pkt.raw_gyro,
+                                            pkt.raw_accel,
+                                            &imu_cal,
+                                            sample_dt,
+                                            ads_active,
+                                            fire_active,
+                                            touchpad_held,
+                                        );
+                                        apply_right_gyro_fusion(
+                                            right_cfg,
+                                            gyro_cfg,
+                                            &mut last_right_out,
+                                            &last_gyro_out,
+                                        );
+                                    }
+                                    batch_mouse_dx += last_gyro_out.mouse_dx;
+                                    batch_mouse_dy += last_gyro_out.mouse_dy;
+                                } else if !gyro_cfg.enabled && last_gyro_out.active {
+                                    last_gyro_out = GyroOutput::default();
+                                }
+
+                                // Flush intermediate digital button/trigger transitions inside multi-packet bursts immediately
+                                if idx + 1 < pkt_batch.len() {
+                                    if let (OutputMode::VirtualDs4, Some(ref mut target)) =
+                                        (desired_mode, &mut vigem_target)
+                                    {
+                                        let b_mid = apply_bumpers(pkt.ds4_buttons, &last_l1_out, &last_r1_out);
+                                        let (btns_mid, l2_mid, r2_mid) =
+                                            apply_triggers(b_mid, &last_l2_out, &last_r2_out);
+                                        let mid_report = DS4Report {
+                                            thumb_lx: last_left_out.out_u8_x,
+                                            thumb_ly: last_left_out.out_u8_y,
+                                            thumb_rx: last_right_out.out_u8_x,
+                                            thumb_ry: last_right_out.out_u8_y,
+                                            buttons: btns_mid,
+                                            special: pkt.ds4_special,
+                                            trigger_l: l2_mid,
+                                            trigger_r: r2_mid,
+                                        };
+                                        if last_sent_report.as_ref().is_some_and(|p| {
+                                            p.buttons != mid_report.buttons
+                                                || p.special != mid_report.special
+                                                || p.trigger_l != mid_report.trigger_l
+                                                || p.trigger_r != mid_report.trigger_r
+                                        }) && target.update(&mid_report).is_ok()
+                                        {
+                                            last_sent_report = Some(mid_report);
+                                            last_vigem_submit = Instant::now();
+                                        }
+                                    }
+                                }
+                            }
+                            if should_emit_os_mouse(connected, last_hw_input.is_some_and(|h| h.has_imu))
+                                && (batch_mouse_dx != 0 || batch_mouse_dy != 0)
+                            {
+                                emit_mouse_delta(batch_mouse_dx, batch_mouse_dy);
+                            }
+                            (
+                                last_left_out,
+                                last_right_out,
+                                last_gyro_out,
+                                last_l1_out,
+                                last_r1_out,
+                                last_l2_out,
+                                last_r2_out,
+                            )
+                        } else {
+                            (
+                                last_left_out,
+                                last_right_out,
+                                last_gyro_out,
+                                last_l1_out,
+                                last_r1_out,
+                                last_l2_out,
+                                last_r2_out,
+                            )
+                        }
+                    } else {
+                        // Disconnected Interactive Preview mode (never fires OS SendInput mouse events)
+                        if let Ok(mut guard) = state.lock() {
+                            if let Some(ref mut sess) = guard.calibration_session {
+                                let (cx, cy) = match sess.side {
+                                    StickSide::Left => (input.lx, input.ly),
+                                    StickSide::Right => (input.rx, input.ry),
+                                };
+                                sess.push_sample(cx, cy);
+                            }
+                            let mut finished_sim_cal: Option<GyroCalibration> = None;
+                            if gcal_active {
+                                if let Some(ref mut gcal) = guard.gyro_calibration_session {
+                                    if !gcal.done && gcal.push_sample(sim_gyro) {
+                                        finished_sim_cal =
+                                            Some(gcal.apply_to(&gyro_cfg.calibration));
+                                    }
+                                }
+                            }
+                            if let Some(c) = finished_sim_cal {
+                                guard.store.active_mut().gyro.calibration = c;
+                                guard.bump_revision();
+                            }
+                        }
+                        let sim_dt_ms = sim_dt_secs * 1000.0;
+                        let l1_raw = (input.ds4_buttons & 0x0100) != 0;
+                        let r1_raw = (input.ds4_buttons & 0x0200) != 0;
+                        last_l1_out = l1_state.process(l1_raw, left_bump_cfg, sim_dt_ms);
+                        last_r1_out = r1_state.process(r1_raw, right_bump_cfg, sim_dt_ms);
+                        last_l2_out = left_trig_cfg.process_dt(input.l2, &mut l2_state, sim_dt_ms);
+                        last_r2_out = right_trig_cfg.process_dt(input.r2, &mut r2_state, sim_dt_ms);
+                        let ads_active = last_l1_out.held_pressed || last_l2_out.held_actuated;
+                        let fire_active = last_r1_out.held_pressed || last_r2_out.held_actuated;
+                        last_left_out = left_cfg.process_with_filter(
+                            input.lx,
+                            input.ly,
+                            Some(&mut left_filter),
+                            sim_dt_secs,
+                        );
+                        last_right_out = right_cfg.process_with_context(
+                            input.rx,
+                            input.ry,
+                            Some(&mut right_filter),
+                            sim_dt_secs,
+                            ads_active,
+                            fire_active,
+                        );
+                        if gyro_cfg.enabled {
+                            last_gyro_out = gyro_proc.process_dps(
+                                gyro_cfg,
+                                sim_gyro,
+                                [0.0, 1.0, 0.0],
+                                sim_dt_secs,
+                                ads_active,
+                                fire_active,
+                                false,
+                            );
+                            apply_right_gyro_fusion(right_cfg, gyro_cfg, &mut last_right_out, &last_gyro_out);
+                        } else if last_gyro_out.active {
+                            last_gyro_out = GyroOutput::default();
+                        }
+                        (
+                            last_left_out,
+                            last_right_out,
+                            last_gyro_out,
+                            last_l1_out,
+                            last_r1_out,
+                            last_l2_out,
+                            last_r2_out,
+                        )
+                    };
+
+                // Critical latency path: submit Virtual DS4 output immediately before wave buffers, LED writes, or UI IPC.
+                let buttons_with_bumpers =
+                    apply_bumpers(input.ds4_buttons, &left_bumper_out, &right_bumper_out);
+                let (out_buttons, out_l2, out_r2) =
+                    apply_triggers(buttons_with_bumpers, &left_trigger_out, &right_trigger_out);
+
+                if let (OutputMode::VirtualDs4, Some(ref mut target)) =
+                    (desired_mode, &mut vigem_target)
+                {
+                    if connected && has_input_ready {
+                        let report = DS4Report {
+                            thumb_lx: left_out.out_u8_x,
+                            thumb_ly: left_out.out_u8_y,
+                            thumb_rx: right_out.out_u8_x,
+                            thumb_ry: right_out.out_u8_y,
+                            buttons: out_buttons,
+                            special: input.ds4_special,
+                            trigger_l: out_l2,
+                            trigger_r: out_r2,
+                        };
+                        if should_submit_vigem_report(
+                            last_sent_report.as_ref(),
+                            &report,
+                            last_vigem_submit.elapsed(),
+                        ) {
+                            if let Err(e) = target.update(&report) {
+                                last_error = Some(format!("DS4 submit error: {e:?}"));
+                            } else {
+                                last_sent_report = Some(report);
+                                last_vigem_submit = Instant::now();
+                                pending_vigem_flush = false;
+                            }
+                        } else {
+                            pending_vigem_flush = last_sent_report.as_ref() != Some(&report);
+                        }
+                    }
+                }
+
+                // Sample waveforms only while UI waveform monitor is visible to save heap & IPC churn.
+                if ui_active && ui_wave_active {
+                    if last_wave_sample.elapsed() >= Duration::from_millis(2) {
+                        last_wave_sample = Instant::now();
+                        let to_i8 = |v: f64| -> i8 { (v.clamp(-1.0, 1.0) * 127.0).round() as i8 };
+                        if left_wave_buf.len() < 24 {
+                            left_wave_buf.push(WaveSample {
+                                rx: to_i8(left_out.raw_norm_x),
+                                ry: to_i8(left_out.raw_norm_y),
+                                fx: to_i8(left_out.filtered_norm_x),
+                                fy: to_i8(left_out.filtered_norm_y),
+                            });
+                        }
+                        if right_wave_buf.len() < 24 {
+                            right_wave_buf.push(WaveSample {
+                                rx: to_i8(right_out.raw_norm_x),
+                                ry: to_i8(right_out.raw_norm_y),
+                                fx: to_i8(right_out.filtered_norm_x),
+                                fy: to_i8(right_out.filtered_norm_y),
+                            });
+                        }
+                    }
+                } else {
+                    left_wave_buf.clear();
+                    right_wave_buf.clear();
+                }
+
+                let lightbar_rgb = evaluate_lightbar_rgb(
+                    &lightbar_cfg,
+                    lightbar_epoch.elapsed().as_secs_f64(),
+                    last_l1_out.held_pressed || last_l2_out.held_actuated,
+                    last_r1_out.held_pressed || last_r2_out.held_actuated,
+                );
+                if let Some((ref dev, _)) = active_dev {
+                    let target_led = (
+                        last_transport,
+                        lightbar_rgb,
+                        lightbar_cfg.player_leds & 0x1F,
+                    );
+                    let led_min_interval = match last_transport {
+                        Transport::Usb => Duration::from_millis(45),
+                        Transport::Bluetooth => Duration::from_millis(100),
+                    };
+                    // Defer periodic HID OUT writes on queued burst frames so synchronous writes never stall IN polling.
+                    let safe_to_write_led =
+                        pkt_batch.len() <= 1 || last_led_write.elapsed() >= Duration::from_millis(200);
+                    if safe_to_write_led
+                        && last_led_sent != Some(target_led)
+                        && last_led_write.elapsed() >= led_min_interval
+                    {
+                        let pkt = build_led_output_report(
+                            target_led.0,
+                            target_led.1[0],
+                            target_led.1[1],
+                            target_led.1[2],
+                            target_led.2,
+                        );
+                        let _ = dev.write(&pkt);
+                        last_led_sent = Some(target_led);
+                        last_led_write = Instant::now();
+                    }
+                }
+
+                let ui_special =
+                    (input.ds4_special & 0x03) | if input.mute_pressed { 0x04 } else { 0x00 };
+                let ui_sig = UiEmitSig {
+                    lx: input.lx,
+                    ly: input.ly,
+                    rx: input.rx,
+                    ry: input.ry,
+                    l2: input.l2,
+                    r2: input.r2,
+                    out_lx: left_out.out_u8_x,
+                    out_ly: left_out.out_u8_y,
+                    out_rx: right_out.out_u8_x,
+                    out_ry: right_out.out_u8_y,
+                    out_l2: out_l2,
+                    out_r2: out_r2,
+                    buttons: input.ds4_buttons,
+                    special: ui_special,
+                    lightbar: lightbar_rgb,
+                    connected,
+                    polling_hz: measured_hz,
+                };
+                let has_waves = !left_wave_buf.is_empty() || !right_wave_buf.is_empty();
+                let ui_changed =
+                    ui_significant_change(last_ui_sig.as_ref(), &ui_sig) || force_ui_emit;
+                let exact_same = last_ui_sig == Some(ui_sig) && !has_waves && !force_ui_emit;
+                if should_emit_ui_telemetry(
+                    ui_active,
+                    ui_focused,
+                    ui_changed,
+                    exact_same,
+                    last_ui_emit.elapsed(),
+                ) {
+                    last_ui_emit = Instant::now();
+                    last_ui_sig = Some(ui_sig);
+                    let (cal_snap, gcal_snap) = state
+                        .lock()
+                        .ok()
+                        .map(|g| {
+                            (
+                                g.calibration_session.as_ref().map(|s| s.snapshot()).unwrap_or_default(),
+                                g.gyro_calibration_session.as_ref().map(|s| s.snapshot()).unwrap_or_default(),
+                            )
+                        })
+                        .unwrap_or_default();
+                    let final_dev_name = if connected {
+                        active_dev
+                            .as_ref()
+                            .map(|(_, n)| n.as_str())
+                            .unwrap_or("Sony DualSense")
+                    } else {
+                        "Interactive Preview"
+                    };
+                    let frame = TelemetryFrame {
+                        connected,
+                        transport: transport_label,
+                        device_name: final_dev_name.to_string(),
+                        polling_hz: measured_hz,
+                        mcu_hz: measured_mcu_hz,
+                        monitor_hz,
+                        firmware_info: fw_info.clone(),
+                        vigem_available: vigem_ok,
+                        hidhide_detected: hidhide_ok,
+                        output_mode: desired_mode,
+                        active_profile: prof_name.clone(),
+                        raw_lx: input.lx,
+                        raw_ly: input.ly,
+                        raw_rx: input.rx,
+                        raw_ry: input.ry,
+                        raw_l2: input.l2,
+                        raw_r2: input.r2,
+                        left_out,
+                        right_out,
+                        left_wave: std::mem::take(&mut left_wave_buf),
+                        right_wave: std::mem::take(&mut right_wave_buf),
+                        left_trigger_out,
+                        right_trigger_out,
+                        left_bumper_out,
+                        right_bumper_out,
+                        calibration: cal_snap,
+                        gyro_out,
+                        gyro_calibration: gcal_snap,
+                        lightbar_rgb,
+                        raw_buttons: input.ds4_buttons,
+                        raw_special: ui_special,
+                        last_error,
+                    };
+                    if let Ok(mut guard) = state.try_lock() {
+                        guard.latest_telemetry = frame.clone();
+                    }
+                    let _ = ui_tx.try_send(frame);
+                }
+            }
+        })
+        .expect("failed to spawn ds5-dsp-loop thread");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn telemetry_ui_emit_pacing_bursts_on_input_change() {
+        assert!(!should_emit_ui_telemetry(false, true, true, false, Duration::from_millis(50)));
+        assert!(!should_emit_ui_telemetry(true, true, true, false, Duration::from_millis(8)));
+        assert!(should_emit_ui_telemetry(true, true, true, false, Duration::from_millis(16)));
+        assert!(!should_emit_ui_telemetry(true, false, true, false, Duration::from_millis(120)));
+        assert!(should_emit_ui_telemetry(true, false, true, false, Duration::from_millis(160)));
+        assert!(!should_emit_ui_telemetry(true, true, false, true, Duration::from_millis(300)));
+        assert!(should_emit_ui_telemetry(true, true, false, true, Duration::from_millis(1000)));
+        assert!(!should_emit_ui_telemetry(true, false, false, true, Duration::from_millis(1200)));
+        assert!(should_emit_ui_telemetry(true, false, false, true, Duration::from_millis(2000)));
+
+        // +-1 LSB idle ADC noise at rest must not wake 60 Hz UI redraws
+        let a = UiEmitSig {
+            lx: 128, ly: 128, rx: 128, ry: 128, l2: 0, r2: 0,
+            out_lx: 128, out_ly: 128, out_rx: 128, out_ry: 128, out_l2: 0, out_r2: 0,
+            buttons: 0x0008, special: 0, lightbar: [0; 3], connected: true, polling_hz: 1000,
+        };
+        let idle_noise = UiEmitSig { rx: 127, ..a };
+        let active_move = UiEmitSig { rx: 130, out_rx: 130, ..a };
+        assert!(!ui_significant_change(Some(&a), &idle_noise));
+        assert!(ui_significant_change(Some(&a), &active_move));
+    }
+
+    #[test]
+    fn bumpers_and_triggers_route_independently_without_overlap() {
+        let lb = BumperOutput {
+            raw_pressed: true,
+            out_pressed: true,
+            held_pressed: true,
+            turbo_active: false,
+            dropouts_bridged: 0,
+            max_dropout_ms: 0.0,
+        };
+        let rb = BumperOutput::default();
+        let lt = TriggerOutput::default();
+        let rt = TriggerOutput {
+            raw_norm: 0.5,
+            out_norm: 1.0,
+            out_u8: 255,
+            actuated: true,
+            held_actuated: true,
+            turbo_active: false,
+        };
+
+        let after_bumpers = apply_bumpers(0x0008, &lb, &rb);
+        assert_eq!(after_bumpers & 0x0300, 0x0100); // L1 only
+
+        let (final_btns, l2, r2) = apply_triggers(after_bumpers, &lt, &rt);
+        assert_eq!(final_btns & 0x0F00, 0x0100 | 0x0800); // L1 + R2 digital, R1 & L2 clear
+        assert_eq!((l2, r2), (0, 255));
+    }
+
+    #[test]
+    fn hw_timeout_retains_last_stick_and_buttons_instead_of_centering() {
+        let mut last = None;
+        assert!(resolve_hw_input(&mut last, None).is_none());
+
+        let active = DualSenseInput {
+            transport: Transport::Usb,
+            lx: 200,
+            ly: 128,
+            rx: 155,
+            ry: 162,
+            l2: 240,
+            r2: 255,
+            ds4_buttons: 0x0308, // L1 + R1 held
+            ds4_special: 0,
+            ..Default::default()
+        };
+        let (first, fresh1) = resolve_hw_input(&mut last, Some(active)).expect("fresh frame");
+        assert!(fresh1);
+        assert_eq!(first, active);
+
+        // Read timeout (latest_parsed = None) MUST preserve sticks & held L1/R1/R2 instead of 128,128
+        let (held, fresh2) = resolve_hw_input(&mut last, None).expect("held frame");
+        assert!(!fresh2);
+        assert_eq!(held, active);
+    }
+
+    #[test]
+    fn analog_only_updates_are_paced_while_bumper_edges_flush_immediately() {
+        let base = DS4Report {
+            thumb_lx: 128,
+            thumb_ly: 128,
+            thumb_rx: 128,
+            thumb_ry: 128,
+            buttons: 0x0008,
+            special: 0,
+            trigger_l: 0,
+            trigger_r: 0,
+        };
+        let stick_step = DS4Report { thumb_rx: 132, ..base.clone() };
+        let l1_press = DS4Report { buttons: 0x0108, ..stick_step.clone() };
+
+        // Identical frame skipped; 250 us (4000 Hz) analog-only frame paced until 350 us window; L1 press flushes in 0 us
+        assert!(!should_submit_vigem_report(Some(&base), &base, Duration::from_millis(5)));
+        assert!(!should_submit_vigem_report(Some(&base), &stick_step, Duration::from_micros(250)));
+        assert!(should_submit_vigem_report(Some(&base), &stick_step, Duration::from_micros(350)));
+        assert!(should_submit_vigem_report(Some(&stick_step), &l1_press, Duration::from_micros(100)));
+
+        // Duplicate 4000/8000 Hz overclock poll of same MCU sample is filtered, while new MCU timestamp or button edge passes
+        let mcu1 = DualSenseInput {
+            seq_number: 17,
+            sensor_timestamp: Some(900_000),
+            rx: 140,
+            ..Default::default()
+        };
+        assert!(is_duplicate_mcu_sample(Some(&mcu1), &mcu1));
+        let mcu2 = DualSenseInput {
+            seq_number: 18,
+            sensor_timestamp: Some(903_000),
+            ..mcu1
+        };
+        assert!(!is_duplicate_mcu_sample(Some(&mcu1), &mcu2));
+        let btn_edge = DualSenseInput {
+            ds4_buttons: 0x0208,
+            ..mcu1
+        };
+        assert!(!is_duplicate_mcu_sample(Some(&mcu1), &btn_edge));
+    }
+
+    #[test]
+    fn calibration_session_completes_neutral_cardinals_and_rim_sweep() {
+        let mut sess = CalibrationSession::start(StickSide::Right, 20);
+        // Step 1: Neutral average across oscillating 127/128 (true center 127.50) and 128/129 (128.50)
+        for i in 0..20u8 {
+            sess.push_sample(if i % 2 == 0 { 127 } else { 128 }, if i % 2 == 0 { 128 } else { 129 });
+        }
+        assert_eq!(sess.phase, CalibrationPhase::Cardinal);
+        assert!((sess.sampled_cx - 127.5).abs() < 1e-6);
+        assert!((sess.sampled_cy - 128.5).abs() < 1e-6);
+
+        // Step 2: 4-way cardinal sweeps (Right=252, Down=250, Left=4, Up=22 short) with return to center
+        sess.push_sample(252, 128);
+        sess.push_sample(128, 128);
+        sess.push_sample(128, 250);
+        sess.push_sample(128, 128);
+        sess.push_sample(4, 128);
+        sess.push_sample(128, 128);
+        sess.push_sample(128, 22);
+        sess.push_sample(128, 128);
+        assert_eq!(sess.phase, CalibrationPhase::RimSweep);
+        assert!(sess.cardinal_done.iter().all(|&d| d));
+
+        // Step 3: 360-degree sweep with slight diagonal bulge
+        for i in 0..72 {
+            let deg = (i as f64 + 0.5) * 5.0;
+            let rad = deg.to_radians();
+            let r = 0.94 + 0.06 * (2.0 * rad).sin().abs();
+            let rx = (sess.sampled_cx + r * 120.0 * rad.cos()).clamp(0.0, 255.0) as u8;
+            let ry = (sess.sampled_cy + r * 105.0 * rad.sin()).clamp(0.0, 255.0) as u8;
+            sess.push_sample(rx, ry);
+        }
+        let snap = sess.snapshot();
+        assert!(snap.rim_coverage_pct >= 95.0, "coverage={:.1}%", snap.rim_coverage_pct);
+        assert!(snap.err_after_pct < snap.err_before_pct);
+
+        let mut prev = StickCalibration::default();
+        prev.up_scale = 1.04;
+        let out = sess.apply_to(&prev);
+        assert_eq!((out.min_x, out.max_x, out.min_y, out.max_y), (4.0, 252.0, 22.0, 250.0));
+        assert!(out.rim_cal_enabled && out.rim_gains.len() == RIM_CAL_SECTORS);
+        assert!((out.up_scale - 1.04).abs() < 1e-6);
+    }
+
+    #[test]
+    fn router_gyro_stick_fusion_and_os_mouse_safety_guard() {
+        let stick_cfg = StickConfig::default();
+        let mut stick_out = stick_cfg.process(128, 128);
+        let gyro_cfg = crate::gyro::GyroConfig {
+            enabled: true,
+            output_mode: crate::gyro::GyroOutputMode::HybridAdsStick,
+            stick_anti_deadzone: 0.08,
+            stick_blend_mode: crate::gyro::GyroStickBlend::Additive,
+            ..Default::default()
+        };
+        let gyro_stick = crate::gyro::GyroOutput {
+            active: true,
+            route_mode: crate::gyro::GyroOutputMode::StickFusion,
+            stick_dx: 0.25,
+            stick_dy: -0.10,
+            ..Default::default()
+        };
+        apply_right_gyro_fusion(&stick_cfg, &gyro_cfg, &mut stick_out, &gyro_stick);
+        assert!(stick_out.out_u8_x > 155, "expected fused +X, got {}", stick_out.out_u8_x);
+        assert!(stick_out.out_u8_y < 118, "expected fused -Y, got {}", stick_out.out_u8_y);
+
+        // MouseDirect frame must never fuse into Virtual DS4 Right Stick and must guard OS emission
+        let neutral_out = stick_cfg.process(128, 128);
+        let mut mouse_stick_out = neutral_out.clone();
+        let gyro_mouse = crate::gyro::GyroOutput {
+            active: true,
+            route_mode: crate::gyro::GyroOutputMode::MouseDirect,
+            stick_dx: 0.5,
+            stick_dy: 0.5,
+            mouse_dx: 12,
+            mouse_dy: -4,
+            ..Default::default()
+        };
+        apply_right_gyro_fusion(&stick_cfg, &gyro_cfg, &mut mouse_stick_out, &gyro_mouse);
+        assert_eq!(mouse_stick_out.out_u8_x, 128);
+        assert_eq!(mouse_stick_out.out_u8_y, 128);
+
+        assert!(!should_emit_os_mouse(false, true));
+        assert!(!should_emit_os_mouse(true, false));
+        assert!(should_emit_os_mouse(true, true));
+    }
+
+    #[test]
+    fn hidhide_whitelist_and_dualsense_priority_match_windows_paths() {
+        let app_list = r#"
+--app-reg "C:\Program Files\Nefarius Software Solutions\HidHide\x64\HidHideCLI.exe"
+--app-reg "D:\Apps\DS Connect\DS Connect.exe"
+"#;
+        assert!(hidhide_app_list_contains(
+            app_list,
+            r"\\?\d:/Apps/DS Connect/ds connect.exe"
+        ));
+        assert!(!hidhide_app_list_contains(
+            app_list,
+            r"D:\Apps\DS Connect\Other.exe"
+        ));
+
+        let devs = "--dev-hide \"HID\\VID_054C&PID_0CE6&MI_03\\7&2e95718d&0&0000\"\n";
+        assert!(hidhide_dev_list_has_dualsense(devs));
+        assert!(!hidhide_dev_list_has_dualsense(
+            "--dev-hide \"HID\\VID_054C&PID_05C4\\123\""
+        ));
+
+        assert!(dualsense_candidate_priority(0x0001, 0x0005) < dualsense_candidate_priority(0x0001, 0x0000));
+        assert!(dualsense_candidate_priority(0x0001, 0x0000) < dualsense_candidate_priority(0xFF00, 0x0001));
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    #[ignore = "Live check against local HidHideCLI and attached DualSense"]
+    fn live_probe_dualsense_with_hidhide_whitelist() {
+        let exe = std::env::current_exe().expect("current_exe");
+        let clean = strip_win_verbatim_and_quotes(&exe.to_string_lossy());
+        let newly_registered = ensure_hidhide_exe_allowed(&exe).expect("hidhide whitelist");
+
+        let mut api = hidapi::HidApi::new().expect("hidapi");
+        let mut active_dev = None;
+        let mut imu_cal = ImuFactoryCalibration::default();
+        let mut fw_info = None;
+        let opened = try_open_dualsense(&mut api, &mut active_dev, &mut imu_cal, &mut fw_info)
+            .expect("try_open_dualsense should not error");
+        let detected_name = active_dev.as_ref().map(|(_, n)| n.clone());
+        drop(active_dev);
+
+        if newly_registered {
+            if let Some(cli) = hidhide_cli_path() {
+                let _ = run_hidhide_cli(&cli, &["--app-unreg", &clean]);
+            }
+        }
+        assert!(opened, "Expected live DualSense to open after HidHide whitelist; detected={detected_name:?}");
+    }
+}

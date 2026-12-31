@@ -1,0 +1,51 @@
+[package]
+name = "ds5-connect"
+version = "0.1.0"
+description = "DS Connect — Controller DSP, Virtual DS4, and DualSense Tuning"
+edition = "2021"
+
+[lib]
+name = "ds5_connect_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+hidapi = { version = "2.6", default-features = false, features = ["windows-native"] }
+vigem-client = { version = "0.1.4", features = ["unstable_ds4"] }
+winapi = { version = "0.3", features = [
+    "basetsd",
+    "cfgmgr32",
+    "errhandlingapi",
+    "fileapi",
+    "guiddef",
+    "handleapi",
+    "ioapiset",
+    "libloaderapi",
+    "memoryapi",
+    "minwindef",
+    "ntdef",
+    "processthreadsapi",
+    "securitybaseapi",
+    "shellapi",
+    "synchapi",
+    "timeapi",
+    "tlhelp32",
+    "winbase",
+    "winerror",
+    "wingdi",
+    "winnt",
+    "winreg",
+    "winsvc",
+    "winuser",
+] }
