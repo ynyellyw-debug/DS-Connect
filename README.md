@@ -9,9 +9,9 @@
 [![CI & Security Audit](https://github.com/ynyellyw-debug/DS-Connect/actions/workflows/ci.yml/badge.svg)](https://github.com/ynyellyw-debug/DS-Connect/actions/workflows/ci.yml)
 [![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11%20x64-0078D4)](#quick-start)
 [![Stack](https://img.shields.io/badge/Stack-Tauri%202%20%C2%B7%20Rust%20%C2%B7%20Vue%203-orange)](#build-from-source)
-[![Latest Release](https://img.shields.io/github/v/release/ynyellyw-debug/DS-Connect?display_name=tag&label=Download)](https://github.com/ynyellyw-debug/DS-Connect/releases/latest)
+[![Latest Release](https://img.shields.io/github/v/release/ynyellyw-debug/DS-Connect?display_name=tag&label=Download)](https://github.com/ynyellyw-debug/DS-Connect/releases)
 
-[Features](#features) · [Signal Pipeline](#signal-pipeline) · [Quick Start](#quick-start) · [Build from Source](#build-from-source) · [Security](#security)
+[**Download App (Releases)**](https://github.com/ynyellyw-debug/DS-Connect/releases) · [Quick Start](#quick-start) · [Features](#features) · [Signal Pipeline](#signal-pipeline) · [Build from Source](#build-from-source) · [Security](#security)
 
 </div>
 
@@ -89,20 +89,25 @@ flowchart LR
 > [!NOTE]
 > Ready-to-run executables are published under [**GitHub Releases**](https://github.com/ynyellyw-debug/DS-Connect/releases) (not committed to the source tree).
 
-1. **Install Windows prerequisites:**
-   - **Windows 10 / 11 (64-bit)**
-   - **[ViGEmBus](https://github.com/nefarius/ViGEmBus)** *(required for Virtual DS4 controller output)*
-   - **[HidHide](https://github.com/nefarius/HidHide)** *(optional, recommended to cloak the physical DualSense so games do not see double inputs)*
-2. **Download the latest build** from [**Releases**](https://github.com/ynyellyw-debug/DS-Connect/releases/latest):
-   - **`DS Connect_0.1.0_x64-setup.exe`** (Windows installer), or
-   - **`DS Connect.exe`** (standalone portable binary)
-3. **Verify the SHA-256 checksum** listed on the release notes before running:
+### Step 1: Install Required & Optional Drivers
+
+| Driver | Status | Direct Download | Purpose |
+| :--- | :--- | :--- | :--- |
+| **ViGEmBus** | **Required** | [**Download ViGEmBus (Latest Release)**](https://github.com/nefarius/ViGEmBus/releases/latest) | Virtual DualShock 4 driver needed for **Virtual DS4** output mode (`ViGEmBus_..._x64_x86_arm64.exe`). |
+| **HidHide** | **Recommended** | [**Download HidHide (Latest Release)**](https://github.com/nefarius/HidHide/releases/latest) | Hides the physical DualSense from games to prevent double input (`HidHide_..._x64.exe`). Reboot Windows if prompted by the installer. |
+
+### Step 2: Download & Run DS Connect
+
+1. Open [**DS Connect Releases**](https://github.com/ynyellyw-debug/DS-Connect/releases) and download one of the assets under **Assets**:
+   - **`DS Connect_0.1.0_x64-setup.exe`** — Windows installer *(recommended)*
+   - **`DS Connect.exe`** — Standalone portable executable *(no install needed)*
+2. *(Recommended)* Verify the **SHA-256 checksum** listed in the release notes before running:
    ```powershell
    Get-FileHash -Algorithm SHA256 ".\DS Connect.exe"
    ```
-4. **Launch DS Connect:** Connect your DualSense controller via USB or Bluetooth and select **Virtual DS4** or **Pass-Thru**.
+3. **Connect & Play:** Plug in your DualSense via USB (or pair via Bluetooth), launch **DS Connect**, and choose **Virtual DS4** (with HidHide enabled to cloak the raw DualSense) or **Pass-Thru**.
 
-*(Unsigned binaries may show an initial Windows SmartScreen prompt on first launch; verify the published SHA-256 hash matches.)*
+*(Unsigned binaries may show an initial Windows SmartScreen prompt on first launch; click **More info** -> **Run anyway** after checking the SHA-256 hash matches the release notes.)*
 
 ---
 
