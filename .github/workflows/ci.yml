@@ -44,5 +44,5 @@ jobs:
       - uses: actions/checkout@v4
       - uses: rustsec/audit-check@v2
         with:
-          manifest-path: src-tauri/Cargo.toml
+          working-directory: src-tauri
           token: ${{ secrets.GITHUB_TOKEN }}
