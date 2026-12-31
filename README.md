@@ -1,41 +1,147 @@
+<div align="center">
+
+<img src="public/logo.png" alt="DS Connect Logo" width="92" />
+
 # DS Connect
 
-Windows desktop controller DSP & DualSense tuning application built with **Tauri 2**, **Rust**, **Vue 3**, **TypeScript**, and **Three.js**.
+**Low-latency DualSense controller DSP, Virtual DS4 routing, gyro fusion, and calibration suite for Windows.**
 
-## Key Capabilities
+[![CI & Security Audit](https://github.com/ynyellyw-debug/DS-Connect/actions/workflows/ci.yml/badge.svg)](https://github.com/ynyellyw-debug/DS-Connect/actions/workflows/ci.yml)
+[![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11%20x64-0078D4)](#quick-start)
+[![Stack](https://img.shields.io/badge/Stack-Tauri%202%20%C2%B7%20Rust%20%C2%B7%20Vue%203-orange)](#build-from-source)
+[![Latest Release](https://img.shields.io/github/v/release/ynyellyw-debug/DS-Connect?display_name=tag&label=Download)](https://github.com/ynyellyw-debug/DS-Connect/releases/latest)
 
-- **Low-Latency DualSense HID Pipeline:** Reads wired USB and Bluetooth DualSense reports and routes to Virtual DS4 (`ViGEmBus`) or native pass-through with optional `HidHide` cloaking.
-- **Stick DSP & Telemetry:** Configurable radial/axial deadzones, anti-deadzone floors, Linear/Concave/Convex/Custom PCHIP response curves, circular vs. raw-square shaping, X/Y scaling, point adjustment offset, rotational AA boost, 8–12 bit quantization, and live calibration scope.
-- **Velocity-Based RC & Snapback Filtering:** Simple and Advanced velocity-mapped RC/lead filters, spring-rebound snapback suppression, compass angle correction, and full 72-sector 360-degree rim circularity calibration.
-- **Triggers, Bumpers, Gyro & Lightbar:** Hair Trigger & Rapid Trigger with physical stop presets, digital bumper stabilizer + rapid-fire turbo/continuous modes, calibrated gyro DSP (`StickFusion`, `MouseDirect`, `HybridAdsStick`), static/dynamic DualSense LED control, USB polling rate tool, and multi-profile persistence (`%APPDATA%\ds-connect\profiles.json`).
-- **Process Hardening:** `/DEPENDENTLOADFLAG:0x800` + System32 DLL search hardening, CFG, ASLR, `ExtensionPointDisable` on main process, protected DACLs on both the main process and descendant `msedgewebview2.exe` processes, local-origin navigation guard, and atomic profile saves.
+[Features](#features) · [Signal Pipeline](#signal-pipeline) · [Quick Start](#quick-start) · [Build from Source](#build-from-source) · [Security](#security)
 
-## Windows Prerequisites
+</div>
 
-- Windows 10 / 11 (x64)
-- Node.js 20+ & npm
-- Rust toolchain (`stable`, MSVC target)
-- External drivers (installed separately by the user):
-  - **ViGEmBus** (required for Virtual DS4 output)
-  - **HidHide** (optional, recommended to cloak the physical DualSense from games)
+---
 
-## Development & Build
+## Overview
+
+**DS Connect** is a Windows desktop tuning utility built with **Tauri 2**, **Rust**, **Vue 3**, **TypeScript**, and **Three.js**. It reads Sony DualSense (`USB` and `Bluetooth`) HID reports directly, runs deterministic stick/trigger/bumper/gyro signal conditioning in Rust, and outputs to a Virtual DS4 controller via **ViGEmBus** (or native pass-through) with optional **HidHide** device cloaking.
+
+---
+
+## Features
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>Analog Sticks &amp; Signal Filtering</h3>
+      <ul>
+        <li><strong>Deadzone &amp; Anti-Deadzone:</strong> Radial and Axial modes with independent inner/outer thresholds and floor/ceiling output mapping.</li>
+        <li><strong>Response Curves:</strong> Linear, Concave, Convex, and monotone PCHIP Custom curves with 8 built-in curve presets.</li>
+        <li><strong>Trajectory &amp; Gain:</strong> Circular vs. Raw Square shaping, independent X/Y multipliers, 8–12 bit quantization, sub-LSB dithering, Point Adjustment center offset, and rotational AA boost.</li>
+        <li><strong>RC &amp; Snapback Filters:</strong> Simple and 4-point velocity-mapped RC/lead curves, spring-rebound snapback guard, built-in presets (<code>RCF-1</code>–<code>RCF-15</code> + reference profiles), and custom preset CRUD.</li>
+        <li><strong>Calibration &amp; Angle Map:</strong> 256-sample Zero Center, 4-way edge scaling, 72-sector (5°) 360° rim circularity normalization, compass offset, and anchor angle mapping.</li>
+      </ul>
+    </td>
+    <td width="50%" valign="top">
+      <h3>Triggers, Bumpers, Gyro &amp; Hardware</h3>
+      <ul>
+        <li><strong>Hair &amp; Rapid Trigger (L2/R2):</strong> Analog, Fixed actuation, and Adaptive Rapid Trigger modes with release hysteresis, anti-drop hold, and DualSense motor tactile stops (<code>Off</code>, <code>ClickySnap</code>, <code>LightWall</code>, <code>FirmWall</code>).</li>
+        <li><strong>Bumpers (L1/R1) &amp; Turbo:</strong> Debounced press deadzone, minimum active pulse, dropout release hold, chatter guard, 1–30 Hz rapid-fire turbo, and 1-tap Continuous toggle.</li>
+        <li><strong>Gyro DSP:</strong> Calibrated IMU sensor fusion (<code>StickFusion</code>, <code>MouseDirect</code> via Win32 <code>SendInput</code>, <code>HybridAdsStick</code>) with auto-bias drift tracking and built-in presets.</li>
+        <li><strong>Hardware Controls:</strong> Wired USB &amp; Bluetooth HID parsing, factory IMU calibration (<code>0x05</code>), firmware reader (<code>0x20</code>), static/dynamic lightbar + 5-LED player indicators, and UAC-elevated USB polling rate configuration.</li>
+        <li><strong>Studio UI &amp; Profiles:</strong> Interactive 3D DualSense view, live XY scope &amp; waveform monitor, 5 themes, and atomic multi-profile persistence in <code>%APPDATA%\ds-connect\profiles.json</code>.</li>
+      </ul>
+    </td>
+  </tr>
+</table>
+
+<details>
+<summary><strong>Included Presets &amp; Studio Themes Reference</strong></summary>
+
+| Category | Included Presets / Options |
+| :--- | :--- |
+| **Stick Curves** | `Linear`, `Precision`, `Fast Snap`, `Custom S-Curve`, `7ryuta 10-Pt`, `Revzenant 5-Pt`, `Sacred's Track`, `Dynamic (CoD)` |
+| **RC & Snapback** | `Sharp Tracking & Sticky AA`, `TheLOTR31 SMG 1x/Hip`, `Tested All-Range 1x`, `RCF-1` through `RCF-15` (+ custom user presets) |
+| **Gyro Presets** | `Apex AA Stick-Fusion (ADS)`, `Zero-Lag Raw Mouse 1:1`, `Hybrid (Mouse Hip + AA ADS)`, `SMG Beam Micro-Tracker` |
+| **Quick Profiles** | `Casual Friendly (DS5)`, `FPS Aim Assist+`, plus customizable profile slots |
+| **UI Themes** | `Obsidian Studio`, `Braun Atelier`, `Arctic Topbar`, `Instrument Mono`, `Swiss Paper` |
+
+</details>
+
+---
+
+## Signal Pipeline
+
+```mermaid
+flowchart LR
+    DS["DualSense (USB / BT HID)"] --> Parse["HID & IMU Parser (dualsense.rs)"]
+    Parse --> SB["Snapback & Velocity RC Filter"]
+    SB --> CAL["Center / 4-Way Scale / 72-Sector Rim"]
+    CAL --> ANG["Angle Offset & Snap / Map"]
+    ANG --> MAP["Deadzone + Curve + Point Adj + AA"]
+    MAP --> OUT["Sub-LSB & N-bit Encoder"]
+    Parse --> TRG["Triggers / Bumpers / Gyro DSP"]
+    OUT --> VGM["Virtual DS4 (ViGEmBus) / Pass-Through"]
+    TRG --> VGM
+    TRG --> MOUSE["Gyro Mouse Delta (SendInput)"]
+    TRG --> FB["Lightbar RGB & Trigger Motor Stops"]
+```
+
+---
+
+## Quick Start
+
+> [!NOTE]
+> Ready-to-run executables are published under [**GitHub Releases**](https://github.com/ynyellyw-debug/DS-Connect/releases) (not committed to the source tree).
+
+1. **Install Windows prerequisites:**
+   - **Windows 10 / 11 (64-bit)**
+   - **[ViGEmBus](https://github.com/nefarius/ViGEmBus)** *(required for Virtual DS4 controller output)*
+   - **[HidHide](https://github.com/nefarius/HidHide)** *(optional, recommended to cloak the physical DualSense so games do not see double inputs)*
+2. **Download the latest build** from [**Releases**](https://github.com/ynyellyw-debug/DS-Connect/releases/latest):
+   - **`DS Connect_0.1.0_x64-setup.exe`** (Windows installer), or
+   - **`DS Connect.exe`** (standalone portable binary)
+3. **Verify the SHA-256 checksum** listed on the release notes before running:
+   ```powershell
+   Get-FileHash -Algorithm SHA256 ".\DS Connect.exe"
+   ```
+4. **Launch DS Connect:** Connect your DualSense controller via USB or Bluetooth and select **Virtual DS4** or **Pass-Thru**.
+
+*(Unsigned binaries may show an initial Windows SmartScreen prompt on first launch; verify the published SHA-256 hash matches.)*
+
+---
+
+## Build from Source
+
+### Requirements
+- **Node.js 20+** and **npm**
+- **Rust toolchain (`stable`, `x86_64-pc-windows-msvc`)**
+- Windows SDK / MSVC build tools and Microsoft Edge WebView2 Runtime
+
+### Commands
 
 ```powershell
-# Install frontend dependencies
+# 1. Clone the repository
+git clone https://github.com/ynyellyw-debug/DS-Connect.git
+cd DS-Connect
+
+# 2. Install frontend dependencies
 npm ci
 
-# Typecheck & build frontend bundle
+# 3. Typecheck and build frontend assets
 npm run build
 
-# Run Rust unit tests
+# 4. Run Rust unit tests
 cargo test --manifest-path src-tauri/Cargo.toml
 
-# Build standalone desktop executable & NSIS installer
+# 5. Build standalone release executable & NSIS installer
 npm run tauri build
 ```
 
-## Security & Third-Party Notices
+---
 
-- Security reporting policy: [SECURITY.md](SECURITY.md)
-- 3D asset & external dependency attributions: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
+## Security
+
+DS Connect includes process, IPC, and OS-level hardening without affecting controller polling latency:
+
+- **Binary & Process Mitigations:** Linked with `/DEPENDENTLOADFLAG:0x800`, Control Flow Guard (`GUARD_CF`), High-Entropy ASLR, DEP (`NX_COMPAT`), `SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32)`, `ExtensionPointDisable`, and System32-preferred image load policies.
+- **Child WebView2 Isolation:** Protected DACLs are applied to both the main Rust process and descendant `msedgewebview2.exe` processes to block same-user `OpenProcess` memory/thread injection while preserving memory working-set trimming.
+- **Navigation & Frontend CSP:** Enforces `default-src 'self'` CSP, limits Tauri permissions to `core:default`, and blocks external/non-app navigations via `on_navigation`.
+- **Safe Privileged & IPC Paths:** Resolves `HidHideCLI.exe` exclusively from `HKLM` registry roots, strictly validates USB instance IDs and UAC report paths against traversal/ADS/system directories using `OPEN_EXISTING | FILE_FLAG_OPEN_REPARSE_POINT` with 128-bit `BCryptGenRandom` nonces, sanitizes `NaN`/`Infinity` floats at the IPC boundary, and saves profiles atomically via `MoveFileExW`.
+
+See [SECURITY.md](SECURITY.md) for vulnerability reporting and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for third-party attributions (`CC-BY-4.0` DualSense 3D asset by Taohid Animation and external driver notices).
