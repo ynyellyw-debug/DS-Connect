@@ -2914,6 +2914,7 @@ mod tests {
             actuated: true,
             held_actuated: true,
             turbo_active: false,
+            phase_lead_ms: 0.0,
         };
 
         let after_bumpers = apply_bumpers(0x0008, &lb, &rb);

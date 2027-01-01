@@ -117,6 +117,347 @@ impl Default for TriggerConfig {
     }
 }
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum TriggerModuleKind {
+    OemPotTrigger,
+    HallTrigger,
+    MouseClickTrigger,
+    RawBypass,
+    Custom,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct TriggerHardwareConfig {
+    pub kind: TriggerModuleKind,
+    /// When true, acts as a 50% binary snap (e.g. Omron/Kailh Mouse-Click Mod), preserved across Custom edits.
+    pub snap_binary: bool,
+    /// [-0.25, 0.25] Cubic linearity shaping upstream of user trigger deadzone/curve.
+    pub linearity_bias: f64,
+    /// [0.0, 0.25] Initial spring/gear breakaway lift across (tau_n, 0.14).
+    pub micro_stiction_comp: f64,
+    /// [0.0, 3.0] Wiper/IC jitter suppression window in 8-bit LSB.
+    pub idle_noise_lsb: f64,
+    /// [0.0, 2.0] Physical sensor lag compensation in ms (pull-direction ZOH lead).
+    pub phase_lag_comp_ms: f64,
+    /// [0.0, 15.0] Upstream anti-drop hold (ms) protecting ADS/Fire spray holds (bypassed in Adaptive mode).
+    pub spray_hold_ms: f64,
+    /// [0.0, 20.0] Single-stage post-release bounce guard (ms) blocking contact chatter on microswitch mods.
+    pub post_release_chatter_ms: f64,
+}
+
+impl TriggerHardwareConfig {
+    pub fn raw_bypass() -> Self {
+        Self {
+            kind: TriggerModuleKind::RawBypass,
+            snap_binary: false,
+            linearity_bias: 0.0,
+            micro_stiction_comp: 0.0,
+            idle_noise_lsb: 0.0,
+            phase_lag_comp_ms: 0.0,
+            spray_hold_ms: 0.0,
+            post_release_chatter_ms: 0.0,
+        }
+    }
+
+    pub fn from_preset(kind: TriggerModuleKind) -> Self {
+        match kind {
+            TriggerModuleKind::OemPotTrigger => Self {
+                kind,
+                snap_binary: false,
+                linearity_bias: 0.0,
+                micro_stiction_comp: 0.03,
+                idle_noise_lsb: 0.45,
+                phase_lag_comp_ms: 0.35,
+                spray_hold_ms: 4.0,
+                post_release_chatter_ms: 2.0,
+            },
+            TriggerModuleKind::HallTrigger => Self {
+                kind,
+                snap_binary: false,
+                linearity_bias: 0.08,
+                micro_stiction_comp: 0.02,
+                idle_noise_lsb: 0.15,
+                phase_lag_comp_ms: 0.25,
+                spray_hold_ms: 3.0,
+                post_release_chatter_ms: 0.0,
+            },
+            TriggerModuleKind::MouseClickTrigger => Self {
+                kind,
+                snap_binary: true,
+                linearity_bias: 0.0,
+                micro_stiction_comp: 0.0,
+                idle_noise_lsb: 0.0,
+                phase_lag_comp_ms: 0.0,
+                spray_hold_ms: 0.0,
+                post_release_chatter_ms: 3.5,
+            },
+            TriggerModuleKind::RawBypass => Self::raw_bypass(),
+            TriggerModuleKind::Custom => Self {
+                kind: TriggerModuleKind::Custom,
+                ..Self::from_preset(TriggerModuleKind::OemPotTrigger)
+            },
+        }
+    }
+
+    pub fn sanitize_finite(&mut self) {
+        let def = match self.kind {
+            TriggerModuleKind::Custom => Self::from_preset(TriggerModuleKind::OemPotTrigger),
+            other => Self::from_preset(other),
+        };
+        self.linearity_bias = finite_or(self.linearity_bias, def.linearity_bias).clamp(-0.25, 0.25);
+        self.micro_stiction_comp =
+            finite_or(self.micro_stiction_comp, def.micro_stiction_comp).clamp(0.0, 0.25);
+        self.idle_noise_lsb = finite_or(self.idle_noise_lsb, def.idle_noise_lsb).clamp(0.0, 3.0);
+        self.phase_lag_comp_ms =
+            finite_or(self.phase_lag_comp_ms, def.phase_lag_comp_ms).clamp(0.0, 2.0);
+        self.spray_hold_ms = finite_or(self.spray_hold_ms, def.spray_hold_ms).clamp(0.0, 15.0);
+        self.post_release_chatter_ms =
+            finite_or(self.post_release_chatter_ms, def.post_release_chatter_ms).clamp(0.0, 20.0);
+    }
+}
+
+impl Default for TriggerHardwareConfig {
+    fn default() -> Self {
+        Self::from_preset(TriggerModuleKind::OemPotTrigger)
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct DualTriggerHardwareConfig {
+    pub left: TriggerHardwareConfig,
+    pub right: TriggerHardwareConfig,
+}
+
+impl Default for DualTriggerHardwareConfig {
+    fn default() -> Self {
+        Self {
+            left: TriggerHardwareConfig::from_preset(TriggerModuleKind::OemPotTrigger),
+            right: TriggerHardwareConfig::from_preset(TriggerModuleKind::OemPotTrigger),
+        }
+    }
+}
+
+impl DualTriggerHardwareConfig {
+    pub fn sanitize_finite(&mut self) {
+        self.left.sanitize_finite();
+        self.right.sanitize_finite();
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TriggerPresetInfo {
+    pub kind: TriggerModuleKind,
+    pub name: &'static str,
+    pub architecture: &'static str,
+    pub summary: &'static str,
+    pub config: TriggerHardwareConfig,
+}
+
+pub fn builtin_trigger_presets() -> Vec<TriggerPresetInfo> {
+    vec![
+        TriggerPresetInfo {
+            kind: TriggerModuleKind::OemPotTrigger,
+            name: "DS5 OEM Pot / Gear",
+            architecture: "Rotary Carbon Potentiometer + Gear Drum",
+            summary: "Default DualSense Ori trigger: clears ±0.45 LSB flutter, gear stiction, and 4ms spray drops.",
+            config: TriggerHardwareConfig::from_preset(TriggerModuleKind::OemPotTrigger),
+        },
+        TriggerPresetInfo {
+            kind: TriggerModuleKind::HallTrigger,
+            name: "Hall / Magnetic Trigger",
+            architecture: "Linear / Curved Hall Effect Sensor",
+            summary: "Compensates early magnetic S-curve lag (+8%) with low noise floor and 3ms hold guard.",
+            config: TriggerHardwareConfig::from_preset(TriggerModuleKind::HallTrigger),
+        },
+        TriggerPresetInfo {
+            kind: TriggerModuleKind::MouseClickTrigger,
+            name: "Mouse-Click Mod",
+            architecture: "Tactile Omron / Kailh Microswitch",
+            summary: "Crisp 50% digital snap with single-stage 3.5ms leaf-spring bounce protection.",
+            config: TriggerHardwareConfig::from_preset(TriggerModuleKind::MouseClickTrigger),
+        },
+        TriggerPresetInfo {
+            kind: TriggerModuleKind::RawBypass,
+            name: "Raw Bypass (1:1)",
+            architecture: "Unfiltered Hardware Reference",
+            summary: "Direct 1:1 passthrough skipping noise guard, phase lead, spray hold, and sub-LSB diffusion.",
+            config: TriggerHardwareConfig::from_preset(TriggerModuleKind::RawBypass),
+        },
+    ]
+}
+
+#[inline]
+fn smoothstep_trig(edge0: f64, edge1: f64, x: f64) -> f64 {
+    let t = ((x - edge0) / (edge1 - edge0)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+#[inline]
+pub fn denormalize_u8_trigger_sub_lsb(norm: f64, rem: &mut f64) -> u8 {
+    let clamped = norm.clamp(0.0, 1.0);
+    if clamped <= 1e-6 {
+        *rem = 0.0;
+        return 0;
+    }
+    if clamped >= 1.0 - 1e-6 {
+        *rem = 0.0;
+        return 255;
+    }
+    let target = clamped * 255.0;
+    let biased = (target + *rem).round().clamp(0.0, 255.0);
+    *rem = (target + *rem - biased).clamp(-0.49, 0.49);
+    biased as u8
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+struct TriggerNoiseGuard {
+    initialized: bool,
+    anchor: f64,
+    anchor_age: f64,
+    vel_ema: f64,
+}
+
+impl TriggerNoiseGuard {
+    fn apply(&mut self, x: f64, idle_noise_lsb: f64, dt_s: f64) -> f64 {
+        let sigma = idle_noise_lsb.clamp(0.0, 3.0) / 255.0;
+        if sigma <= 1e-5 {
+            self.initialized = true;
+            self.anchor = x;
+            self.anchor_age = 0.0;
+            self.vel_ema = 0.0;
+            return x;
+        }
+        if !self.initialized {
+            self.initialized = true;
+            self.anchor = x;
+            self.anchor_age = 0.0;
+            self.vel_ema = 0.0;
+            return if x <= 2.3 * sigma { 0.0 } else { x };
+        }
+        self.anchor_age += dt_s;
+        let disp = (x - self.anchor).abs();
+        if disp > 1.8 * sigma {
+            let v_win = (disp / self.anchor_age.max(0.004)) * 255.0;
+            let alpha = dt_s / (dt_s + 0.012);
+            self.vel_ema += alpha * (v_win - self.vel_ema);
+            self.anchor = x;
+            self.anchor_age = 0.0;
+        } else {
+            self.vel_ema *= (-dt_s / 0.016).exp();
+            if self.vel_ema < 3.0 {
+                let alpha_a = if x <= 1e-6 && self.anchor <= sigma {
+                    dt_s / (dt_s + 0.016)
+                } else {
+                    dt_s / (dt_s + 0.024)
+                };
+                self.anchor += alpha_a * (x - self.anchor);
+            }
+        }
+        let g_pass = smoothstep_trig(1.5 * sigma, 2.8 * sigma, disp)
+            .max(smoothstep_trig(3.0, 6.0, self.vel_ema));
+        let out = (self.anchor + g_pass * (x - self.anchor)).clamp(0.0, 1.0);
+        if x <= 2.3 * sigma && self.anchor <= 2.3 * sigma && self.vel_ema < 2.0 {
+            0.0
+        } else {
+            out
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+struct PhaseTriggerState {
+    initialized: bool,
+    anchor: f64,
+    anchor_age: f64,
+    prev_x: f64,
+    vel_ema: f64,
+    dir_steps: u8,
+}
+
+impl PhaseTriggerState {
+    fn apply(
+        &mut self,
+        p: f64,
+        dt_s: f64,
+        dt_comp: f64,
+        idle_noise_lsb: f64,
+        enabled: bool,
+    ) -> f64 {
+        if !enabled || dt_comp <= 1e-6 {
+            self.initialized = true;
+            self.anchor = p;
+            self.anchor_age = 0.0;
+            self.prev_x = p;
+            self.vel_ema = 0.0;
+            self.dir_steps = 0;
+            return p;
+        }
+        if !self.initialized {
+            self.initialized = true;
+            self.anchor = p;
+            self.anchor_age = 0.0;
+            self.prev_x = p;
+            self.vel_ema = 0.0;
+            self.dir_steps = 0;
+            return p;
+        }
+        let dp = p - self.prev_x;
+        self.prev_x = p;
+        if dp < -0.008 {
+            // Pull-only lead: any release jump resets velocity to zero immediately so Rapid Trigger never lags.
+            self.vel_ema = 0.0;
+            self.dir_steps = 0;
+            self.anchor = p;
+            self.anchor_age = 0.0;
+            return p;
+        } else if dp > 1e-6 {
+            self.dir_steps = self.dir_steps.saturating_add(1).min(100);
+            self.anchor_age += dt_s;
+            let disp = p - self.anchor;
+            if disp >= 0.0075 {
+                let v_inst = disp / self.anchor_age.max(dt_s);
+                let alpha = dt_s / (dt_s + 0.005);
+                if self.vel_ema <= 1e-6 {
+                    self.vel_ema = v_inst;
+                } else {
+                    self.vel_ema += alpha * (v_inst - self.vel_ema);
+                }
+                self.anchor = p;
+                self.anchor_age = 0.0;
+            }
+        } else {
+            self.anchor_age += dt_s;
+            self.vel_ema *= (-dt_s / 0.009).exp();
+            if self.anchor_age > 0.020 {
+                self.dir_steps = 0;
+                self.vel_ema = 0.0;
+            }
+        }
+
+        let min_p = ((idle_noise_lsb.clamp(0.0, 3.0) / 255.0) * 2.2).max(0.012);
+        if self.dir_steps >= 2 && p >= min_p && self.vel_ema >= 0.25 {
+            let lead = (self.vel_ema * dt_comp).clamp(0.0, 0.04);
+            (p + lead).clamp(0.0, 1.0)
+        } else {
+            p
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct TriggerHardwareFilterState {
+    noise: TriggerNoiseGuard,
+    phase: PhaseTriggerState,
+    dt_ema: f64,
+    last_phase_lead_ms: f64,
+    chatter_guard_ms_left: f64,
+    was_pre_turbo_engaged: bool,
+    sub_lsb_rem: f64,
+}
+
 #[derive(Debug, Clone, Copy, Default)]
 pub struct TriggerState {
     pub active: bool,
@@ -127,6 +468,7 @@ pub struct TriggerState {
     pub latched_out: f64,
     pub turbo_peak_norm: f64,
     pub turbo: TurboPulseState,
+    pub hardware: TriggerHardwareFilterState,
 }
 
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq)]
@@ -139,6 +481,8 @@ pub struct TriggerOutput {
     pub held_actuated: bool,
     #[serde(default)]
     pub turbo_active: bool,
+    #[serde(default)]
+    pub phase_lead_ms: f64,
 }
 
 impl TriggerConfig {
@@ -247,9 +591,92 @@ impl TriggerConfig {
     }
 
     pub fn process_dt(&self, raw: u8, state: &mut TriggerState, dt_ms: f64) -> TriggerOutput {
-        let raw_norm = (raw as f64 / 255.0).clamp(0.0, 1.0);
-        let (d_in, d_out, a_in, a_out) = self.sanitized_deadzone();
+        self.process_with_hardware(raw, state, dt_ms, &TriggerHardwareConfig::raw_bypass(), false)
+    }
+
+    pub fn process_with_hardware(
+        &self,
+        raw: u8,
+        state: &mut TriggerState,
+        dt_ms: f64,
+        hw: &TriggerHardwareConfig,
+        low_latency: bool,
+    ) -> TriggerOutput {
+        let physical_raw_norm = (raw as f64 / 255.0).clamp(0.0, 1.0);
         let dt = dt_ms.clamp(0.0, 50.0);
+        let dt_s = (dt / 1000.0).clamp(0.0001, 0.05);
+        let is_raw_bypass = hw.kind == TriggerModuleKind::RawBypass;
+
+        let mut phase_lead_ms = 0.0;
+        let mut active_vel = 0.0;
+        let cond_raw = if is_raw_bypass {
+            state.hardware.chatter_guard_ms_left = 0.0;
+            state.hardware.was_pre_turbo_engaged = false;
+            state.hardware.last_phase_lead_ms = 0.0;
+            state.hardware.sub_lsb_rem = 0.0;
+            physical_raw_norm
+        } else {
+            let mut p = if hw.idle_noise_lsb > 1e-4 {
+                state
+                    .hardware
+                    .noise
+                    .apply(physical_raw_norm, hw.idle_noise_lsb, dt_s)
+            } else {
+                physical_raw_norm
+            };
+
+            if hw.snap_binary {
+                p = if p >= 0.5 { 1.0 } else { 0.0 };
+                state.hardware.last_phase_lead_ms = 0.0;
+            } else {
+                if p > 0.0 {
+                    let k_lin = hw.linearity_bias.clamp(-0.25, 0.25);
+                    if k_lin.abs() > 1e-6 {
+                        p = (p + k_lin * p * (1.0 - p * p)).clamp(0.0, 1.0);
+                    }
+                    let s_stic = hw.micro_stiction_comp.clamp(0.0, 0.25);
+                    let tau_n = (hw.idle_noise_lsb.clamp(0.0, 3.0) / 255.0).max(0.004);
+                    if s_stic > 1e-6 && p > tau_n && p < 0.14 {
+                        let m1 = smoothstep_trig(tau_n, tau_n + 0.02, p);
+                        let u = ((p - tau_n) / (0.14 - tau_n).max(1e-6)).clamp(0.0, 1.0);
+                        p = (p * (1.0 + s_stic * m1 * (1.0 - u) * (1.0 - u))).clamp(0.0, 1.0);
+                    }
+                }
+                if state.hardware.dt_ema <= 0.0 {
+                    state.hardware.dt_ema = dt_s;
+                } else {
+                    let a_dt = dt_s / (dt_s + 0.016);
+                    state.hardware.dt_ema += a_dt * (dt_s - state.hardware.dt_ema);
+                }
+                let zoh_dt = (state.hardware.dt_ema - 0.000125).max(0.0) * 0.5;
+                let hw_lag = hw.phase_lag_comp_ms.clamp(0.0, 2.0) / 1000.0;
+                let dt_comp = if low_latency {
+                    (zoh_dt + hw_lag).clamp(0.0, 0.0025)
+                } else {
+                    0.0
+                };
+                phase_lead_ms = dt_comp * 1000.0;
+                state.hardware.last_phase_lead_ms = phase_lead_ms;
+                p = state.hardware.phase.apply(
+                    p,
+                    dt_s,
+                    dt_comp,
+                    hw.idle_noise_lsb,
+                    low_latency && dt_comp > 1e-6,
+                );
+            }
+
+            if state.hardware.chatter_guard_ms_left > 0.0 {
+                state.hardware.chatter_guard_ms_left =
+                    (state.hardware.chatter_guard_ms_left - dt).max(0.0);
+                p = 0.0;
+            }
+            active_vel = state.hardware.phase.vel_ema.max(state.hardware.noise.vel_ema);
+            p
+        };
+
+        let raw_norm = cond_raw;
+        let (d_in, d_out, a_in, a_out) = self.sanitized_deadzone();
         let hyst = self.hysteresis.clamp(0.0, 0.05);
 
         let r_norm = if raw_norm <= d_in {
@@ -344,9 +771,14 @@ impl TriggerConfig {
 
         // Stabilizer envelope: zero press delay, protects feather taps (min_pulse) & light spray holds (release_hold).
         let min_pulse = self.min_pulse_ms.clamp(0.0, 40.0);
+        let hw_spray = if is_raw_bypass {
+            0.0
+        } else {
+            hw.spray_hold_ms.clamp(0.0, 15.0)
+        };
         let rel_hold = match self.hair_mode {
             HairTriggerMode::Adaptive => 0.0,
-            _ => self.release_hold_ms.clamp(0.0, 40.0),
+            _ => self.release_hold_ms.max(hw_spray).clamp(0.0, 40.0),
         };
 
         let out_norm = if instant_out > 0.0 {
@@ -375,6 +807,17 @@ impl TriggerConfig {
 
         let step_dt = dt.max(0.05);
         let engaged = out_norm > 0.0;
+        if !is_raw_bypass {
+            if engaged {
+                state.hardware.was_pre_turbo_engaged = true;
+            } else if state.hardware.was_pre_turbo_engaged {
+                state.hardware.was_pre_turbo_engaged = false;
+                let guard_ms = hw.post_release_chatter_ms.clamp(0.0, 20.0);
+                if guard_ms > 0.0 {
+                    state.hardware.chatter_guard_ms_left = guard_ms;
+                }
+            }
+        }
         if engaged {
             state.turbo_peak_norm = out_norm.max(state.turbo_peak_norm.max(0.0));
         } else if !self.continuous_trigger || !self.turbo_enabled {
@@ -408,14 +851,26 @@ impl TriggerConfig {
             out_norm
         };
 
-        let out_u8 = (final_norm * 255.0).round().clamp(0.0, 255.0) as u8;
+        let use_sub_lsb = !is_raw_bypass
+            && low_latency
+            && !hw.snap_binary
+            && final_norm > 0.002
+            && final_norm < 0.998
+            && (active_vel >= 0.03 || state.hardware.phase.dir_steps >= 1);
+        let out_u8 = if use_sub_lsb {
+            denormalize_u8_trigger_sub_lsb(final_norm, &mut state.hardware.sub_lsb_rem)
+        } else {
+            state.hardware.sub_lsb_rem = 0.0;
+            (final_norm * 255.0).round().clamp(0.0, 255.0) as u8
+        };
         TriggerOutput {
-            raw_norm,
+            raw_norm: physical_raw_norm,
             out_norm: final_norm,
             out_u8,
             actuated: out_u8 > 0,
             held_actuated,
             turbo_active,
+            phase_lead_ms,
         }
     }
 }
@@ -572,5 +1027,111 @@ mod tests {
         // Tap 2 stops continuous lock cleanly
         let stop = cfg.process_dt(200, &mut st, 1.0);
         assert!(!stop.held_actuated && !stop.actuated && stop.out_u8 == 0);
+    }
+
+    #[test]
+    fn trigger_raw_bypass_preserves_legacy_identity_even_with_low_latency() {
+        let mut analog_cfg = TriggerConfig::default();
+        analog_cfg.hair_mode = HairTriggerMode::Off;
+        let hw = TriggerHardwareConfig::raw_bypass();
+
+        let mut st_legacy = TriggerState::default();
+        let mut st_hw = TriggerState::default();
+        for raw in 0..=255_u8 {
+            let a = analog_cfg.process_dt(raw, &mut st_legacy, 1.0);
+            let b = analog_cfg.process_with_hardware(raw, &mut st_hw, 1.0, &hw, true);
+            assert_eq!(a.out_u8, b.out_u8, "raw={raw} mismatch");
+            assert!((a.out_norm - b.out_norm).abs() < 1e-12);
+            assert_eq!(b.phase_lead_ms, 0.0);
+        }
+    }
+
+    #[test]
+    fn oem_pot_noise_guard_and_pull_only_phase_lead_without_release_overshoot() {
+        let mut cfg = TriggerConfig::default();
+        cfg.hair_mode = HairTriggerMode::Off;
+        cfg.deadzone.inner = 0.0;
+        cfg.deadzone.outer = 1.0;
+        let hw = TriggerHardwareConfig::from_preset(TriggerModuleKind::OemPotTrigger);
+        let mut st = TriggerState::default();
+
+        // Resting 1-LSB pot jitter must stay locked at 0 without triggering ADS/Fire
+        let rest_tick = cfg.process_with_hardware(1, &mut st, 1.0, &hw, true);
+        assert_eq!(rest_tick.out_u8, 0);
+        assert!(!rest_tick.actuated);
+        assert!((rest_tick.raw_norm - (1.0 / 255.0)).abs() < 1e-9);
+
+        // Pull ramp under 1000 Hz develops positive pull phase lead
+        let mut saw_lead = false;
+        for raw in [15_u8, 35, 60, 90, 125, 160] {
+            let out = cfg.process_with_hardware(raw, &mut st, 1.0, &hw, true);
+            if out.phase_lead_ms > 0.45 && out.out_u8 > raw {
+                saw_lead = true;
+            }
+        }
+        assert!(saw_lead, "expected pull ZOH phase lead > 0.45 ms");
+
+        // Releasing triggers immediate velocity reset -> zero overshoot downward
+        let rel = cfg.process_with_hardware(140, &mut st, 1.0, &hw, true);
+        assert!(rel.out_u8 >= 140, "release must not overshoot below physical 140, got {}", rel.out_u8);
+
+        // Adaptive Rapid Trigger must NOT suffer spray_hold_ms release delay
+        let mut adaptive = TriggerConfig::default();
+        adaptive.hair_mode = HairTriggerMode::Adaptive;
+        adaptive.deadzone.inner = 0.01;
+        adaptive.actuation_point = 0.03;
+        adaptive.rapid_press_delta = 0.02;
+        adaptive.rapid_release_delta = 0.03;
+        let mut ast = TriggerState::default();
+        assert_eq!(adaptive.process_with_hardware(120, &mut ast, 1.0, &hw, true).out_u8, 255);
+        assert_eq!(adaptive.process_with_hardware(105, &mut ast, 1.0, &hw, true).out_u8, 0);
+    }
+
+    #[test]
+    fn mouse_click_snap_binary_preserved_under_custom_and_single_chatter_gate() {
+        let cfg = TriggerConfig::default();
+        let mut hw = TriggerHardwareConfig::from_preset(TriggerModuleKind::MouseClickTrigger);
+        hw.kind = TriggerModuleKind::Custom;
+        hw.post_release_chatter_ms = 5.0;
+        assert!(hw.snap_binary);
+
+        let mut st = TriggerState::default();
+        // Microswitch cross 50% snaps immediately to 255
+        let press = cfg.process_with_hardware(130, &mut st, 1.0, &hw, true);
+        assert_eq!(press.out_u8, 255);
+        assert!(press.actuated);
+
+        // Clean release starts single-stage 5.0 ms bounce lockout
+        let rel = cfg.process_with_hardware(0, &mut st, 1.0, &hw, true);
+        assert_eq!(rel.out_u8, 0);
+        let bounce = cfg.process_with_hardware(140, &mut st, 2.0, &hw, true);
+        assert_eq!(bounce.out_u8, 0, "mechanical leaf bounce at 2ms < 5ms must be blocked");
+
+        // Intentional press past 5.0 ms fires normally
+        let _ = cfg.process_with_hardware(0, &mut st, 4.0, &hw, true);
+        let intentional = cfg.process_with_hardware(140, &mut st, 1.0, &hw, true);
+        assert_eq!(intentional.out_u8, 255);
+    }
+
+    #[test]
+    fn hall_trigger_sub_lsb_diffusion_preserves_zero_and_255_locks() {
+        let mut cfg = TriggerConfig::default();
+        cfg.hair_mode = HairTriggerMode::Off;
+        cfg.deadzone.inner = 0.0;
+        cfg.deadzone.outer = 1.0;
+        let hw = TriggerHardwareConfig::from_preset(TriggerModuleKind::HallTrigger);
+        let mut st = TriggerState::default();
+
+        assert_eq!(cfg.process_with_hardware(0, &mut st, 1.0, &hw, true).out_u8, 0);
+        assert_eq!(cfg.process_with_hardware(255, &mut st, 1.0, &hw, true).out_u8, 255);
+
+        let mut values = Vec::new();
+        for i in 1..=20 {
+            let raw = 20 + (i / 3) as u8;
+            let out = cfg.process_with_hardware(raw, &mut st, 1.0, &hw, true);
+            assert!((out.raw_norm - (raw as f64 / 255.0)).abs() < 1e-9);
+            values.push(out.out_u8);
+        }
+        assert!(values.last().unwrap() > values.first().unwrap());
     }
 }
