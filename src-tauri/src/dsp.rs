@@ -69,6 +69,451 @@ pub fn sanitize_control_points_finite(pts: &mut Vec<CurvePoint>) {
     }
 }
 
+#[inline]
+fn smoothstep(edge0: f64, edge1: f64, x: f64) -> f64 {
+    let t = ((x - edge0) / (edge1 - edge0).max(1e-9)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum AnalogModuleKind {
+    GulikitLinearTmr,
+    AlpsPotOri,
+    KsilverJs13ProPlus,
+    AknesHallPiV7,
+    GinfullRs13Tmr,
+    StandardHall,
+    Custom,
+}
+
+impl Default for AnalogModuleKind {
+    fn default() -> Self {
+        Self::GulikitLinearTmr
+    }
+}
+
+/// Hardware-layer sensor compensation configuration applied upstream of game profiles.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct AnalogModuleConfig {
+    pub kind: AnalogModuleKind,
+    /// Monotonic radial linearization k in [-0.30, 0.30]: Phi(r) = r + k * r * (1 - r^2).
+    pub linearity_bias: f64,
+    /// 4-harmonic diagonal circularity trim d in [-0.12, 0.12]; auto-disabled when 72-sector rim cal is active.
+    pub diagonal_balance: f64,
+    /// C1 breakaway micro-stiction lift [0.0, 0.25] for potentiometer wipers / Hall deadbands.
+    pub micro_stiction_comp: f64,
+    /// Resting sensor jitter floor in [0.0, 2.0] LSB driving slew-gated micro noise guard.
+    pub idle_noise_lsb: f64,
+    /// Non-destructive runtime multiplier [0.70, 1.50] for snapback sensitivity/damping.
+    pub spring_recoil_damping: f64,
+    /// Intrinsic electrical/wiper lag in [0.0, 2.0] ms cancelled in Low-Latency phase advance.
+    pub phase_lag_comp_ms: f64,
+    /// Conservative idle center drift tracker cap [0.0, 2.5] LSB (engaged only after >= 2.5s untouched).
+    pub drift_track_lsb: f64,
+}
+
+impl Default for AnalogModuleConfig {
+    fn default() -> Self {
+        Self::from_preset(AnalogModuleKind::GulikitLinearTmr)
+    }
+}
+
+impl AnalogModuleConfig {
+    pub fn from_preset(kind: AnalogModuleKind) -> Self {
+        match kind {
+            AnalogModuleKind::GulikitLinearTmr => Self {
+                kind,
+                linearity_bias: 0.0,
+                diagonal_balance: 0.0,
+                micro_stiction_comp: 0.0,
+                idle_noise_lsb: 0.0,
+                spring_recoil_damping: 1.0,
+                phase_lag_comp_ms: 0.0,
+                drift_track_lsb: 0.0,
+            },
+            AnalogModuleKind::AlpsPotOri => Self {
+                kind,
+                linearity_bias: 0.025,
+                diagonal_balance: 0.0,
+                micro_stiction_comp: 0.110,
+                idle_noise_lsb: 0.65,
+                spring_recoil_damping: 1.10,
+                phase_lag_comp_ms: 0.55,
+                drift_track_lsb: 1.25,
+            },
+            AnalogModuleKind::KsilverJs13ProPlus => Self {
+                kind,
+                linearity_bias: 0.065,
+                diagonal_balance: -0.020,
+                micro_stiction_comp: 0.0,
+                idle_noise_lsb: 0.12,
+                spring_recoil_damping: 0.96,
+                phase_lag_comp_ms: 0.0,
+                drift_track_lsb: 0.0,
+            },
+            AnalogModuleKind::AknesHallPiV7 => Self {
+                kind,
+                linearity_bias: 0.055,
+                diagonal_balance: -0.015,
+                micro_stiction_comp: 0.0,
+                idle_noise_lsb: 0.12,
+                spring_recoil_damping: 1.02,
+                phase_lag_comp_ms: 0.0,
+                drift_track_lsb: 0.0,
+            },
+            AnalogModuleKind::GinfullRs13Tmr => Self {
+                kind,
+                linearity_bias: -0.045,
+                diagonal_balance: -0.025,
+                micro_stiction_comp: 0.0,
+                idle_noise_lsb: 0.15,
+                spring_recoil_damping: 1.24,
+                phase_lag_comp_ms: 0.0,
+                drift_track_lsb: 0.0,
+            },
+            AnalogModuleKind::StandardHall => Self {
+                kind,
+                linearity_bias: 0.115,
+                diagonal_balance: -0.035,
+                micro_stiction_comp: 0.075,
+                idle_noise_lsb: 0.42,
+                spring_recoil_damping: 1.08,
+                phase_lag_comp_ms: 0.70,
+                drift_track_lsb: 1.00,
+            },
+            AnalogModuleKind::Custom => Self {
+                kind,
+                ..Self::from_preset(AnalogModuleKind::GulikitLinearTmr)
+            },
+        }
+    }
+
+    pub fn sanitize_finite(&mut self) {
+        let base = Self::from_preset(self.kind);
+        self.linearity_bias = finite_or(self.linearity_bias, base.linearity_bias).clamp(-0.30, 0.30);
+        self.diagonal_balance =
+            finite_or(self.diagonal_balance, base.diagonal_balance).clamp(-0.12, 0.12);
+        self.micro_stiction_comp =
+            finite_or(self.micro_stiction_comp, base.micro_stiction_comp).clamp(0.0, 0.25);
+        self.idle_noise_lsb = finite_or(self.idle_noise_lsb, base.idle_noise_lsb).clamp(0.0, 2.0);
+        self.spring_recoil_damping =
+            finite_or(self.spring_recoil_damping, base.spring_recoil_damping).clamp(0.70, 1.50);
+        self.phase_lag_comp_ms =
+            finite_or(self.phase_lag_comp_ms, base.phase_lag_comp_ms).clamp(0.0, 2.0);
+        self.drift_track_lsb =
+            finite_or(self.drift_track_lsb, base.drift_track_lsb).clamp(0.0, 2.5);
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ModulePresetInfo {
+    pub kind: AnalogModuleKind,
+    pub name: &'static str,
+    pub architecture: &'static str,
+    pub tension: &'static str,
+    pub summary: &'static str,
+    pub config: AnalogModuleConfig,
+}
+
+pub fn builtin_module_presets() -> Vec<ModulePresetInfo> {
+    vec![
+        ModulePresetInfo {
+            kind: AnalogModuleKind::GulikitLinearTmr,
+            name: "GuliKit Linear TMR",
+            architecture: "Linear TMR",
+            tension: "Stock (~70gf)",
+            summary: "Direct linear identity baseline matching stock GuliKit TMR flux geometry.",
+            config: AnalogModuleConfig::from_preset(AnalogModuleKind::GulikitLinearTmr),
+        },
+        ModulePresetInfo {
+            kind: AnalogModuleKind::AlpsPotOri,
+            name: "DS5 OEM ALPS Pot",
+            architecture: "Carbon Potentiometer",
+            tension: "Stock (~70gf)",
+            summary: "Wiper stiction breakaway lift, idle bounce guard, and conservative DC drift trim.",
+            config: AnalogModuleConfig::from_preset(AnalogModuleKind::AlpsPotOri),
+        },
+        ModulePresetInfo {
+            kind: AnalogModuleKind::KsilverJs13ProPlus,
+            name: "K-Silver JS13Pro+",
+            architecture: "Angular TMR",
+            tension: "Balanced Stock",
+            summary: "Monotonic angular-to-linear compensation + 4-harmonic diagonal balance.",
+            config: AnalogModuleConfig::from_preset(AnalogModuleKind::KsilverJs13ProPlus),
+        },
+        ModulePresetInfo {
+            kind: AnalogModuleKind::AknesHallPiV7,
+            name: "Aknes HallPi V7",
+            architecture: "Angular TMR",
+            tension: "Crisp Stock",
+            summary: "Tuned for HallPi V7 angular linearity and symmetrical recentering tension.",
+            config: AnalogModuleConfig::from_preset(AnalogModuleKind::AknesHallPiV7),
+        },
+        ModulePresetInfo {
+            kind: AnalogModuleKind::GinfullRs13Tmr,
+            name: "Ginfull RS13 TMR",
+            architecture: "Angular TMR",
+            tension: "Light Spring",
+            summary: "Extra spring rebound & recoil damping + calm initial gain for lighter springs.",
+            config: AnalogModuleConfig::from_preset(AnalogModuleKind::GinfullRs13Tmr),
+        },
+        ModulePresetInfo {
+            kind: AnalogModuleKind::StandardHall,
+            name: "Standard Hall Effect",
+            architecture: "Planar Hall (V5/V6/JH16)",
+            tension: "Stock",
+            summary: "Compensates center flux deadband, outer cosine compression, thermal drift, and IC lag.",
+            config: AnalogModuleConfig::from_preset(AnalogModuleKind::StandardHall),
+        },
+    ]
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(default)]
+pub struct LowLatencyConfig {
+    pub enabled: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct DualStickModuleConfig {
+    pub left: AnalogModuleConfig,
+    pub right: AnalogModuleConfig,
+    pub low_latency_8k_16bit: bool,
+}
+
+impl Default for DualStickModuleConfig {
+    fn default() -> Self {
+        Self {
+            left: AnalogModuleConfig::from_preset(AnalogModuleKind::GulikitLinearTmr),
+            right: AnalogModuleConfig::from_preset(AnalogModuleKind::GulikitLinearTmr),
+            low_latency_8k_16bit: true,
+        }
+    }
+}
+
+impl DualStickModuleConfig {
+    pub fn sanitize_finite(&mut self) {
+        self.left.sanitize_finite();
+        self.right.sanitize_finite();
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+struct NoiseGuardAxis {
+    initialized: bool,
+    anchor: f64,
+    anchor_age: f64,
+    vel_ema: f64,
+}
+
+impl NoiseGuardAxis {
+    fn apply(&mut self, x: f64, idle_noise_lsb: f64, dt: f64) -> f64 {
+        let sigma = (idle_noise_lsb.clamp(0.0, 2.0)) / 128.0;
+        if sigma <= 1e-5 {
+            self.initialized = true;
+            self.anchor = x;
+            self.anchor_age = 0.0;
+            self.vel_ema = 0.0;
+            return x;
+        }
+        if !self.initialized {
+            self.initialized = true;
+            self.anchor = x;
+            self.anchor_age = 0.0;
+            self.vel_ema = 0.0;
+            return x;
+        }
+        self.anchor_age += dt;
+        let disp = (x - self.anchor).abs();
+        if disp > 1.8 * sigma {
+            let v_win = (disp / self.anchor_age.max(0.004)) * 128.0;
+            let alpha = dt / (dt + 0.012);
+            self.vel_ema += alpha * (v_win - self.vel_ema);
+            self.anchor = x;
+            self.anchor_age = 0.0;
+        } else {
+            self.vel_ema *= (-dt / 0.016).exp();
+            if self.vel_ema < 3.0 {
+                let alpha_a = if x.abs() < 1e-6 && self.anchor.abs() <= sigma {
+                    dt / (dt + 0.016)
+                } else {
+                    dt / (dt + 0.024)
+                };
+                self.anchor += alpha_a * (x - self.anchor);
+            }
+        }
+        let g_pass = smoothstep(1.5 * sigma, 2.8 * sigma, disp)
+            .max(smoothstep(3.0, 6.0, self.vel_ema));
+        let out = self.anchor + g_pass * (x - self.anchor);
+        if x.abs() < 1e-6 && out.abs() < sigma * 0.35 && g_pass < 0.1 {
+            0.0
+        } else {
+            out
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+struct PhaseAxisState {
+    initialized: bool,
+    anchor: f64,
+    anchor_age: f64,
+    prev_x: f64,
+    vel_ema: f64,
+    dir_steps: u8,
+    opp_streak: u8,
+}
+
+impl PhaseAxisState {
+    fn apply(
+        &mut self,
+        x: f64,
+        dt: f64,
+        dt_comp: f64,
+        idle_noise_lsb: f64,
+        enabled: bool,
+    ) -> (f64, f64, bool) {
+        if !enabled || dt_comp <= 1e-6 {
+            self.initialized = true;
+            self.anchor = x;
+            self.anchor_age = 0.0;
+            self.prev_x = x;
+            self.vel_ema = 0.0;
+            self.dir_steps = 0;
+            self.opp_streak = 0;
+            return (x, 0.0, false);
+        }
+        if !self.initialized {
+            self.initialized = true;
+            self.anchor = x;
+            self.anchor_age = 0.0;
+            self.prev_x = x;
+            self.vel_ema = 0.0;
+            self.dir_steps = 0;
+            self.opp_streak = 0;
+            return (x, 0.0, false);
+        }
+
+        let step = x - self.prev_x;
+        self.prev_x = x;
+        if step.abs() > 1e-6 {
+            if step * self.vel_ema < -1e-6 {
+                self.opp_streak = self.opp_streak.saturating_add(1);
+                if step.abs() >= 0.0085 || self.opp_streak >= 2 {
+                    self.vel_ema = 0.0;
+                    self.dir_steps = 0;
+                    self.opp_streak = 0;
+                    self.anchor = x;
+                    self.anchor_age = 0.0;
+                }
+            } else {
+                self.opp_streak = 0;
+                self.dir_steps = self.dir_steps.saturating_add(1).min(100);
+                self.anchor_age += dt;
+                let signed_disp = x - self.anchor;
+                if signed_disp.abs() >= 0.0075 {
+                    let v_inst = signed_disp / self.anchor_age.max(dt);
+                    let alpha = dt / (dt + 0.005);
+                    if self.vel_ema.abs() < 1e-6 {
+                        self.vel_ema = v_inst;
+                    } else {
+                        self.vel_ema += alpha * (v_inst - self.vel_ema);
+                    }
+                    self.anchor = x;
+                    self.anchor_age = 0.0;
+                }
+            }
+        } else {
+            // Preserve velocity cleanly across quantized multi-frame plateaus between ADC steps.
+            self.anchor_age += dt;
+            self.vel_ema *= (-dt / 0.009).exp();
+            if self.anchor_age > 0.024 {
+                self.dir_steps = 0;
+                self.vel_ema = 0.0;
+            }
+        }
+
+        let sigma = (idle_noise_lsb.clamp(0.0, 2.0)) / 128.0;
+        let min_x = (sigma * 2.2).max(0.012);
+        let min_vel = (idle_noise_lsb * 1.4).max(0.25);
+        if self.dir_steps >= 2 && x.abs() >= min_x && self.vel_ema.abs() >= min_vel {
+            let lead = (self.vel_ema * dt_comp).clamp(-0.025, 0.025);
+            ((x + lead).clamp(-1.0, 1.0), self.vel_ema.abs(), true)
+        } else {
+            (x, self.vel_ema.abs(), false)
+        }
+    }
+}
+
+/// Persistent upstream sensor & timing state for a single analog stick.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct StickHardwareFilterState {
+    drift_offset_x_lsb: f64,
+    drift_offset_y_lsb: f64,
+    still_timer_ms: f64,
+    noise_x: NoiseGuardAxis,
+    noise_y: NoiseGuardAxis,
+    dt_ema: f64,
+    last_phase_lead_ms: f64,
+    phase_x: PhaseAxisState,
+    phase_y: PhaseAxisState,
+}
+
+impl StickHardwareFilterState {
+    pub fn reset(&mut self) {
+        *self = Self::default();
+    }
+
+    pub fn drift_lsb(&self) -> (f64, f64) {
+        (self.drift_offset_x_lsb, self.drift_offset_y_lsb)
+    }
+
+    pub fn last_phase_lead_ms(&self) -> f64 {
+        self.last_phase_lead_ms
+    }
+
+    fn update_drift(
+        &mut self,
+        raw_x: u8,
+        raw_y: u8,
+        eff_cx: f64,
+        eff_cy: f64,
+        hw_mod: &AnalogModuleConfig,
+        dt: f64,
+        ads_active: bool,
+        fire_active: bool,
+    ) {
+        let cap = hw_mod.drift_track_lsb.clamp(0.0, 2.5);
+        if cap <= 1e-4 {
+            self.drift_offset_x_lsb = 0.0;
+            self.drift_offset_y_lsb = 0.0;
+            self.still_timer_ms = 0.0;
+            return;
+        }
+        let dx_raw = raw_x as f64 - eff_cx;
+        let dy_raw = raw_y as f64 - eff_cy;
+        let ex_lsb = dx_raw.hypot(dy_raw);
+        let w_drift = (hw_mod.idle_noise_lsb.clamp(0.0, 2.0) * 2.2 + 0.8).clamp(1.2, 3.0);
+        if !ads_active && !fire_active && ex_lsb <= w_drift {
+            self.still_timer_ms += dt * 1000.0;
+            if self.still_timer_ms >= 2500.0 {
+                let alpha = dt / (dt + 0.45);
+                self.drift_offset_x_lsb =
+                    (self.drift_offset_x_lsb + alpha * (dx_raw - self.drift_offset_x_lsb))
+                        .clamp(-cap, cap);
+                self.drift_offset_y_lsb =
+                    (self.drift_offset_y_lsb + alpha * (dy_raw - self.drift_offset_y_lsb))
+                        .clamp(-cap, cap);
+            }
+        } else {
+            self.still_timer_ms = 0.0;
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum ShapingMode {
@@ -1452,6 +1897,7 @@ pub struct StickFilterState {
     pub anti_jitter: AntiJitterFilter,
     pub sub_lsb_rem_x: f64,
     pub sub_lsb_rem_y: f64,
+    pub hardware: StickHardwareFilterState,
 }
 
 impl StickFilterState {
@@ -1461,6 +1907,7 @@ impl StickFilterState {
         self.anti_jitter.reset();
         self.sub_lsb_rem_x = 0.0;
         self.sub_lsb_rem_y = 0.0;
+        self.hardware.reset();
     }
 }
 
@@ -1609,20 +2056,57 @@ impl StickConfig {
         &self,
         raw_x: u8,
         raw_y: u8,
-        mut filter: Option<&mut StickFilterState>,
+        filter: Option<&mut StickFilterState>,
         dt_secs: f64,
         ads_active: bool,
         fire_active: bool,
     ) -> StickOutput {
+        let def_hw = AnalogModuleConfig::from_preset(AnalogModuleKind::GulikitLinearTmr);
+        let def_ll = LowLatencyConfig { enabled: false };
+        self.process_with_hardware(
+            raw_x,
+            raw_y,
+            filter,
+            dt_secs,
+            ads_active,
+            fire_active,
+            &def_hw,
+            &def_ll,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn process_with_hardware(
+        &self,
+        raw_x: u8,
+        raw_y: u8,
+        mut filter: Option<&mut StickFilterState>,
+        dt_secs: f64,
+        ads_active: bool,
+        fire_active: bool,
+        hw_mod: &AnalogModuleConfig,
+        low_latency: &LowLatencyConfig,
+    ) -> StickOutput {
+        let dt = dt_secs.clamp(0.0001, 0.05);
+        let base_cx = self.calibration.effective_center_x();
+        let base_cy = self.calibration.effective_center_y();
+        let (drift_x, drift_y) = if let Some(f) = filter.as_deref_mut() {
+            f.hardware
+                .update_drift(raw_x, raw_y, base_cx, base_cy, hw_mod, dt, ads_active, fire_active);
+            f.hardware.drift_lsb()
+        } else {
+            (0.0, 0.0)
+        };
+
         let mut nx = normalize_axis(
             raw_x as f64,
-            self.calibration.effective_center_x(),
+            (base_cx + drift_x).clamp(64.0, 192.0),
             self.calibration.min_x,
             self.calibration.max_x,
         );
         let mut ny = normalize_axis(
             raw_y as f64,
-            self.calibration.effective_center_y(),
+            (base_cy + drift_y).clamp(64.0, 192.0),
             self.calibration.min_y,
             self.calibration.max_y,
         );
@@ -1637,6 +2121,59 @@ impl StickConfig {
             ny = -ny;
         }
 
+        // Apply upstream hardware module conditioning without mutating saved user profile sliders.
+        if let Some(f) = filter.as_deref_mut() {
+            if hw_mod.idle_noise_lsb > 1e-4 {
+                nx = f.hardware.noise_x.apply(nx, hw_mod.idle_noise_lsb, dt);
+                ny = f.hardware.noise_y.apply(ny, hw_mod.idle_noise_lsb, dt);
+            }
+        }
+        let r_mod = nx.hypot(ny);
+        if r_mod > 1e-12 {
+            let r_u = r_mod.min(1.0);
+            let k_lin = hw_mod.linearity_bias.clamp(-0.30, 0.30);
+            let scale_phi = if k_lin.abs() > 1e-6 && r_u > 1e-12 {
+                let phi = (r_u + k_lin * r_u * (1.0 - r_u * r_u)).clamp(0.0, 1.0);
+                phi / r_u
+            } else {
+                1.0
+            };
+
+            let w_rim = if self.calibration.rim_cal_enabled
+                && self.calibration.rim_gains.len() == RIM_CAL_SECTORS
+            {
+                0.0
+            } else {
+                1.0
+            };
+            let diag_d = hw_mod.diagonal_balance.clamp(-0.12, 0.12);
+            let g_diag = if diag_d.abs() > 1e-6 && w_rim > 0.0 {
+                let c = nx / r_mod;
+                let s = ny / r_mod;
+                let b_r = smoothstep(0.35, 0.78, r_u);
+                let w_sq = 1.0 - smoothstep(1.08, 1.25, r_mod);
+                1.0 + diag_d * b_r * (4.0 * c * c * s * s) * w_rim * w_sq
+            } else {
+                1.0
+            };
+
+            let s_stic = hw_mod.micro_stiction_comp.clamp(0.0, 0.25);
+            let tau_n = (hw_mod.idle_noise_lsb.clamp(0.0, 2.0) / 128.0).max(0.004);
+            let g_stic = if s_stic > 1e-6 && r_mod > tau_n && r_mod < 0.16 {
+                let m1 = smoothstep(tau_n, tau_n + 0.025, r_mod);
+                let u = ((r_mod - tau_n) / (0.16 - tau_n).max(1e-6)).clamp(0.0, 1.0);
+                1.0 + s_stic * m1 * (1.0 - u) * (1.0 - u)
+            } else {
+                1.0
+            };
+
+            let total_hw_gain = scale_phi * g_diag * g_stic;
+            if (total_hw_gain - 1.0).abs() > 1e-9 {
+                nx = (nx * total_hw_gain).clamp(-1.0, 1.0);
+                ny = (ny * total_hw_gain).clamp(-1.0, 1.0);
+            }
+        }
+
         let raw_norm_x = nx;
         let raw_norm_y = ny;
         let mut snapbacks_blocked = 0;
@@ -1645,12 +2182,35 @@ impl StickConfig {
         let mut vel_x = 0.0;
         let mut vel_y = 0.0;
         let mut effective_rc_value = self.rc_filter.eval_velocity_value(0.0);
+        let mut phase_vx = 0.0;
+        let mut phase_vy = 0.0;
+
+        let hw_damp = hw_mod.spring_recoil_damping.clamp(0.70, 1.50);
+        let eff_sb = if self.snapback_filter.enabled && (hw_damp - 1.0).abs() > 1e-4 {
+            let mut sb = self.snapback_filter;
+            match sb.mode {
+                FilterUiMode::Simple => {
+                    sb.strength = ((sb.strength as f64) * hw_damp).round().clamp(0.0, 100.0) as u8;
+                }
+                FilterUiMode::Advanced => {
+                    sb.sensitivity =
+                        ((sb.sensitivity as f64) * hw_damp).round().clamp(1.0, 100.0) as u8;
+                    sb.rc_filter = ((sb.rc_filter as f64) * (0.5 + 0.5 * hw_damp))
+                        .round()
+                        .clamp(0.0, 100.0) as u8;
+                }
+            }
+            sb
+        } else {
+            self.snapback_filter
+        };
+        let eff_aj = self.anti_jitter;
 
         if let Some(f) = filter.as_deref_mut() {
             // Guard physical spring snapback on raw stick input first so negative RC phase-lead cannot amplify rebound past max_rebound.
-            let (sx, sy, sb_active) = f.snapback.apply(nx, ny, &self.snapback_filter, dt_secs);
-            let (rx, ry, vel_128, vx, vy, rc_val) = f.rc.apply_with_axes(sx, sy, &self.rc_filter, dt_secs);
-            let (fx, fy) = f.anti_jitter.apply(rx, ry, self.anti_jitter, dt_secs);
+            let (sx, sy, sb_active) = f.snapback.apply(nx, ny, &eff_sb, dt);
+            let (rx, ry, vel_128, vx, vy, rc_val) = f.rc.apply_with_axes(sx, sy, &self.rc_filter, dt);
+            let (fx, fy) = f.anti_jitter.apply(rx, ry, eff_aj, dt);
             nx = fx;
             ny = fy;
             snapbacks_blocked = f.snapback.blocked_count;
@@ -1659,6 +2219,42 @@ impl StickConfig {
             vel_x = vx;
             vel_y = vy;
             effective_rc_value = rc_val;
+
+            if f.hardware.dt_ema <= 0.0 {
+                f.hardware.dt_ema = dt;
+            } else {
+                let a_dt = dt / (dt + 0.016);
+                f.hardware.dt_ema += a_dt * (dt - f.hardware.dt_ema);
+            }
+            let zoh_dt = (f.hardware.dt_ema - 0.000125).max(0.0) * 0.5;
+            let hw_lag = hw_mod.phase_lag_comp_ms.clamp(0.0, 2.0) / 1000.0;
+            let dt_comp = if low_latency.enabled {
+                (zoh_dt + hw_lag).clamp(0.0, 0.0025)
+            } else {
+                0.0
+            };
+            f.hardware.last_phase_lead_ms = dt_comp * 1000.0;
+            let (px, pvx, ax_lead) = f.hardware.phase_x.apply(
+                nx,
+                dt,
+                dt_comp,
+                hw_mod.idle_noise_lsb,
+                low_latency.enabled,
+            );
+            let (py, pvy, ay_lead) = f.hardware.phase_y.apply(
+                ny,
+                dt,
+                dt_comp,
+                hw_mod.idle_noise_lsb,
+                low_latency.enabled,
+            );
+            nx = px;
+            ny = py;
+            phase_vx = pvx;
+            phase_vy = pvy;
+            if !ax_lead && !ay_lead && low_latency.enabled {
+                // Keep measured budget in last_phase_lead_ms while gated to 0 displacement at idle.
+            }
         }
         let filtered_norm_x = nx;
         let filtered_norm_y = ny;
@@ -1744,15 +2340,28 @@ impl StickConfig {
             oy = (oy + self.point_adjustment.y_offset.clamp(-0.20, 0.20)).clamp(-1.0, 1.0);
         }
 
-        // Enable sub-LSB spatial diffusion whenever AA Boost is active (rotational micro-aim continuity)
-        // on moving deflections >= 0.5 LSB, while keeping aa_boost == 0 deterministic without frame ripple.
-        let sub_lsb_supported = self.aa_boost > 1e-4 && self.quantization_bits.is_none_or(|b| b >= 8);
-        let sub_lsb_x = sub_lsb_supported && r_final > 1e-6 && vel_x >= 0.08 && ox.abs() >= 0.0040;
-        let sub_lsb_y = sub_lsb_supported && r_final > 1e-6 && vel_y >= 0.08 && oy.abs() >= 0.0040;
+        // Enable sub-LSB spatial diffusion whenever Virtual 16-bit OR AA Boost is active
+        // while keeping resting center strictly locked to u8=128 without frame ripple.
+        let (sub_lsb_x, sub_lsb_y) = if low_latency.enabled {
+            let sx = r_final > 1e-6 && ox.abs() >= 0.0020 && (vel_x >= 0.015 || phase_vx >= 0.15);
+            let sy = r_final > 1e-6 && oy.abs() >= 0.0020 && (vel_y >= 0.015 || phase_vy >= 0.15);
+            (sx, sy)
+        } else {
+            let sub_lsb_supported =
+                self.aa_boost > 1e-4 && self.quantization_bits.is_none_or(|b| b >= 8);
+            let sx = sub_lsb_supported && r_final > 1e-6 && vel_x >= 0.08 && ox.abs() >= 0.0040;
+            let sy = sub_lsb_supported && r_final > 1e-6 && vel_y >= 0.08 && oy.abs() >= 0.0040;
+            (sx, sy)
+        };
+        let eff_qbits = if low_latency.enabled && self.quantization_bits.is_some_and(|b| b < 16) {
+            None
+        } else {
+            self.quantization_bits
+        };
         let use_sub_lsb = sub_lsb_x || sub_lsb_y;
-        if !(use_sub_lsb && self.quantization_bits == Some(8)) {
-            ox = quantize_norm(ox, self.quantization_bits);
-            oy = quantize_norm(oy, self.quantization_bits);
+        if !(use_sub_lsb && eff_qbits == Some(8)) {
+            ox = quantize_norm(ox, eff_qbits);
+            oy = quantize_norm(oy, eff_qbits);
         }
         let (out_u8_x, out_u8_y) = if let Some(f) = filter {
             let ux = if sub_lsb_x {
@@ -3643,5 +4252,234 @@ mod tests {
         assert_eq!(cfg.control_points[0].y, 0.35);
         assert!(cfg.rc_filter.time_constant_ms.is_finite());
         assert_eq!(cfg.curve_mode, CurveMode::Custom { curvature: 1.0 });
+    }
+
+    #[test]
+    fn gulikit_identity_matches_legacy_process_across_full_grid() {
+        let mut cfg = StickConfig::default();
+        cfg.deadzone.inner = 0.03;
+        cfg.deadzone.outer = 0.98;
+        cfg.curve_mode = CurveMode::Custom { curvature: 0.75 };
+        cfg.aa_boost = 0.5;
+        let hw = AnalogModuleConfig::from_preset(AnalogModuleKind::GulikitLinearTmr);
+        let ll = LowLatencyConfig { enabled: false };
+
+        let mut coords: Vec<u8> = (0..=255).step_by(17).collect();
+        coords.extend([126, 127, 128, 129, 130, 255]);
+        for &rx in &coords {
+            for &ry in &coords {
+                let mut f_legacy = StickFilterState::default();
+                let mut f_hw = StickFilterState::default();
+                let a = cfg.process_with_context(rx, ry, Some(&mut f_legacy), 0.001, true, true);
+                let b = cfg.process_with_hardware(rx, ry, Some(&mut f_hw), 0.001, true, true, &hw, &ll);
+                assert_eq!((a.out_u8_x, a.out_u8_y), (b.out_u8_x, b.out_u8_y));
+                assert!((a.out_norm_x - b.out_norm_x).abs() < 1e-12);
+                assert!((a.out_norm_y - b.out_norm_y).abs() < 1e-12);
+            }
+        }
+    }
+
+    #[test]
+    fn module_sensor_curves_are_strictly_monotonic_and_preserve_raw_square_corners() {
+        let kinds = [
+            AnalogModuleKind::GulikitLinearTmr,
+            AnalogModuleKind::AlpsPotOri,
+            AnalogModuleKind::KsilverJs13ProPlus,
+            AnalogModuleKind::AknesHallPiV7,
+            AnalogModuleKind::GinfullRs13Tmr,
+            AnalogModuleKind::StandardHall,
+        ];
+        let ll = LowLatencyConfig { enabled: false };
+
+        for kind in kinds {
+            let hw = AnalogModuleConfig::from_preset(kind);
+            let mut cfg = StickConfig::default();
+            cfg.deadzone.inner = 0.0;
+            cfg.deadzone.outer = 1.0;
+            cfg.quantization_bits = None;
+            cfg.rc_filter.enabled = false;
+            let mut prev = -0.0001;
+            for rx in 128..=255_u8 {
+                let out = cfg.process_with_hardware(rx, 128, None, 0.004, false, false, &hw, &ll);
+                assert!(out.out_norm_x >= prev - 1e-9, "non-monotonic {:?} at rx={rx}", kind);
+                prev = out.out_norm_x;
+            }
+            // Pure cardinal Y=0 must stay orthogonal on X regardless of diagonal_balance
+            let card = cfg.process_with_hardware(200, 128, None, 0.004, false, false, &hw, &ll);
+            assert!(card.out_norm_y.abs() < 1e-9);
+
+            // Axial + RawSquare diagonal corner (255, 255) must stay unclipped at (255, 255)
+            cfg.deadzone.mode = DeadzoneMode::Axial;
+            cfg.shaping = ShapingMode::RawSquare;
+            let corner = cfg.process_with_hardware(255, 255, None, 0.004, false, false, &hw, &ll);
+            assert_eq!((corner.out_u8_x, corner.out_u8_y), (255, 255), "corner clipped for {:?}", kind);
+
+            // When 72-sector rim cal is active, diagonal_balance auto-disables (matches no diag gain)
+            let mut cfg_rim = StickConfig::default();
+            cfg_rim.deadzone.inner = 0.0;
+            cfg_rim.deadzone.outer = 1.0;
+            cfg_rim.quantization_bits = None;
+            cfg_rim.rc_filter.enabled = false;
+            cfg_rim.calibration.rim_cal_enabled = true;
+            cfg_rim.calibration.rim_gains = vec![1.0; RIM_CAL_SECTORS];
+            let hw_no_diag = AnalogModuleConfig { diagonal_balance: 0.0, ..hw.clone() };
+            let a = cfg_rim.process_with_hardware(220, 220, None, 0.004, false, false, &hw, &ll);
+            let b = cfg_rim.process_with_hardware(220, 220, None, 0.004, false, false, &hw_no_diag, &ll);
+            assert!((a.out_norm_x - b.out_norm_x).abs() < 1e-12);
+        }
+    }
+
+    #[test]
+    fn alps_pot_noise_guard_and_drift_tracker_converge_to_strict_center() {
+        let mut cfg = StickConfig::default();
+        cfg.deadzone.inner = 0.0;
+        cfg.deadzone.outer = 1.0;
+        cfg.rc_filter.enabled = false;
+        let hw = AnalogModuleConfig::from_preset(AnalogModuleKind::AlpsPotOri);
+        let ll = LowLatencyConfig { enabled: true };
+        let mut st = StickFilterState::default();
+
+        for i in 0..3200 {
+            let rx = match i % 4 {
+                0 => 129,
+                1 => 130,
+                2 => 129,
+                _ => 128,
+            };
+            let _ = cfg.process_with_hardware(rx, 128, Some(&mut st), 0.001, false, false, &hw, &ll);
+        }
+        let (dx, _) = st.hardware.drift_lsb();
+        assert!(dx >= 0.6 && dx <= 1.25, "expected converged drift offset in [0.6, 1.25], got {dx}");
+
+        // Settling on physical drifted rest (129) must emit strict 128 (0.0), and returning to 128 re-converges cleanly.
+        for _ in 0..80 {
+            let idle = cfg.process_with_hardware(129, 128, Some(&mut st), 0.001, false, false, &hw, &ll);
+            assert_eq!(idle.out_u8_x, 128);
+        }
+        for _ in 0..1800 {
+            let _ = cfg.process_with_hardware(128, 128, Some(&mut st), 0.001, false, false, &hw, &ll);
+        }
+        let settled = cfg.process_with_hardware(128, 128, Some(&mut st), 0.001, false, false, &hw, &ll);
+        assert_eq!(settled.out_u8_x, 128);
+
+        // Intentional push breaks out cleanly with 0 ms noise-guard drag and full tracking reach
+        let active1 = cfg.process_with_hardware(148, 128, Some(&mut st), 0.001, false, false, &hw, &ll);
+        let _active2 = cfg.process_with_hardware(148, 128, Some(&mut st), 0.001, false, false, &hw, &ll);
+        let active3 = cfg.process_with_hardware(148, 128, Some(&mut st), 0.001, false, false, &hw, &ll);
+        assert!(active1.out_u8_x >= 145 && active3.out_u8_x >= 148, "active push stayed sluggish: {}, {}", active1.out_u8_x, active3.out_u8_x);
+    }
+
+    #[test]
+    fn ginfull_rs13_scales_snapback_non_destructively() {
+        let mut cfg = StickConfig::default();
+        cfg.deadzone.inner = 0.0;
+        cfg.deadzone.outer = 1.0;
+        cfg.rc_filter.enabled = false;
+        cfg.snapback_filter.enabled = true;
+        cfg.snapback_filter.mode = FilterUiMode::Advanced;
+        cfg.snapback_filter.sensitivity = 20;
+        cfg.snapback_filter.time_ticks = 4;
+
+        let rs13 = AnalogModuleConfig::from_preset(AnalogModuleKind::GinfullRs13Tmr);
+        let guli = AnalogModuleConfig::from_preset(AnalogModuleKind::GulikitLinearTmr);
+        let ll = LowLatencyConfig { enabled: false };
+        let mut st_r = StickFilterState::default();
+        let mut st_g = StickFilterState::default();
+
+        for rx in [235_u8, 225, 190, 150, 128, 108] {
+            let _ = cfg.process_with_hardware(rx, 128, Some(&mut st_r), 0.002, false, false, &rs13, &ll);
+            let _ = cfg.process_with_hardware(rx, 128, Some(&mut st_g), 0.002, false, false, &guli, &ll);
+        }
+        assert_eq!(cfg.snapback_filter.sensitivity, 20);
+        assert!(st_r.snapback.blocked_count >= st_g.snapback.blocked_count);
+    }
+
+    #[test]
+    fn low_latency_virtual_16bit_sub_lsb_and_plateau_safe_phase_lead() {
+        let mut cfg = StickConfig::default();
+        cfg.deadzone.inner = 0.0;
+        cfg.deadzone.outer = 1.0;
+        cfg.quantization_bits = Some(8);
+        cfg.aa_boost = 0.0;
+        cfg.rc_filter.enabled = false;
+
+        let hw = AnalogModuleConfig::from_preset(AnalogModuleKind::GulikitLinearTmr);
+        let ll = LowLatencyConfig { enabled: true };
+        let mut st = StickFilterState::default();
+
+        // Single 1-LSB idle spike at rest must not wake lead or emit sub-LSB jitter
+        let spike = cfg.process_with_hardware(128, 128, Some(&mut st), 0.001, false, false, &hw, &ll);
+        assert_eq!(spike.out_u8_x, 128);
+
+        // Multi-frame 1000 Hz quantized ramp sustains phase lead across plateaus without stalling
+        let ramp = [129_u8, 131, 131, 133, 133, 135, 135, 137];
+        let mut saw_lead = false;
+        for &rx in &ramp {
+            let last_out =
+                cfg.process_with_hardware(rx, 128, Some(&mut st), 0.001, false, false, &hw, &ll);
+            if st.hardware.last_phase_lead_ms() > 0.35 && last_out.out_u8_x > rx {
+                saw_lead = true;
+            }
+        }
+        assert!(saw_lead, "expected 1000 Hz ZOH phase lead > 0.35 ms and forward u8 lead");
+        // Verify reversal resets lead cleanly without positive overshoot
+        let rev = cfg.process_with_hardware(130, 128, Some(&mut st), 0.001, false, false, &hw, &ll);
+        assert!(rev.out_u8_x <= 131, "reversal should suppress forward lead, got {}", rev.out_u8_x);
+
+        // At 8000 Hz (0.125 ms dt) with TMR, phase lead collapses automatically to 0.0 ms
+        let mut st_8k = StickFilterState::default();
+        for rx in [129_u8, 131, 133, 135, 137] {
+            let _ = cfg.process_with_hardware(rx, 128, Some(&mut st_8k), 0.000125, false, false, &hw, &ll);
+        }
+        assert!(st_8k.hardware.last_phase_lead_ms() < 0.05);
+    }
+
+    #[test]
+    fn sanitize_hardware_modules_clamps_extremes_and_replaces_non_finite() {
+        let mut dual = DualStickModuleConfig {
+            left: AnalogModuleConfig {
+                kind: AnalogModuleKind::AlpsPotOri,
+                linearity_bias: f64::NAN,
+                diagonal_balance: -5.0,
+                micro_stiction_comp: f64::INFINITY,
+                idle_noise_lsb: 99.0,
+                spring_recoil_damping: 0.1,
+                phase_lag_comp_ms: -4.0,
+                drift_track_lsb: 50.0,
+            },
+            right: AnalogModuleConfig::from_preset(AnalogModuleKind::KsilverJs13ProPlus),
+            low_latency_8k_16bit: true,
+        };
+        dual.sanitize_finite();
+        let def_alps = AnalogModuleConfig::from_preset(AnalogModuleKind::AlpsPotOri);
+        assert_eq!(dual.left.linearity_bias, def_alps.linearity_bias);
+        assert_eq!(dual.left.diagonal_balance, -0.12);
+        assert_eq!(dual.left.micro_stiction_comp, def_alps.micro_stiction_comp);
+        assert_eq!(dual.left.idle_noise_lsb, 2.0);
+        assert_eq!(dual.left.spring_recoil_damping, 0.70);
+        assert_eq!(dual.left.phase_lag_comp_ms, 0.0);
+        assert_eq!(dual.left.drift_track_lsb, 2.5);
+    }
+
+    #[test]
+    fn phase_axis_reversal_zeroes_vel_without_derivative_spike() {
+        let mut st = PhaseAxisState::default();
+        let dt = 0.001;
+        let dt_comp = 0.00105; // ~0.5ms 1kHz ZOH + 0.55ms ALPS intrinsic lag
+        for &raw_u8 in &[129_u8, 131, 133, 135] {
+            let x = (raw_u8 as f64 - 128.0) / 127.0;
+            let _ = st.apply(x, dt, dt_comp, 0.0, true);
+        }
+        // Reverse 135 -> 133 (-2 LSB = -0.01575), then 133 -> 132 (-1 LSB).
+        // Must reset velocity to 0 instead of seeding -15.7/s derivative spike!
+        let (x_rev1, v1, lead1) = st.apply((133.0 - 128.0) / 127.0, dt, dt_comp, 0.0, true);
+        assert!(!lead1 && v1.abs() < 1e-9, "first reversal frame must reset velocity, got v={v1}");
+        assert!((x_rev1 - (133.0 - 128.0) / 127.0).abs() < 1e-9);
+
+        let (x_rev2, _, lead2) = st.apply((132.0 - 128.0) / 127.0, dt, dt_comp, 0.0, true);
+        assert!(
+            !lead2 && x_rev2 >= (132.0 - 128.0) / 127.0 - 1e-9,
+            "second reversal frame must not overshoot downward by -1.8 LSB, got x_rev2={x_rev2}"
+        );
     }
 }

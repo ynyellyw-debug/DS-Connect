@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::dsp::{FilterUiMode, RcFilterConfig, SnapbackFilterConfig};
+use crate::dsp::{DualStickModuleConfig, FilterUiMode, RcFilterConfig, SnapbackFilterConfig};
 use crate::router::ProfileState;
 
 pub const MAX_PROFILES: usize = 64;
@@ -246,6 +246,8 @@ pub struct ProfileStore {
     pub profiles: Vec<ProfileState>,
     #[serde(default)]
     pub filter_presets: Vec<RcFilterPreset>,
+    #[serde(default)]
+    pub hardware_modules: DualStickModuleConfig,
 }
 
 impl Default for ProfileStore {
@@ -254,6 +256,7 @@ impl Default for ProfileStore {
             active_index: 0,
             profiles: vec![ProfileState::default()],
             filter_presets: default_filter_presets(),
+            hardware_modules: DualStickModuleConfig::default(),
         }
     }
 }
@@ -320,6 +323,7 @@ impl ProfileStore {
                 preset.rc_filter.sanitize_finite();
             }
         }
+        self.hardware_modules.sanitize_finite();
     }
 
     pub fn next_rcf_name(&self) -> String {
@@ -661,5 +665,53 @@ mod tests {
         assert_eq!(reloaded.profiles.len(), 2);
         assert_eq!(reloaded.profiles[1].name, "Second Profile");
         assert!(!path.with_extension("json.tmp").exists());
+    }
+
+    #[test]
+    fn legacy_store_without_hardware_modules_defaults_cleanly_to_gulikit_low_latency() {
+        let store = ProfileStore::default();
+        let mut val = serde_json::to_value(&store).unwrap();
+        val.as_object_mut().unwrap().remove("hardware_modules");
+
+        let path = temp_file("legacy_hw_mods");
+        fs::write(&path, serde_json::to_string_pretty(&val).unwrap()).unwrap();
+        let loaded = load_from_path(&path);
+        let _ = fs::remove_file(&path);
+
+        assert_eq!(
+            loaded.hardware_modules.left.kind,
+            crate::dsp::AnalogModuleKind::GulikitLinearTmr
+        );
+        assert_eq!(
+            loaded.hardware_modules.right.kind,
+            crate::dsp::AnalogModuleKind::GulikitLinearTmr
+        );
+        assert!(loaded.hardware_modules.low_latency_8k_16bit);
+    }
+
+    #[test]
+    fn normalize_sanitizes_hardware_module_non_finite_values_and_round_trips() {
+        let mut store = ProfileStore::default();
+        store.hardware_modules.left =
+            crate::dsp::AnalogModuleConfig::from_preset(crate::dsp::AnalogModuleKind::AlpsPotOri);
+        store.hardware_modules.right = crate::dsp::AnalogModuleConfig::from_preset(
+            crate::dsp::AnalogModuleKind::KsilverJs13ProPlus,
+        );
+        store.hardware_modules.right.linearity_bias = f64::NAN;
+        store.normalize();
+        assert!(store.hardware_modules.right.linearity_bias.is_finite());
+
+        let path = temp_file("hw_mods_roundtrip");
+        save_to_path(&path, &store).unwrap();
+        let loaded = load_from_path(&path);
+        let _ = fs::remove_file(&path);
+        assert_eq!(
+            loaded.hardware_modules.left.kind,
+            crate::dsp::AnalogModuleKind::AlpsPotOri
+        );
+        assert_eq!(
+            loaded.hardware_modules.right.kind,
+            crate::dsp::AnalogModuleKind::KsilverJs13ProPlus
+        );
     }
 }

@@ -1,0 +1,1171 @@
+<script setup lang="ts">
+import { computed, ref, watch } from "vue";
+import ValStepper from "./ValStepper.vue";
+import type {
+  AnalogModuleConfig,
+  AnalogModuleKind,
+  DualStickModuleConfig,
+  ModulePresetInfo,
+  ModuleProbeResult,
+  StickSide,
+  TelemetryFrame,
+} from "../types";
+
+const props = defineProps<{
+  config: DualStickModuleConfig;
+  presets: ModulePresetInfo[];
+  telemetry: TelemetryFrame | null;
+  lastProbeResult: ModuleProbeResult | null;
+  appliedFlashKey: string;
+}>();
+
+const emit = defineEmits<{
+  (e: "update-config", config: DualStickModuleConfig, immediate: boolean): void;
+  (e: "start-probe", side: StickSide): void;
+  (e: "advance-probe"): void;
+  (e: "finish-probe"): void;
+  (e: "cancel-probe"): void;
+  (e: "notify", message: string, flashKey?: string): void;
+}>();
+
+const selectedSide = ref<StickSide>("right");
+
+const SHORT_LABELS: Record<AnalogModuleKind, string> = {
+  gulikit_linear_tmr: "GuliKit TMR",
+  alps_pot_ori: "DS5 Pot Ori",
+  ksilver_js13pro_plus: "K-Silver JS13Pro+",
+  aknes_hallpi_v7: "Aknes HallPi V7",
+  ginfull_rs13_tmr: "Ginfull RS13 TMR",
+  standard_hall: "Standard Hall",
+  custom: "Custom",
+};
+
+const activeMod = computed<AnalogModuleConfig>(() =>
+  selectedSide.value === "left" ? localConfig.value.left : localConfig.value.right
+);
+
+const activePresetInfo = computed<ModulePresetInfo | null>(
+  () => props.presets.find((p) => p.kind === activeMod.value.kind) ?? null
+);
+
+const probeSnap = computed(() => props.telemetry?.module_probe ?? null);
+const probeRunning = computed(
+  () =>
+    probeSnap.value !== null &&
+    probeSnap.value.phase !== "idle" &&
+    probeSnap.value.phase !== "done"
+);
+
+const probePhaseLabel = computed(() => {
+  const phase = probeSnap.value?.phase ?? "idle";
+  if (phase === "idle_noise") return "Step 1/3 · Idle Noise & Drift";
+  if (phase === "diagonal_sweep") return "Step 2/3 · 45° Diagonal Sweep";
+  if (phase === "release_snapback") return "Step 3/3 · Release Snapback";
+  if (phase === "done") return "Probe Complete";
+  return "Ready";
+});
+
+const sideOut = computed(() => {
+  if (!props.telemetry) return null;
+  return selectedSide.value === "left" ? props.telemetry.left_out : props.telemetry.right_out;
+});
+
+const activeDrift = computed<[number, number]>(() => {
+  if (!props.telemetry) return [0, 0];
+  const d =
+    selectedSide.value === "left"
+      ? props.telemetry.left_hw_drift_lsb
+      : props.telemetry.right_hw_drift_lsb;
+  return d ?? [0, 0];
+});
+
+const rawSideXY = computed<[number, number]>(() => {
+  if (!props.telemetry) return [128, 128];
+  return selectedSide.value === "left"
+    ? [props.telemetry.raw_lx, props.telemetry.raw_ly]
+    : [props.telemetry.raw_rx, props.telemetry.raw_ry];
+});
+
+function to16Bit(norm: number): number {
+  return Math.round(Math.max(0, Math.min(65535, 32768 + norm * 32767)));
+}
+
+function cloneDual(src: DualStickModuleConfig): DualStickModuleConfig {
+  return {
+    left: { ...src.left },
+    right: { ...src.right },
+    low_latency_8k_16bit: src.low_latency_8k_16bit,
+  };
+}
+
+const localConfig = ref<DualStickModuleConfig>(cloneDual(props.config));
+
+watch(
+  () => props.config,
+  (nextCfg) => {
+    localConfig.value = cloneDual(nextCfg);
+  },
+  { deep: true }
+);
+
+function toggleLowLatency(enabled: boolean) {
+  const next = cloneDual(localConfig.value);
+  next.low_latency_8k_16bit = enabled;
+  localConfig.value = next;
+  emit("update-config", cloneDual(next), true);
+  emit(
+    "notify",
+    enabled
+      ? "Virtual 16-Bit / 8K Feel Active (125 us ViGEm Pacing)"
+      : "Switched to Standard 12-Bit Timing",
+    "hw-lowlat"
+  );
+}
+
+function applyPreset(preset: ModulePresetInfo) {
+  const next = cloneDual(localConfig.value);
+  if (selectedSide.value === "left") {
+    next.left = { ...preset.config };
+  } else {
+    next.right = { ...preset.config };
+  }
+  localConfig.value = next;
+  emit("update-config", cloneDual(next), true);
+  emit(
+    "notify",
+    `${selectedSide.value === "right" ? "Right" : "Left"} Module: ${preset.name}`,
+    `hw-preset:${preset.kind}`
+  );
+}
+
+function selectCustomKind() {
+  const next = cloneDual(localConfig.value);
+  const target = selectedSide.value === "left" ? next.left : next.right;
+  target.kind = "custom";
+  localConfig.value = next;
+  emit("update-config", cloneDual(next), true);
+  emit("notify", "Switched to Custom Hardware Compensation", "hw-preset:custom");
+}
+
+function copyRightToLeft() {
+  const next = cloneDual(localConfig.value);
+  next.left = { ...next.right };
+  localConfig.value = next;
+  emit("update-config", cloneDual(next), true);
+  emit("notify", "Copied Right Stick Module Config to Left Stick", "hw-copy-rl");
+}
+
+function resetActiveStick() {
+  const fallback =
+    props.presets.find((p) => p.kind === "gulikit_linear_tmr")?.config ?? {
+      kind: "gulikit_linear_tmr" as AnalogModuleKind,
+      linearity_bias: 0,
+      diagonal_balance: 0,
+      micro_stiction_comp: 0,
+      idle_noise_lsb: 0,
+      spring_recoil_damping: 1,
+      phase_lag_comp_ms: 0,
+      drift_track_lsb: 0,
+    };
+  const next = cloneDual(localConfig.value);
+  if (selectedSide.value === "left") next.left = { ...fallback };
+  else next.right = { ...fallback };
+  localConfig.value = next;
+  emit("update-config", cloneDual(next), true);
+  emit(
+    "notify",
+    `Reset ${selectedSide.value === "right" ? "Right" : "Left"} Stick to GuliKit Linear TMR`,
+    "hw-mod-reset"
+  );
+}
+
+function updateParam<K extends keyof Omit<AnalogModuleConfig, "kind">>(
+  key: K,
+  value: number,
+  immediate: boolean
+) {
+  const next = cloneDual(localConfig.value);
+  const target = selectedSide.value === "left" ? next.left : next.right;
+  target[key] = value;
+  target.kind = "custom";
+  localConfig.value = next;
+  emit("update-config", cloneDual(next), immediate);
+}
+
+function commitCurrentConfig() {
+  emit("update-config", cloneDual(localConfig.value), true);
+}
+
+function applyMeasuredResult(mode: "preset" | "custom") {
+  const res = props.lastProbeResult;
+  if (!res) return;
+  const next = cloneDual(localConfig.value);
+  const presetMatch = props.presets.find((p) => p.kind === res.recommended_kind);
+  const chosen =
+    mode === "preset" && presetMatch ? { ...presetMatch.config } : { ...res.custom_config };
+  if (res.side === "left") next.left = chosen;
+  else next.right = chosen;
+  selectedSide.value = res.side;
+  localConfig.value = next;
+  emit("update-config", cloneDual(next), true);
+  emit(
+    "notify",
+    mode === "preset" && presetMatch
+      ? `Applied Detected Module: ${presetMatch.name}`
+      : `Applied Measured Custom Hardware Curve (${res.side})`,
+    `hw-apply-probe:${mode}`
+  );
+}
+
+// SVG Transfer & Stiction Chart Geometry
+const W = 420;
+const H = 200;
+const PAD_L = 36;
+const PAD_R = 16;
+const PAD_T = 16;
+const PAD_B = 26;
+const GW = W - PAD_L - PAD_R;
+const GH = H - PAD_T - PAD_B;
+
+function smoothstep(a: number, b: number, x: number): number {
+  const t = Math.max(0, Math.min(1, (x - a) / Math.max(1e-9, b - a)));
+  return t * t * (3 - 2 * t);
+}
+
+function evalCompensatedR(r: number, m: AnalogModuleConfig, include45Diag = false): number {
+  const rU = Math.max(0, Math.min(1, r));
+  if (rU <= 1e-12) return 0;
+  const kLin = Math.max(-0.3, Math.min(0.3, m.linearity_bias));
+  const phi = Math.max(0, Math.min(1, rU + kLin * rU * (1 - rU * rU)));
+  const scalePhi = Math.abs(kLin) > 1e-6 ? phi / rU : 1.0;
+
+  const sStic = Math.max(0, Math.min(0.25, m.micro_stiction_comp));
+  const tauN = Math.max(0.004, Math.max(0, Math.min(2, m.idle_noise_lsb)) / 128);
+  let gStic = 1.0;
+  if (sStic > 1e-6 && rU > tauN && rU < 0.16) {
+    const m1 = smoothstep(tauN, tauN + 0.025, rU);
+    const u = Math.max(0, Math.min(1, (rU - tauN) / Math.max(1e-6, 0.16 - tauN)));
+    gStic = 1.0 + sStic * m1 * (1 - u) * (1 - u);
+  }
+
+  let gDiag = 1.0;
+  if (include45Diag) {
+    const diagD = Math.max(-0.12, Math.min(0.12, m.diagonal_balance));
+    if (Math.abs(diagD) > 1e-6) {
+      gDiag = 1.0 + diagD * smoothstep(0.35, 0.78, rU);
+    }
+  }
+  return Math.max(0, Math.min(1, rU * scalePhi * gStic * gDiag));
+}
+
+function evalPhysicalRawEst(r: number, m: AnalogModuleConfig): number {
+  const rU = Math.max(0, Math.min(1, r));
+  if (rU <= 1e-12) return 0;
+  const kLin = Math.max(-0.3, Math.min(0.3, m.linearity_bias));
+  const invPhi = Math.max(0, Math.min(1, rU - kLin * rU * (1 - rU * rU)));
+  const sStic = Math.max(0, Math.min(0.25, m.micro_stiction_comp));
+  const tauN = Math.max(0.004, Math.max(0, Math.min(2, m.idle_noise_lsb)) / 128);
+  let loss = 1.0;
+  if (sStic > 1e-6 && rU > 0 && rU < 0.16) {
+    const u = Math.max(0, Math.min(1, (rU - tauN) / Math.max(1e-6, 0.16 - tauN)));
+    loss = 1.0 / (1.0 + sStic * (1 - u) * (1 - u));
+  }
+  return Math.max(0, Math.min(1, invPhi * loss));
+}
+
+function mapPt(r: number, y: number): string {
+  const px = PAD_L + r * GW;
+  const py = PAD_T + (1 - y) * GH;
+  return `${px.toFixed(1)},${py.toFixed(1)}`;
+}
+
+const compPath = computed(() => {
+  const pts: string[] = [];
+  for (let i = 0; i <= 40; i++) {
+    const r = i / 40;
+    pts.push(`${i === 0 ? "M" : "L"}${mapPt(r, evalCompensatedR(r, activeMod.value, false))}`);
+  }
+  return pts.join(" ");
+});
+
+const diagCompPath = computed(() => {
+  if (Math.abs(activeMod.value.diagonal_balance) <= 0.001) return "";
+  const pts: string[] = [];
+  for (let i = 0; i <= 40; i++) {
+    const r = i / 40;
+    pts.push(`${i === 0 ? "M" : "L"}${mapPt(r, evalCompensatedR(r, activeMod.value, true))}`);
+  }
+  return pts.join(" ");
+});
+
+const rawEstPath = computed(() => {
+  const pts: string[] = [];
+  for (let i = 0; i <= 40; i++) {
+    const r = i / 40;
+    pts.push(`${i === 0 ? "M" : "L"}${mapPt(r, evalPhysicalRawEst(r, activeMod.value))}`);
+  }
+  return pts.join(" ");
+});
+
+const liveDotPos = computed(() => {
+  const rIn = Math.max(0, Math.min(1, sideOut.value?.r_raw ?? 0));
+  const rComp = evalCompensatedR(rIn, activeMod.value);
+  return {
+    cx: PAD_L + rIn * GW,
+    cy: PAD_T + (1 - rComp) * GH,
+    active: rIn > 0.015,
+  };
+});
+
+const effPhaseLeadMs = computed(() => {
+  if (!localConfig.value.low_latency_8k_16bit) return 0;
+  return props.telemetry?.effective_phase_lead_ms ?? activeMod.value.phase_lag_comp_ms;
+});
+
+const recommendedPresetLabel = computed(() => {
+  const res = props.lastProbeResult;
+  if (!res) return "Custom";
+  return (
+    props.presets.find((p) => p.kind === res.recommended_kind)?.name ??
+    SHORT_LABELS[res.recommended_kind]
+  );
+});
+</script>
+
+<template>
+  <div class="bench-workspace">
+    <!-- LEFT CONTROL STRIP -->
+    <section class="strip">
+      <div class="strip-block">
+        <div class="card-title">
+          <span>Virtual 16-Bit / 8K Feel</span>
+          <span
+            class="pill"
+            :class="localConfig.low_latency_8k_16bit ? 'ok' : ''"
+          >
+            {{ localConfig.low_latency_8k_16bit ? "8K · 16-Bit ON" : "Standard" }}
+          </span>
+        </div>
+        <div class="seg-group">
+          <button
+            type="button"
+            class="seg-btn"
+            :class="{ active: !localConfig.low_latency_8k_16bit }"
+            @click="toggleLowLatency(false)"
+          >
+            Native Timing
+          </button>
+          <button
+            type="button"
+            class="seg-btn"
+            :class="{
+              active: localConfig.low_latency_8k_16bit,
+              'just-applied': appliedFlashKey === 'hw-lowlat',
+            }"
+            @click="toggleLowLatency(true)"
+          >
+            16-Bit / 8K Feel
+          </button>
+        </div>
+        <p class="mod-hint">
+          Kompensasi lapisan hardware terpisah + sub-LSB zero-order hold (125 µs pacing) tanpa mengubah slider profil game.
+        </p>
+      </div>
+
+      <div class="strip-block">
+        <div class="card-title">
+          <span>Target Stick Channel</span>
+          <button
+            type="button"
+            class="btn"
+            style="padding: 2px 8px; font-size: 11px"
+            :class="{ 'just-applied': appliedFlashKey === 'hw-copy-rl' }"
+            title="Samakan modul Left Stick dengan Right Stick"
+            @click="copyRightToLeft"
+          >
+            Copy R → L
+          </button>
+        </div>
+        <div class="seg-group">
+          <button
+            type="button"
+            class="seg-btn"
+            :class="{ active: selectedSide === 'right' }"
+            @click="selectedSide = 'right'"
+          >
+            Right Stick (Aim)
+          </button>
+          <button
+            type="button"
+            class="seg-btn"
+            :class="{ active: selectedSide === 'left' }"
+            @click="selectedSide = 'left'"
+          >
+            Left Stick (Move)
+          </button>
+        </div>
+      </div>
+
+      <div class="strip-block">
+        <div class="card-title">
+          <span>Analog Module Profile</span>
+          <span class="field-val">{{ SHORT_LABELS[activeMod.kind] }}</span>
+        </div>
+        <div class="mod-preset-grid">
+          <button
+            v-for="p in presets"
+            :key="p.kind"
+            type="button"
+            class="mod-preset-card"
+            :class="{
+              active: activeMod.kind === p.kind,
+              'just-applied': appliedFlashKey === `hw-preset:${p.kind}`,
+            }"
+            :title="`${p.architecture} · ${p.summary}`"
+            @click="applyPreset(p)"
+          >
+            <span class="mod-preset-name">{{ SHORT_LABELS[p.kind] }}</span>
+            <span class="mod-preset-meta">{{ p.tension }}</span>
+          </button>
+          <button
+            type="button"
+            class="mod-preset-card"
+            :class="{
+              active: activeMod.kind === 'custom',
+              'just-applied': appliedFlashKey === 'hw-preset:custom',
+            }"
+            title="Parameter modul analog custom manual atau hasil Auto-Detector"
+            @click="selectCustomKind"
+          >
+            <span class="mod-preset-name">Custom</span>
+            <span class="mod-preset-meta">Manual / Probe</span>
+          </button>
+        </div>
+        <div v-if="activePresetInfo" class="mod-arch-note">
+          <strong>{{ activePresetInfo.architecture }}:</strong> {{ activePresetInfo.summary }}
+        </div>
+      </div>
+
+      <div class="strip-block">
+        <div class="card-title">
+          <span>Hardware Compensation</span>
+          <button
+            type="button"
+            class="btn"
+            style="padding: 2px 8px; font-size: 11px"
+            :class="{ 'just-applied': appliedFlashKey === 'hw-mod-reset' }"
+            @click="resetActiveStick"
+          >
+            Reset 1:1
+          </button>
+        </div>
+
+        <div class="field">
+          <div class="field-row">
+            <span class="field-label">Linearity Bias</span>
+            <ValStepper
+              :model-value="Math.round(activeMod.linearity_bias * 100)"
+              :min="-30"
+              :max="30"
+              :step="1"
+              :display="`${Math.round(activeMod.linearity_bias * 100) > 0 ? '+' : ''}${Math.round(activeMod.linearity_bias * 100)}%`"
+              @update:model-value="(v) => updateParam('linearity_bias', v / 100, false)"
+              @commit="commitCurrentConfig"
+            />
+          </div>
+          <input
+            type="range"
+            min="-30"
+            max="30"
+            step="1"
+            :value="Math.round(activeMod.linearity_bias * 100)"
+            @input="updateParam('linearity_bias', Number(($event.target as HTMLInputElement).value) / 100, false)"
+            @change="updateParam('linearity_bias', Number(($event.target as HTMLInputElement).value) / 100, true)"
+          />
+        </div>
+
+        <div class="field">
+          <div class="field-row">
+            <span class="field-label">Diagonal 45° Harmonics</span>
+            <ValStepper
+              :model-value="Math.round(activeMod.diagonal_balance * 100)"
+              :min="-12"
+              :max="12"
+              :step="1"
+              :display="`${Math.round(activeMod.diagonal_balance * 100) > 0 ? '+' : ''}${Math.round(activeMod.diagonal_balance * 100)}%`"
+              @update:model-value="(v) => updateParam('diagonal_balance', v / 100, false)"
+              @commit="commitCurrentConfig"
+            />
+          </div>
+          <input
+            type="range"
+            min="-12"
+            max="12"
+            step="1"
+            :value="Math.round(activeMod.diagonal_balance * 100)"
+            @input="updateParam('diagonal_balance', Number(($event.target as HTMLInputElement).value) / 100, false)"
+            @change="updateParam('diagonal_balance', Number(($event.target as HTMLInputElement).value) / 100, true)"
+          />
+        </div>
+
+        <div class="field">
+          <div class="field-row">
+            <span class="field-label">Micro-Stiction Breakout</span>
+            <ValStepper
+              :model-value="Math.round(activeMod.micro_stiction_comp * 100)"
+              :min="0"
+              :max="25"
+              :step="1"
+              :display="`+${Math.round(activeMod.micro_stiction_comp * 100)}%`"
+              @update:model-value="(v) => updateParam('micro_stiction_comp', v / 100, false)"
+              @commit="commitCurrentConfig"
+            />
+          </div>
+          <input
+            type="range"
+            min="0"
+            max="25"
+            step="1"
+            :value="Math.round(activeMod.micro_stiction_comp * 100)"
+            @input="updateParam('micro_stiction_comp', Number(($event.target as HTMLInputElement).value) / 100, false)"
+            @change="updateParam('micro_stiction_comp', Number(($event.target as HTMLInputElement).value) / 100, true)"
+          />
+        </div>
+
+        <div class="field">
+          <div class="field-row">
+            <span class="field-label">ZOH Phase Lead (8K)</span>
+            <ValStepper
+              :model-value="Math.round(activeMod.phase_lag_comp_ms * 100)"
+              :min="0"
+              :max="200"
+              :step="1"
+              :display="`${activeMod.phase_lag_comp_ms.toFixed(2)} ms`"
+              @update:model-value="(v) => updateParam('phase_lag_comp_ms', v / 100, false)"
+              @commit="commitCurrentConfig"
+            />
+          </div>
+          <input
+            type="range"
+            min="0"
+            max="200"
+            step="1"
+            :value="Math.round(activeMod.phase_lag_comp_ms * 100)"
+            @input="updateParam('phase_lag_comp_ms', Number(($event.target as HTMLInputElement).value) / 100, false)"
+            @change="updateParam('phase_lag_comp_ms', Number(($event.target as HTMLInputElement).value) / 100, true)"
+          />
+        </div>
+
+        <div class="field">
+          <div class="field-row">
+            <span class="field-label">Idle Wiper Noise Guard</span>
+            <ValStepper
+              :model-value="Math.round(activeMod.idle_noise_lsb * 100)"
+              :min="0"
+              :max="200"
+              :step="1"
+              :display="`±${activeMod.idle_noise_lsb.toFixed(2)} LSB`"
+              @update:model-value="(v) => updateParam('idle_noise_lsb', v / 100, false)"
+              @commit="commitCurrentConfig"
+            />
+          </div>
+          <input
+            type="range"
+            min="0"
+            max="200"
+            step="1"
+            :value="Math.round(activeMod.idle_noise_lsb * 100)"
+            @input="updateParam('idle_noise_lsb', Number(($event.target as HTMLInputElement).value) / 100, false)"
+            @change="updateParam('idle_noise_lsb', Number(($event.target as HTMLInputElement).value) / 100, true)"
+          />
+        </div>
+
+        <div class="field">
+          <div class="field-row">
+            <span class="field-label">Spring Recoil Damping</span>
+            <ValStepper
+              :model-value="Math.round(activeMod.spring_recoil_damping * 100)"
+              :min="70"
+              :max="150"
+              :step="1"
+              :display="`${Math.round(activeMod.spring_recoil_damping * 100)}%`"
+              @update:model-value="(v) => updateParam('spring_recoil_damping', v / 100, false)"
+              @commit="commitCurrentConfig"
+            />
+          </div>
+          <input
+            type="range"
+            min="70"
+            max="150"
+            step="1"
+            :value="Math.round(activeMod.spring_recoil_damping * 100)"
+            @input="updateParam('spring_recoil_damping', Number(($event.target as HTMLInputElement).value) / 100, false)"
+            @change="updateParam('spring_recoil_damping', Number(($event.target as HTMLInputElement).value) / 100, true)"
+          />
+        </div>
+
+        <div class="field">
+          <div class="field-row">
+            <span class="field-label">Thermal Center Drift</span>
+            <ValStepper
+              :model-value="Math.round(activeMod.drift_track_lsb * 100)"
+              :min="0"
+              :max="250"
+              :step="1"
+              :display="`±${activeMod.drift_track_lsb.toFixed(2)} LSB`"
+              @update:model-value="(v) => updateParam('drift_track_lsb', v / 100, false)"
+              @commit="commitCurrentConfig"
+            />
+          </div>
+          <input
+            type="range"
+            min="0"
+            max="250"
+            step="1"
+            :value="Math.round(activeMod.drift_track_lsb * 100)"
+            @input="updateParam('drift_track_lsb', Number(($event.target as HTMLInputElement).value) / 100, false)"
+            @change="updateParam('drift_track_lsb', Number(($event.target as HTMLInputElement).value) / 100, true)"
+          />
+        </div>
+      </div>
+    </section>
+
+    <!-- RIGHT TELEMETRY & PROBE STAGE -->
+    <section class="oled-stage mod-stage">
+      <div class="telemetry-strip">
+        <div class="tel-cell">
+          <span class="tel-k">Active Module ({{ selectedSide === "right" ? "R" : "L" }})</span>
+          <span class="tel-v">{{ SHORT_LABELS[activeMod.kind] }}</span>
+        </div>
+        <div class="tel-cell">
+          <span class="tel-k">ADC 8-Bit → Virtual 16-Bit</span>
+          <span class="tel-v">
+            {{ rawSideXY[0] }},{{ rawSideXY[1] }} → {{ to16Bit(sideOut?.out_norm_x ?? 0) }}
+          </span>
+        </div>
+        <div class="tel-cell">
+          <span class="tel-k">Idle Drift Trim (X / Y)</span>
+          <span class="tel-v" style="color: var(--ice)">
+            {{ activeDrift[0] >= 0 ? "+" : "" }}{{ activeDrift[0].toFixed(2) }} / {{ activeDrift[1] >= 0 ? "+" : "" }}{{ activeDrift[1].toFixed(2) }} LSB
+          </span>
+        </div>
+        <div class="tel-cell">
+          <span class="tel-k">Phase Lead · ViGEm</span>
+          <span class="tel-v" :style="{ color: localConfig.low_latency_8k_16bit ? 'var(--ok)' : 'var(--muted)' }">
+            +{{ effPhaseLeadMs.toFixed(2) }}ms · {{ localConfig.low_latency_8k_16bit ? "8K (125µs)" : "Std" }}
+          </span>
+        </div>
+      </div>
+
+      <!-- SENSOR LINEARITY & STICTION RESPONSE SCOPE -->
+      <div class="mod-scope-card">
+        <div class="mod-scope-head">
+          <div>
+            <div class="card-title">Sensor Transfer &amp; Diagonal Balance</div>
+            <div class="mod-sub">
+              Pre-curve hardware equalization before your game curve &amp; RC filters run
+            </div>
+          </div>
+          <div class="mod-legend mono">
+            <span class="leg-item"><i class="leg-dot ref" /> 1:1 Target</span>
+            <span class="leg-item"><i class="leg-dot raw" /> Sensor Raw Est.</span>
+            <span class="leg-item"><i class="leg-dot comp" /> Equalized Out</span>
+            <span v-if="diagCompPath" class="leg-item"><i class="leg-dot diag" /> 45° Diag Eq.</span>
+          </div>
+        </div>
+
+        <svg :viewBox="`0 0 ${W} ${H}`" class="mod-chart" aria-label="Sensor linearity transfer graph">
+          <rect
+            :x="PAD_L"
+            :y="PAD_T"
+            :width="GW"
+            :height="GH"
+            rx="4"
+            fill="var(--scope-dish)"
+            stroke="var(--scope-grid)"
+          />
+          <line
+            v-for="frac in [0.25, 0.5, 0.75]"
+            :key="'h' + frac"
+            :x1="PAD_L"
+            :y1="PAD_T + GH * frac"
+            :x2="PAD_L + GW"
+            :y2="PAD_T + GH * frac"
+            stroke="var(--scope-grid)"
+          />
+          <line
+            v-for="frac in [0.25, 0.5, 0.75]"
+            :key="'v' + frac"
+            :x1="PAD_L + GW * frac"
+            :y1="PAD_T"
+            :x2="PAD_L + GW * frac"
+            :y2="PAD_T + GH"
+            stroke="var(--scope-grid)"
+          />
+          <!-- 1:1 Ideal Reference -->
+          <line
+            :x1="PAD_L"
+            :y1="PAD_T + GH"
+            :x2="PAD_L + GW"
+            :y2="PAD_T"
+            stroke="var(--scope-dash)"
+            stroke-width="1.2"
+            stroke-dasharray="4 3"
+          />
+          <!-- Estimated Uncompensated Sensor Curve -->
+          <path
+            :d="rawEstPath"
+            fill="none"
+            stroke="var(--warn)"
+            stroke-width="1.5"
+            stroke-dasharray="3 3"
+            opacity="0.85"
+          />
+          <!-- Hardware Equalizer Output Curve -->
+          <path
+            :d="compPath"
+            fill="none"
+            stroke="var(--ice)"
+            stroke-width="2.2"
+            stroke-linecap="round"
+          />
+          <!-- 45-Degree Diagonal Harmonic Curve -->
+          <path
+            v-if="diagCompPath"
+            :d="diagCompPath"
+            fill="none"
+            stroke="var(--ok)"
+            stroke-width="1.5"
+            stroke-dasharray="5 3"
+            opacity="0.9"
+          />
+          <!-- Live Stick Marker -->
+          <circle
+            v-if="liveDotPos.active"
+            :cx="liveDotPos.cx"
+            :cy="liveDotPos.cy"
+            r="4.5"
+            fill="var(--coral)"
+            stroke="var(--scope-ink)"
+            stroke-width="1.2"
+          />
+          <text :x="PAD_L" :y="H - 7" class="mod-axis">0% Rest</text>
+          <text :x="PAD_L + GW * 0.5" :y="H - 7" text-anchor="middle" class="mod-axis">
+            Mid Deflection (50%)
+          </text>
+          <text :x="PAD_L + GW" :y="H - 7" text-anchor="end" class="mod-axis">100% Rim</text>
+        </svg>
+
+        <div class="mod-metrics-row mono">
+          <span class="pill" :class="localConfig.low_latency_8k_16bit ? 'ok' : ''">
+            {{ localConfig.low_latency_8k_16bit ? "16-Bit Sub-LSB Interp Active" : "Quantized Profile Mode" }}
+          </span>
+          <span class="pill">
+            Diag 45° {{ Math.round(activeMod.diagonal_balance * 100) >= 0 ? "+" : "" }}{{ Math.round(activeMod.diagonal_balance * 100) }}%
+          </span>
+          <span class="pill">
+            Stiction +{{ Math.round(activeMod.micro_stiction_comp * 100) }}%
+          </span>
+          <span class="pill">
+            Snap Damp {{ Math.round(activeMod.spring_recoil_damping * 100) }}%
+          </span>
+        </div>
+      </div>
+
+      <!-- 3-STEP MODULE AUTO-DETECTOR -->
+      <div class="mod-probe-card" :class="{ 'is-running': probeRunning }">
+        <div class="mod-probe-head">
+          <div>
+            <div class="card-title">3-Step Module Auto-Detector</div>
+            <div class="mod-sub">
+              Deteksi otomatis karakter fisik sensor (TMR / Alps Pot / Hall) sebelum Anda memilih profil
+            </div>
+          </div>
+          <span class="pill" :class="probeRunning ? 'info' : lastProbeResult ? 'ok' : ''">
+            {{ probePhaseLabel }}
+          </span>
+        </div>
+
+        <div v-if="!probeRunning" class="mod-probe-idle">
+          <div class="mod-probe-steps">
+            <span><strong>1. Idle 2.5s:</strong> Ukur RMS wiper noise &amp; drift termal</span>
+            <span><strong>2. Sweep 45°:</strong> Ukur error diagonal Hall / Pot</span>
+            <span><strong>3. 3× Flick:</strong> Ukur pantulan pegas snapback</span>
+          </div>
+          <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center">
+            <button
+              type="button"
+              class="btn btn-primary"
+              :disabled="!telemetry?.connected"
+              @click="emit('start-probe', selectedSide)"
+            >
+              Start Auto-Detect ({{ selectedSide === "right" ? "Right Stick" : "Left Stick" }})
+            </button>
+            <span v-if="!telemetry?.connected" class="mod-sub">
+              Hubungkan DualSense fisik untuk memulai Auto-Detector
+            </span>
+          </div>
+        </div>
+
+        <div v-else-if="probeSnap" class="mod-probe-active">
+          <div class="wiz-head mono">
+            <span>Target: {{ probeSnap.active_side === "left" ? "Left Stick" : "Right Stick" }}</span>
+            <span style="color: var(--ice)">
+              <template v-if="probeSnap.phase === 'idle_noise'">
+                {{ Math.round(probeSnap.idle_progress * 100) }}% sampled
+              </template>
+              <template v-else-if="probeSnap.phase === 'diagonal_sweep'">
+                {{ Math.round(probeSnap.sweep_coverage_pct) }}% sectors
+              </template>
+              <template v-else-if="probeSnap.phase === 'release_snapback'">
+                {{ probeSnap.release_count }} / {{ probeSnap.release_target }} flicks
+              </template>
+            </span>
+          </div>
+
+          <p class="wiz-desc">
+            <template v-if="probeSnap.phase === 'idle_noise'">
+              Lepaskan ibu jari sepenuhnya dan biarkan analog diam selama ±2.5 detik agar noise &amp; thermal drift terbaca akurat.
+            </template>
+            <template v-else-if="probeSnap.phase === 'diagonal_sweep'">
+              Gerakkan stik penuh mengelilingi rim luar melewati 4 sudut diagonal (45°, 135°, 225°, 315°).
+            </template>
+            <template v-else-if="probeSnap.phase === 'release_snapback'">
+              Dorong stik penuh ke tepi lalu lepas cepat (flick) agar kembali ke tengah sebanyak {{ probeSnap.release_target }}×.
+            </template>
+          </p>
+
+          <div class="wiz-progress" v-if="probeSnap.phase === 'idle_noise'">
+            <div class="wiz-fill" :style="{ width: `${Math.round(probeSnap.idle_progress * 100)}%` }" />
+          </div>
+          <div class="wiz-progress" v-else-if="probeSnap.phase === 'diagonal_sweep'">
+            <div class="wiz-fill ok" :style="{ width: `${Math.round(probeSnap.sweep_coverage_pct)}%` }" />
+          </div>
+          <div class="wiz-progress" v-else-if="probeSnap.phase === 'release_snapback'">
+            <div
+              class="wiz-fill ok"
+              :style="{
+                width: `${Math.min(100, Math.round((probeSnap.release_count / Math.max(1, probeSnap.release_target)) * 100))}%`,
+              }"
+            />
+          </div>
+
+          <div class="mod-metrics-row mono">
+            <span class="pill">RMS {{ probeSnap.idle_rms_lsb.toFixed(2) }} LSB</span>
+            <span class="pill">Drift {{ probeSnap.drift_span_lsb.toFixed(2) }} LSB</span>
+            <span class="pill">Diag Err {{ probeSnap.diag_err_pct.toFixed(1) }}%</span>
+            <span class="pill">Rebound {{ probeSnap.rebound_pct.toFixed(1) }}%</span>
+          </div>
+
+          <div style="display: flex; gap: 8px; flex-wrap: wrap">
+            <button
+              v-if="probeSnap.phase === 'idle_noise' || probeSnap.phase === 'diagonal_sweep'"
+              type="button"
+              class="btn"
+              @click="emit('advance-probe')"
+            >
+              Next Step
+            </button>
+            <button
+              v-if="probeSnap.phase === 'release_snapback' || probeSnap.phase === 'diagonal_sweep'"
+              type="button"
+              class="btn btn-primary"
+              @click="emit('finish-probe')"
+            >
+              Finish &amp; Classify
+            </button>
+            <button type="button" class="btn" @click="emit('cancel-probe')">
+              Cancel
+            </button>
+          </div>
+        </div>
+
+        <!-- READ-ONLY PROBE ANALYSIS RESULT -->
+        <div v-if="lastProbeResult && !probeRunning" class="mod-result-box">
+          <div class="mod-result-head">
+            <span class="mono" style="font-weight: 600; color: var(--text)">
+              Detected ({{ lastProbeResult.side === "right" ? "Right" : "Left" }}): {{ recommendedPresetLabel }}
+            </span>
+            <span class="pill ok">{{ lastProbeResult.confidence_pct }}% Confidence</span>
+          </div>
+          <p class="mod-result-reason">{{ lastProbeResult.reason }}</p>
+          <div class="mod-metrics-row mono">
+            <span class="pill">RMS {{ lastProbeResult.idle_rms_lsb.toFixed(2) }} LSB</span>
+            <span class="pill">Drift {{ lastProbeResult.drift_span_lsb.toFixed(2) }} LSB</span>
+            <span class="pill">Diag {{ lastProbeResult.diag_err_pct.toFixed(1) }}%</span>
+            <span class="pill">Rebound {{ lastProbeResult.rebound_pct.toFixed(1) }}%</span>
+            <span class="pill">VelMax {{ lastProbeResult.return_vel_max.toFixed(1) }}/s</span>
+          </div>
+          <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px">
+            <button
+              type="button"
+              class="btn btn-primary"
+              :class="{ 'just-applied': appliedFlashKey === 'hw-apply-probe:preset' }"
+              @click="applyMeasuredResult('preset')"
+            >
+              Apply Preset ({{ recommendedPresetLabel }})
+            </button>
+            <button
+              type="button"
+              class="btn"
+              :class="{ 'just-applied': appliedFlashKey === 'hw-apply-probe:custom' }"
+              @click="applyMeasuredResult('custom')"
+            >
+              Apply Measured Custom
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+</template>
+
+<style scoped>
+.mod-stage {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  overflow-y: auto;
+}
+
+.mod-hint,
+.mod-arch-note,
+.mod-sub {
+  font-size: 11px;
+  color: var(--muted);
+  line-height: 1.4;
+  margin: 0;
+}
+
+.mod-arch-note {
+  padding: 6px 8px;
+  border-radius: var(--radius-ctrl);
+  background: var(--well);
+  border: 1px solid var(--line);
+}
+
+.mod-arch-note strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.mod-preset-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.mod-preset-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  padding: 5px 8px;
+  border-radius: var(--radius-ctrl);
+  background: var(--well);
+  border: 1px solid var(--line);
+  color: var(--muted);
+  cursor: pointer;
+  text-align: left;
+  transition:
+    border-color var(--dur-fast) var(--ease-ui),
+    color var(--dur-fast) var(--ease-ui),
+    background-color var(--dur-fast) var(--ease-ui),
+    transform var(--dur-fast) var(--ease-ui);
+}
+
+.mod-preset-card:hover {
+  border-color: var(--line-hi);
+  color: var(--text);
+}
+
+.mod-preset-card:active {
+  transform: scale(0.985);
+}
+
+.mod-preset-card.active {
+  background: var(--solid-light);
+  border-color: var(--solid-light);
+  color: var(--ink-dark);
+}
+
+.mod-preset-name {
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.mod-preset-meta {
+  font-family: var(--mono);
+  font-size: 10px;
+  opacity: 0.78;
+}
+
+.mod-scope-card,
+.mod-probe-card {
+  background: var(--well);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.mod-probe-card.is-running {
+  border-color: var(--ice-border);
+}
+
+.mod-scope-head,
+.mod-probe-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.mod-legend {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  font-size: 10.5px;
+  color: var(--muted);
+  flex-wrap: wrap;
+}
+
+.leg-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.leg-dot {
+  width: 8px;
+  height: 2px;
+  display: inline-block;
+  border-radius: 1px;
+}
+
+.leg-dot.ref {
+  background: var(--scope-dash);
+}
+
+.leg-dot.raw {
+  background: var(--warn);
+}
+
+.leg-dot.comp {
+  background: var(--ice);
+}
+
+.leg-dot.diag {
+  background: var(--ok);
+}
+
+.mod-chart {
+  width: 100%;
+  max-height: 210px;
+  display: block;
+}
+
+.mod-axis {
+  fill: var(--muted);
+  font-family: var(--mono);
+  font-size: 9.5px;
+}
+
+.mod-metrics-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.mod-probe-idle,
+.mod-probe-active {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.mod-probe-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.mod-probe-steps span {
+  padding: 7px 9px;
+  border-radius: var(--radius-ctrl);
+  background: var(--panel);
+  border: 1px solid var(--line);
+}
+
+.mod-probe-steps strong {
+  color: var(--text);
+}
+
+.wiz-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11.5px;
+  color: var(--text);
+}
+
+.wiz-desc {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.wiz-progress {
+  height: 5px;
+  border-radius: 99px;
+  background: var(--panel-2);
+  overflow: hidden;
+}
+
+.wiz-fill {
+  height: 100%;
+  background: var(--ice);
+  transition: width 120ms linear;
+}
+
+.wiz-fill.ok {
+  background: var(--ok);
+}
+
+.mod-result-box {
+  margin-top: 2px;
+  padding: 12px;
+  border-radius: var(--radius-ctrl);
+  background: var(--panel);
+  border: 1px solid var(--line-hi);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.mod-result-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.mod-result-reason {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--muted);
+  line-height: 1.45;
+}
+
+@media (max-width: 900px) {
+  .mod-probe-steps {
+    grid-template-columns: 1fr;
+  }
+}
+</style>

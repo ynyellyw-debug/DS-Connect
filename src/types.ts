@@ -333,6 +333,7 @@ export interface ProfileStoreSnapshot {
   profiles: ProfileState[];
   filter_presets: RcFilterPreset[];
   storage_path: string;
+  hardware_modules?: DualStickModuleConfig;
 }
 
 export interface UsbPollingDevice {
@@ -415,5 +416,79 @@ export interface TelemetryFrame {
   lightbar_rgb?: [number, number, number];
   raw_buttons?: number;
   raw_special?: number;
+  left_hw_drift_lsb?: [number, number];
+  right_hw_drift_lsb?: [number, number];
+  effective_phase_lead_ms?: number;
+  virtual_16bit_active?: boolean;
+  module_probe?: ModuleProbeSnapshot;
   last_error: string | null;
+}
+
+export type AnalogModuleKind =
+  | "gulikit_linear_tmr"
+  | "alps_pot_ori"
+  | "ksilver_js13pro_plus"
+  | "aknes_hallpi_v7"
+  | "ginfull_rs13_tmr"
+  | "standard_hall"
+  | "custom";
+
+export interface AnalogModuleConfig {
+  kind: AnalogModuleKind;
+  linearity_bias: number;
+  diagonal_balance: number;
+  micro_stiction_comp: number;
+  idle_noise_lsb: number;
+  spring_recoil_damping: number;
+  phase_lag_comp_ms: number;
+  drift_track_lsb: number;
+}
+
+export interface DualStickModuleConfig {
+  left: AnalogModuleConfig;
+  right: AnalogModuleConfig;
+  low_latency_8k_16bit: boolean;
+}
+
+export interface ModulePresetInfo {
+  kind: AnalogModuleKind;
+  name: string;
+  architecture: string;
+  tension: string;
+  summary: string;
+  config: AnalogModuleConfig;
+}
+
+export type ModuleProbePhase =
+  | "idle"
+  | "idle_noise"
+  | "diagonal_sweep"
+  | "release_snapback"
+  | "done";
+
+export interface ModuleProbeSnapshot {
+  active_side: StickSide | null;
+  phase: ModuleProbePhase;
+  idle_progress: number;
+  sweep_coverage_pct: number;
+  release_count: number;
+  release_target: number;
+  idle_rms_lsb: number;
+  drift_span_lsb: number;
+  diag_err_pct: number;
+  rebound_pct: number;
+  return_vel_max: number;
+}
+
+export interface ModuleProbeResult {
+  side: StickSide;
+  recommended_kind: AnalogModuleKind;
+  confidence_pct: number;
+  reason: string;
+  idle_rms_lsb: number;
+  drift_span_lsb: number;
+  diag_err_pct: number;
+  rebound_pct: number;
+  return_vel_max: number;
+  custom_config: AnalogModuleConfig;
 }
