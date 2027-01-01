@@ -3,8 +3,10 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::bumpers::HardwareSwitchConfig;
 use crate::dsp::{DualStickModuleConfig, FilterUiMode, RcFilterConfig, SnapbackFilterConfig};
 use crate::router::ProfileState;
+use crate::triggers::DualTriggerHardwareConfig;
 
 pub const MAX_PROFILES: usize = 64;
 pub const MAX_PROFILE_NAME_LEN: usize = 64;
@@ -248,6 +250,10 @@ pub struct ProfileStore {
     pub filter_presets: Vec<RcFilterPreset>,
     #[serde(default)]
     pub hardware_modules: DualStickModuleConfig,
+    #[serde(default)]
+    pub hardware_triggers: DualTriggerHardwareConfig,
+    #[serde(default)]
+    pub hardware_switches: HardwareSwitchConfig,
 }
 
 impl Default for ProfileStore {
@@ -257,6 +263,8 @@ impl Default for ProfileStore {
             profiles: vec![ProfileState::default()],
             filter_presets: default_filter_presets(),
             hardware_modules: DualStickModuleConfig::default(),
+            hardware_triggers: DualTriggerHardwareConfig::default(),
+            hardware_switches: HardwareSwitchConfig::default(),
         }
     }
 }
@@ -324,6 +332,8 @@ impl ProfileStore {
             }
         }
         self.hardware_modules.sanitize_finite();
+        self.hardware_triggers.sanitize_finite();
+        self.hardware_switches.sanitize_finite();
     }
 
     pub fn next_rcf_name(&self) -> String {
@@ -713,5 +723,58 @@ mod tests {
             loaded.hardware_modules.right.kind,
             crate::dsp::AnalogModuleKind::KsilverJs13ProPlus
         );
+    }
+
+    #[test]
+    fn legacy_store_without_triggers_or_switches_defaults_to_opsi1_oem_presets() {
+        let store = ProfileStore::default();
+        let mut val = serde_json::to_value(&store).unwrap();
+        val.as_object_mut().unwrap().remove("hardware_triggers");
+        val.as_object_mut().unwrap().remove("hardware_switches");
+
+        let path = temp_file("legacy_hw_trig_sw");
+        fs::write(&path, serde_json::to_string_pretty(&val).unwrap()).unwrap();
+        let loaded = load_from_path(&path);
+        let _ = fs::remove_file(&path);
+
+        assert_eq!(
+            loaded.hardware_triggers.left.kind,
+            crate::triggers::TriggerModuleKind::OemPotTrigger
+        );
+        assert_eq!(
+            loaded.hardware_triggers.right.kind,
+            crate::triggers::TriggerModuleKind::OemPotTrigger
+        );
+        assert_eq!(
+            loaded.hardware_switches.bumpers.kind,
+            crate::bumpers::SwitchModuleKind::OemSiliconeMembrane
+        );
+        assert!(!loaded.hardware_switches.dpad_strict_4way);
+        assert_eq!(loaded.hardware_switches.r3_press_guard_ms, 0.0);
+    }
+
+    #[test]
+    fn normalize_sanitizes_hardware_triggers_and_switches_non_finite() {
+        let mut store = ProfileStore::default();
+        store.hardware_triggers.left.linearity_bias = f64::NAN;
+        store.hardware_triggers.right.spray_hold_ms = 99.0;
+        store.hardware_switches.face.chatter_guard_ms = f64::INFINITY;
+        store.hardware_switches.r3_press_guard_ms = -5.0;
+        store.hardware_switches.l3_press_guard_ms = 99.0;
+
+        store.normalize();
+
+        assert_eq!(store.hardware_triggers.left.linearity_bias, 0.0);
+        assert_eq!(store.hardware_triggers.right.spray_hold_ms, 15.0);
+        assert!(store.hardware_switches.face.chatter_guard_ms.is_finite());
+        assert_eq!(store.hardware_switches.r3_press_guard_ms, 0.0);
+        assert_eq!(store.hardware_switches.l3_press_guard_ms, 30.0);
+
+        let path = temp_file("hw_trig_sw_roundtrip");
+        save_to_path(&path, &store).unwrap();
+        let loaded = load_from_path(&path);
+        let _ = fs::remove_file(&path);
+        assert_eq!(loaded.hardware_triggers.right.spray_hold_ms, 15.0);
+        assert_eq!(loaded.hardware_switches.l3_press_guard_ms, 30.0);
     }
 }
