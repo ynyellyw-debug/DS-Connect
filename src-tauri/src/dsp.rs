@@ -460,6 +460,11 @@ pub struct StickHardwareFilterState {
     last_phase_lead_ms: f64,
     phase_x: PhaseAxisState,
     phase_y: PhaseAxisState,
+    combat_zone_weight: f64,
+    pre_bz_x: f64,
+    pre_bz_y: f64,
+    pa_offset_x: f64,
+    pa_offset_y: f64,
 }
 
 impl StickHardwareFilterState {
@@ -473,6 +478,18 @@ impl StickHardwareFilterState {
 
     pub fn last_phase_lead_ms(&self) -> f64 {
         self.last_phase_lead_ms
+    }
+
+    pub fn combat_zone_weight(&self) -> f64 {
+        self.combat_zone_weight
+    }
+
+    pub fn pre_bz(&self) -> (f64, f64) {
+        (self.pre_bz_x, self.pre_bz_y)
+    }
+
+    pub fn pa_offset(&self) -> (f64, f64) {
+        (self.pa_offset_x, self.pa_offset_y)
     }
 
     fn update_drift(
@@ -1201,6 +1218,194 @@ impl PointAdjustmentConfig {
     }
 }
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum BitZoneActivationMode {
+    Always,
+    WhileAds,
+    WhileFiring,
+    AdsOrFiring,
+    AdsAndFiring,
+}
+
+impl Default for BitZoneActivationMode {
+    fn default() -> Self {
+        Self::AdsOrFiring
+    }
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct BitZoneInputMask {
+    pub ads_l1: bool,
+    pub ads_l2: bool,
+    pub fire_r1: bool,
+    pub fire_r2: bool,
+}
+
+impl Default for BitZoneInputMask {
+    fn default() -> Self {
+        Self {
+            ads_l1: true,
+            ads_l2: true,
+            fire_r1: true,
+            fire_r2: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct CombatInputSignals {
+    pub l1: bool,
+    pub l2: bool,
+    pub r1: bool,
+    pub r2: bool,
+}
+
+impl BitZoneInputMask {
+    #[inline]
+    pub fn matches(&self, mode: BitZoneActivationMode, sig: CombatInputSignals) -> bool {
+        let ads_sig = (self.ads_l1 && sig.l1) || (self.ads_l2 && sig.l2);
+        let fire_sig = (self.fire_r1 && sig.r1) || (self.fire_r2 && sig.r2);
+        match mode {
+            BitZoneActivationMode::Always => false,
+            BitZoneActivationMode::WhileAds => ads_sig,
+            BitZoneActivationMode::WhileFiring => fire_sig,
+            BitZoneActivationMode::AdsOrFiring => ads_sig || fire_sig,
+            BitZoneActivationMode::AdsAndFiring => ads_sig && fire_sig,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum DirectionalBitMode {
+    OneByOne,
+    InPairs,
+}
+
+impl Default for DirectionalBitMode {
+    fn default() -> Self {
+        Self::OneByOne
+    }
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct RadialBitZone {
+    pub end_pct: f64,
+    pub bits: Option<u8>,
+}
+
+impl Default for RadialBitZone {
+    fn default() -> Self {
+        Self {
+            end_pct: 1.0,
+            bits: Some(12),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct StickBitZoneLayer {
+    pub radial_enabled: bool,
+    pub radial_count: u8,
+    pub radial_zones: [RadialBitZone; 4],
+    pub blend_width: f64,
+    pub directional_enabled: bool,
+    pub directional_mode: DirectionalBitMode,
+    pub dir_bits: [Option<u8>; 8],
+    pub straight_pct: f64,
+}
+
+impl Default for StickBitZoneLayer {
+    fn default() -> Self {
+        Self {
+            radial_enabled: false,
+            radial_count: 3,
+            radial_zones: [
+                RadialBitZone { end_pct: 0.50, bits: Some(14) },
+                RadialBitZone { end_pct: 0.75, bits: Some(12) },
+                RadialBitZone { end_pct: 1.00, bits: Some(10) },
+                RadialBitZone { end_pct: 1.00, bits: None },
+            ],
+            blend_width: 0.04,
+            directional_enabled: false,
+            directional_mode: DirectionalBitMode::OneByOne,
+            dir_bits: [None; 8],
+            straight_pct: 0.70,
+        }
+    }
+}
+
+impl StickBitZoneLayer {
+    pub fn sanitize_finite(&mut self) {
+        let def = Self::default();
+        self.radial_count = self.radial_count.clamp(1, 4);
+        self.blend_width = finite_or(self.blend_width, def.blend_width).clamp(0.0, 0.10);
+        self.straight_pct = finite_or(self.straight_pct, def.straight_pct).clamp(0.0, 1.0);
+        for d in &mut self.dir_bits {
+            *d = d.map(|b| b.clamp(2, 16));
+        }
+        for (i, z) in self.radial_zones.iter_mut().enumerate() {
+            z.end_pct = finite_or(z.end_pct, def.radial_zones[i].end_pct).clamp(0.05, 1.0);
+            z.bits = z.bits.map(|b| b.clamp(2, 16));
+        }
+        let cnt = self.radial_count as usize;
+        self.radial_zones[..cnt].sort_by(|a, b| a.end_pct.total_cmp(&b.end_pct));
+        self.radial_zones[cnt - 1].end_pct = 1.0;
+        for z in &mut self.radial_zones[cnt..] {
+            z.end_pct = 1.0;
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct StickBitZonesConfig {
+    pub enabled: bool,
+    pub base: StickBitZoneLayer,
+    pub combat_enabled: bool,
+    pub combat_activation: BitZoneActivationMode,
+    pub combat_sources: BitZoneInputMask,
+    pub combat_blend_ms: f64,
+    pub combat: StickBitZoneLayer,
+}
+
+impl Default for StickBitZonesConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            base: StickBitZoneLayer::default(),
+            combat_enabled: false,
+            combat_activation: BitZoneActivationMode::AdsOrFiring,
+            combat_sources: BitZoneInputMask::default(),
+            combat_blend_ms: 20.0,
+            combat: StickBitZoneLayer {
+                radial_enabled: true,
+                radial_count: 3,
+                radial_zones: [
+                    RadialBitZone { end_pct: 0.60, bits: None },
+                    RadialBitZone { end_pct: 0.82, bits: Some(14) },
+                    RadialBitZone { end_pct: 1.00, bits: Some(12) },
+                    RadialBitZone { end_pct: 1.00, bits: None },
+                ],
+                blend_width: 0.04,
+                ..StickBitZoneLayer::default()
+            },
+        }
+    }
+}
+
+impl StickBitZonesConfig {
+    pub fn sanitize_finite(&mut self) {
+        self.combat_blend_ms = finite_or(self.combat_blend_ms, 20.0).clamp(0.0, 60.0);
+        self.base.sanitize_finite();
+        self.combat.sanitize_finite();
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct StickConfig {
     pub calibration: StickCalibration,
@@ -1234,6 +1439,9 @@ pub struct StickConfig {
     /// Rotational & ADS bubble Aim Assist enhancer in [0.0, 1.0] (0.0 = off, keeps full backward compatibility).
     #[serde(default)]
     pub aa_boost: f64,
+    /// Per-profile Radial & 8-Direction Bit Zones with Bumper/Trigger Combat Layer switching.
+    #[serde(default)]
+    pub bit_zones: StickBitZonesConfig,
 }
 
 fn default_axis_scale() -> f64 {
@@ -1263,6 +1471,7 @@ impl Default for StickConfig {
             y_scale: 1.0,
             point_adjustment: PointAdjustmentConfig::default(),
             aa_boost: 0.0,
+            bit_zones: StickBitZonesConfig::default(),
         }
     }
 }
@@ -1317,6 +1526,7 @@ impl StickConfig {
         self.point_adjustment.x_offset = finite_or(self.point_adjustment.x_offset, 0.0);
         self.point_adjustment.y_offset = finite_or(self.point_adjustment.y_offset, 0.0);
         self.aa_boost = finite_or(self.aa_boost, 0.0);
+        self.bit_zones.sanitize_finite();
     }
 }
 
@@ -1348,6 +1558,10 @@ pub struct StickOutput {
     pub raw_angle_deg: f64,
     #[serde(default)]
     pub out_angle_deg: f64,
+    #[serde(default)]
+    pub active_bit_depth: f64,
+    #[serde(default)]
+    pub combat_zone_blend: f64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -2080,10 +2294,42 @@ impl StickConfig {
         &self,
         raw_x: u8,
         raw_y: u8,
+        filter: Option<&mut StickFilterState>,
+        dt_secs: f64,
+        ads_active: bool,
+        fire_active: bool,
+        hw_mod: &AnalogModuleConfig,
+        low_latency: &LowLatencyConfig,
+    ) -> StickOutput {
+        let sigs = CombatInputSignals {
+            l1: ads_active,
+            l2: ads_active,
+            r1: fire_active,
+            r2: fire_active,
+        };
+        self.process_with_hardware_signals(
+            raw_x,
+            raw_y,
+            filter,
+            dt_secs,
+            ads_active,
+            fire_active,
+            sigs,
+            hw_mod,
+            low_latency,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn process_with_hardware_signals(
+        &self,
+        raw_x: u8,
+        raw_y: u8,
         mut filter: Option<&mut StickFilterState>,
         dt_secs: f64,
         ads_active: bool,
         fire_active: bool,
+        combat_signals: CombatInputSignals,
         hw_mod: &AnalogModuleConfig,
         low_latency: &LowLatencyConfig,
     ) -> StickOutput {
@@ -2335,35 +2581,125 @@ impl StickConfig {
             oy *= scale;
         }
 
-        if self.point_adjustment.is_active(ads_active, fire_active) {
-            ox = (ox + self.point_adjustment.x_offset.clamp(-0.20, 0.20)).clamp(-1.0, 1.0);
-            oy = (oy + self.point_adjustment.y_offset.clamp(-0.20, 0.20)).clamp(-1.0, 1.0);
-        }
+        let pre_bz_x = ox;
+        let pre_bz_y = oy;
 
-        // Enable sub-LSB spatial diffusion whenever Virtual 16-bit OR AA Boost is active
-        // while keeping resting center strictly locked to u8=128 without frame ripple.
-        let (sub_lsb_x, sub_lsb_y) = if low_latency.enabled {
-            let sx = r_final > 1e-6 && ox.abs() >= 0.0020 && (vel_x >= 0.015 || phase_vx >= 0.15);
-            let sy = r_final > 1e-6 && oy.abs() >= 0.0020 && (vel_y >= 0.015 || phase_vy >= 0.15);
-            (sx, sy)
-        } else {
-            let sub_lsb_supported =
-                self.aa_boost > 1e-4 && self.quantization_bits.is_none_or(|b| b >= 8);
-            let sx = sub_lsb_supported && r_final > 1e-6 && vel_x >= 0.08 && ox.abs() >= 0.0040;
-            let sy = sub_lsb_supported && r_final > 1e-6 && vel_y >= 0.08 && oy.abs() >= 0.0040;
-            (sx, sy)
-        };
-        let eff_qbits = if low_latency.enabled && self.quantization_bits.is_some_and(|b| b < 16) {
-            None
-        } else {
-            self.quantization_bits
-        };
-        let use_sub_lsb = sub_lsb_x || sub_lsb_y;
-        if !(use_sub_lsb && eff_qbits == Some(8)) {
-            ox = quantize_norm(ox, eff_qbits);
-            oy = quantize_norm(oy, eff_qbits);
-        }
+        let (sub_lsb_x, sub_lsb_y, active_bit_depth, combat_zone_blend, pa_off_x, pa_off_y) =
+            if self.bit_zones.enabled {
+                let target_w = if self.bit_zones.combat_enabled
+                    && self
+                        .bit_zones
+                        .combat_sources
+                        .matches(self.bit_zones.combat_activation, combat_signals)
+                {
+                    1.0
+                } else {
+                    0.0
+                };
+                let combat_w = if let Some(f) = filter.as_deref_mut() {
+                    let b_ms = self.bit_zones.combat_blend_ms.clamp(0.0, 60.0);
+                    if b_ms <= 0.1 {
+                        f.hardware.combat_zone_weight = target_w;
+                    } else {
+                        let max_step = dt / (b_ms / 1000.0);
+                        let delta = target_w - f.hardware.combat_zone_weight;
+                        f.hardware.combat_zone_weight = if delta.abs() <= max_step {
+                            target_w
+                        } else {
+                            (f.hardware.combat_zone_weight + max_step * delta.signum())
+                                .clamp(0.0, 1.0)
+                        };
+                    }
+                    f.hardware.combat_zone_weight
+                } else {
+                    target_w
+                };
+
+                let (bz_x, bz_y, bz_sub_ok, eff_bits) = eval_bit_zones_at_weight(
+                    pre_bz_x,
+                    pre_bz_y,
+                    &self.bit_zones,
+                    combat_w,
+                    pre_bz_x.hypot(pre_bz_y) >= 1e-6,
+                );
+                ox = bz_x;
+                oy = bz_y;
+
+                let (pa_x, pa_y) = if self.point_adjustment.is_active(ads_active, fire_active) {
+                    (
+                        self.point_adjustment.x_offset.clamp(-0.20, 0.20),
+                        self.point_adjustment.y_offset.clamp(-0.20, 0.20),
+                    )
+                } else {
+                    (0.0, 0.0)
+                };
+                if pa_x != 0.0 || pa_y != 0.0 {
+                    ox = (ox + pa_x).clamp(-1.0, 1.0);
+                    oy = (oy + pa_y).clamp(-1.0, 1.0);
+                }
+
+                let (sx, sy) = if low_latency.enabled && bz_sub_ok && r_final > 1e-6 {
+                    (
+                        ox.abs() >= 0.0020 && (vel_x >= 0.015 || phase_vx >= 0.15),
+                        oy.abs() >= 0.0020 && (vel_y >= 0.015 || phase_vy >= 0.15),
+                    )
+                } else {
+                    (false, false)
+                };
+                (sx, sy, eff_bits, combat_w, pa_x, pa_y)
+            } else {
+                let (pa_x, pa_y) = if self.point_adjustment.is_active(ads_active, fire_active) {
+                    (
+                        self.point_adjustment.x_offset.clamp(-0.20, 0.20),
+                        self.point_adjustment.y_offset.clamp(-0.20, 0.20),
+                    )
+                } else {
+                    (0.0, 0.0)
+                };
+                if pa_x != 0.0 || pa_y != 0.0 {
+                    ox = (ox + pa_x).clamp(-1.0, 1.0);
+                    oy = (oy + pa_y).clamp(-1.0, 1.0);
+                }
+
+                // Enable sub-LSB spatial diffusion whenever Virtual 16-bit OR AA Boost is active
+                // while keeping resting center strictly locked to u8=128 without frame ripple.
+                let (sx, sy) = if low_latency.enabled {
+                    (
+                        r_final > 1e-6
+                            && ox.abs() >= 0.0020
+                            && (vel_x >= 0.015 || phase_vx >= 0.15),
+                        r_final > 1e-6
+                            && oy.abs() >= 0.0020
+                            && (vel_y >= 0.015 || phase_vy >= 0.15),
+                    )
+                } else {
+                    let sub_lsb_supported =
+                        self.aa_boost > 1e-4 && self.quantization_bits.is_none_or(|b| b >= 8);
+                    (
+                        sub_lsb_supported && r_final > 1e-6 && vel_x >= 0.08 && ox.abs() >= 0.0040,
+                        sub_lsb_supported && r_final > 1e-6 && vel_y >= 0.08 && oy.abs() >= 0.0040,
+                    )
+                };
+                let eff_qbits =
+                    if low_latency.enabled && self.quantization_bits.is_some_and(|b| b < 16) {
+                        None
+                    } else {
+                        self.quantization_bits
+                    };
+                let use_sub_lsb = sx || sy;
+                if !(use_sub_lsb && eff_qbits == Some(8)) {
+                    ox = quantize_norm(ox, eff_qbits);
+                    oy = quantize_norm(oy, eff_qbits);
+                }
+                let eff_b = eff_qbits.map(|b| b as f64).unwrap_or(16.0);
+                (sx, sy, eff_b, 0.0, pa_x, pa_y)
+            };
+
         let (out_u8_x, out_u8_y) = if let Some(f) = filter {
+            f.hardware.pre_bz_x = pre_bz_x;
+            f.hardware.pre_bz_y = pre_bz_y;
+            f.hardware.pa_offset_x = pa_off_x;
+            f.hardware.pa_offset_y = pa_off_y;
             let ux = if sub_lsb_x {
                 denormalize_u8_sub_lsb(ox, &mut f.sub_lsb_rem_x)
             } else {
@@ -2400,7 +2736,202 @@ impl StickConfig {
             effective_rc_value,
             raw_angle_deg,
             out_angle_deg,
+            active_bit_depth,
+            combat_zone_blend,
         }
+    }
+}
+
+#[inline]
+fn combine_zone_bits(rad: Option<u8>, dir: Option<u8>) -> Option<u8> {
+    match (rad, dir) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (Some(a), None) => Some(a),
+        (None, Some(b)) => Some(b),
+        (None, None) => None,
+    }
+}
+
+#[inline]
+fn quantize_zone_axis(val: f64, bits: Option<u8>, enforce_min_step: bool) -> f64 {
+    let clamped = val.clamp(-1.0, 1.0);
+    let Some(raw_b) = bits else {
+        return clamped;
+    };
+    if clamped.abs() < 1e-6 {
+        return 0.0;
+    }
+    let b = raw_b.clamp(2, 16);
+    let half_levels = ((1_u32 << (b - 1)) - 1) as f64;
+    let rounded = (clamped.abs() * half_levels).round();
+    let lvl = if enforce_min_step && b <= 7 {
+        rounded.max(1.0)
+    } else {
+        rounded
+    };
+    (clamped.signum() * (lvl / half_levels)).clamp(-1.0, 1.0)
+}
+
+#[inline]
+fn quantize_zone_pair(
+    wx: f64,
+    wy: f64,
+    bits: Option<u8>,
+    allow_min_floor: bool,
+) -> (f64, f64) {
+    let dom_x = wx.abs() >= wy.abs();
+    let qx = quantize_zone_axis(wx, bits, allow_min_floor && dom_x);
+    let qy = quantize_zone_axis(wy, bits, allow_min_floor && !dom_x);
+    (qx, qy)
+}
+
+fn eval_bit_zone_layer(
+    x: f64,
+    y: f64,
+    layer: &StickBitZoneLayer,
+    allow_min_floor: bool,
+) -> (f64, f64, bool, f64) {
+    let cx = x.clamp(-1.0, 1.0);
+    let cy = y.clamp(-1.0, 1.0);
+    let r = cx.hypot(cy).min(1.0);
+    if r < 1e-6 {
+        return (0.0, 0.0, false, 16.0);
+    }
+
+    let (wx, wy, dir_bits) = if layer.directional_enabled {
+        let theta = wrap_deg_360(cx.atan2(-cy).to_degrees());
+        let sector = (((theta + 22.5).rem_euclid(360.0)) / 45.0).floor() as usize % 8;
+        let d_bits = layer.dir_bits[sector].map(|b| b.clamp(2, 16));
+        let mut lx = cx;
+        let mut ly = cy;
+        if (sector % 2) == 0 && d_bits.is_some() && layer.straight_pct > 1e-4 {
+            let corridor_half = 22.5 * layer.straight_pct.clamp(0.0, 1.0);
+            let center_deg = (sector as f64) * 45.0;
+            let d_ang = wrap_deg_signed(theta - center_deg).abs();
+            let perp_keep = if d_ang <= corridor_half {
+                0.0
+            } else if corridor_half < 22.5 {
+                smoothstep(corridor_half, 22.5, d_ang)
+            } else {
+                1.0
+            };
+            if sector == 2 || sector == 6 {
+                ly *= perp_keep;
+                let dom_mag = (r * r - ly * ly).max(0.0).sqrt();
+                if lx.abs() > 1e-9 {
+                    lx = lx.signum() * dom_mag;
+                }
+            } else {
+                lx *= perp_keep;
+                let dom_mag = (r * r - lx * lx).max(0.0).sqrt();
+                if ly.abs() > 1e-9 {
+                    ly = ly.signum() * dom_mag;
+                }
+            }
+        }
+        (lx, ly, d_bits)
+    } else {
+        (cx, cy, None)
+    };
+
+    let (rad_a, rad_b, t_rad) = if layer.radial_enabled {
+        let cnt = (layer.radial_count as usize).clamp(1, 4);
+        let mut b = [1.0_f64; 4];
+        let mut prev = 0.0_f64;
+        for i in 0..cnt {
+            let v = finite_or(layer.radial_zones[i].end_pct, 1.0)
+                .clamp(0.05, 1.0)
+                .max(prev);
+            b[i] = v;
+            prev = v;
+        }
+        b[cnt - 1] = 1.0;
+
+        let bw = finite_or(layer.blend_width, 0.04).clamp(0.0, 0.10);
+        let mut found_blend = None;
+        if cnt >= 2 && bw > 1e-6 {
+            for i in 0..(cnt - 1) {
+                let g_lo = if i == 0 {
+                    b[0]
+                } else {
+                    (b[i] - b[i - 1]).max(0.0)
+                };
+                let g_hi = (b[i + 1] - b[i]).max(0.0);
+                let hw = bw.min(0.45 * g_lo).min(0.45 * g_hi);
+                if hw > 1e-6 && (r - b[i]).abs() < hw {
+                    let t = smoothstep(b[i] - hw, b[i] + hw, r);
+                    found_blend = Some((
+                        layer.radial_zones[i].bits.map(|v| v.clamp(2, 16)),
+                        Some(layer.radial_zones[i + 1].bits.map(|v| v.clamp(2, 16))),
+                        t,
+                    ));
+                    break;
+                }
+            }
+        }
+        if let Some(res) = found_blend {
+            res
+        } else {
+            let ring_idx = (0..cnt).find(|&i| r <= b[i]).unwrap_or(cnt - 1);
+            (
+                layer.radial_zones[ring_idx].bits.map(|v| v.clamp(2, 16)),
+                None,
+                0.0,
+            )
+        }
+    } else {
+        (None, None, 0.0)
+    };
+
+    let bits_a = combine_zone_bits(rad_a, dir_bits);
+    let (qx_a, qy_a) = quantize_zone_pair(wx, wy, bits_a, allow_min_floor);
+    let b_a_val = bits_a.map(|v| v as f64).unwrap_or(16.0);
+
+    if let (Some(rb), true) = (rad_b, t_rad > 1e-6) {
+        let bits_b = combine_zone_bits(rb, dir_bits);
+        let (qx_b, qy_b) = quantize_zone_pair(wx, wy, bits_b, allow_min_floor);
+        let b_b_val = bits_b.map(|v| v as f64).unwrap_or(16.0);
+        let qx = (qx_a + (qx_b - qx_a) * t_rad).clamp(-1.0, 1.0);
+        let qy = (qy_a + (qy_b - qy_a) * t_rad).clamp(-1.0, 1.0);
+        let eff_b = b_a_val + (b_b_val - b_a_val) * t_rad;
+        let dom_bits = if t_rad >= 0.5 { bits_b } else { bits_a };
+        let sub_ok = dom_bits.is_none_or(|v| v >= 9);
+        (qx, qy, sub_ok, eff_b)
+    } else {
+        let sub_ok = bits_a.is_none_or(|v| v >= 9);
+        (qx_a, qy_a, sub_ok, b_a_val)
+    }
+}
+
+/// Evaluates Per-Profile Bit Zones (Radial + 8-Direction + Combat Blend Weight).
+/// Returns `(qx, qy, allow_sub_lsb, effective_bit_depth)`.
+pub fn eval_bit_zones_at_weight(
+    x: f64,
+    y: f64,
+    bz: &StickBitZonesConfig,
+    combat_weight: f64,
+    allow_min_floor: bool,
+) -> (f64, f64, bool, f64) {
+    if !bz.enabled {
+        return (x.clamp(-1.0, 1.0), y.clamp(-1.0, 1.0), true, 16.0);
+    }
+    let w = if bz.combat_enabled {
+        combat_weight.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    if w <= 1e-6 {
+        eval_bit_zone_layer(x, y, &bz.base, allow_min_floor)
+    } else if w >= 1.0 - 1e-6 {
+        eval_bit_zone_layer(x, y, &bz.combat, allow_min_floor)
+    } else {
+        let (bx, by, b_sub, b_bits) = eval_bit_zone_layer(x, y, &bz.base, allow_min_floor);
+        let (cx, cy, c_sub, c_bits) = eval_bit_zone_layer(x, y, &bz.combat, allow_min_floor);
+        let qx = (bx + (cx - bx) * w).clamp(-1.0, 1.0);
+        let qy = (by + (cy - by) * w).clamp(-1.0, 1.0);
+        let eff_bits = b_bits + (c_bits - b_bits) * w;
+        let sub_ok = if w >= 0.5 { c_sub } else { b_sub };
+        (qx, qy, sub_ok, eff_bits)
     }
 }
 
@@ -4481,5 +5012,287 @@ mod tests {
             !lead2 && x_rev2 >= (132.0 - 128.0) / 127.0 - 1e-9,
             "second reversal frame must not overshoot downward by -1.8 LSB, got x_rev2={x_rev2}"
         );
+    }
+
+    #[test]
+    fn bit_zones_disabled_preserves_legacy_process_with_hardware_identity() {
+        let cfg = StickConfig::default();
+        assert!(!cfg.bit_zones.enabled);
+        assert!(!cfg.bit_zones.combat_enabled);
+
+        let hw = AnalogModuleConfig::from_preset(AnalogModuleKind::GulikitLinearTmr);
+        let sigs = CombatInputSignals { l1: true, l2: true, r1: true, r2: true };
+        for &ll_en in &[false, true] {
+            let ll = LowLatencyConfig { enabled: ll_en };
+            let mut st_a = StickFilterState::default();
+            let mut st_b = StickFilterState::default();
+            for &(rx, ry) in &[(128_u8, 128_u8), (192, 100), (255, 0), (40, 210)] {
+                let a = cfg.process_with_hardware(rx, ry, Some(&mut st_a), 0.001, true, true, &hw, &ll);
+                let b = cfg.process_with_hardware_signals(
+                    rx,
+                    ry,
+                    Some(&mut st_b),
+                    0.001,
+                    true,
+                    true,
+                    sigs,
+                    &hw,
+                    &ll,
+                );
+                assert_eq!(a.out_u8_x, b.out_u8_x);
+                assert_eq!(a.out_u8_y, b.out_u8_y);
+                assert!((a.out_norm_x - b.out_norm_x).abs() < 1e-12);
+                assert!((a.out_norm_y - b.out_norm_y).abs() < 1e-12);
+            }
+        }
+    }
+
+    #[test]
+    fn bit_zones_radial_14_12_10_feather_blend_and_sub_lsb_gating() {
+        let mut cfg = StickConfig::default();
+        cfg.deadzone.inner = 0.0;
+        cfg.quantization_bits = Some(12);
+        cfg.bit_zones.enabled = true;
+        cfg.bit_zones.combat_enabled = false;
+        cfg.bit_zones.base.radial_enabled = true;
+        cfg.bit_zones.base.radial_count = 3;
+        cfg.bit_zones.base.blend_width = 0.04;
+        cfg.bit_zones.base.radial_zones = [
+            RadialBitZone { end_pct: 0.50, bits: Some(14) },
+            RadialBitZone { end_pct: 0.75, bits: Some(12) },
+            RadialBitZone { end_pct: 1.00, bits: Some(10) },
+            RadialBitZone { end_pct: 1.00, bits: None },
+        ];
+        let hw = AnalogModuleConfig::from_preset(AnalogModuleKind::GulikitLinearTmr);
+        let ll_on = LowLatencyConfig { enabled: true };
+        let sig = CombatInputSignals::default();
+
+        // Centre (0.30) -> 14-bit
+        let o14 = cfg.process_with_hardware_signals(166, 128, None, 0.001, false, false, sig, &hw, &ll_on);
+        assert!((o14.active_bit_depth - 14.0).abs() < 0.05);
+
+        // Edge (0.90) -> 10-bit
+        let o10 = cfg.process_with_hardware_signals(242, 128, None, 0.001, false, false, sig, &hw, &ll_on);
+        assert!((o10.active_bit_depth - 10.0).abs() < 0.05);
+
+        // Direct math check inside feather band [0.46, 0.54] around 0.50: C1 smooth blend between 14 and 12
+        let (q_before, _, _, b_before) = eval_bit_zones_at_weight(0.45, 0.0, &cfg.bit_zones, 0.0, true);
+        let (q_mid, _, _, b_mid) = eval_bit_zones_at_weight(0.50, 0.0, &cfg.bit_zones, 0.0, true);
+        let (q_after, _, _, b_after) = eval_bit_zones_at_weight(0.55, 0.0, &cfg.bit_zones, 0.0, true);
+        assert!((b_before - 14.0).abs() < 1e-6);
+        assert!(b_mid > 12.1 && b_mid < 13.9, "midpoint should blend 14->12, got {b_mid}");
+        assert!((b_after - 12.0).abs() < 1e-6);
+        assert!(q_before < q_mid && q_mid < q_after);
+
+        // Native Timing (low_latency = false) never emits sub-LSB jitter even in 14-bit ring
+        let ll_off = LowLatencyConfig { enabled: false };
+        let mut st_nat = StickFilterState::default();
+        let first_nat = cfg.process_with_hardware_signals(166, 128, Some(&mut st_nat), 0.001, false, false, sig, &hw, &ll_off);
+        for _ in 0..8 {
+            let nxt = cfg.process_with_hardware_signals(167, 128, Some(&mut st_nat), 0.001, false, false, sig, &hw, &ll_off);
+            let _ = first_nat;
+            assert_eq!(st_nat.sub_lsb_rem_x, 0.0, "Native Timing must leave sub-LSB disabled");
+            assert!(nxt.out_u8_x >= 166);
+        }
+
+        // 8-bit cap disables sub-LSB even when low_latency is ON
+        cfg.bit_zones.base.radial_zones[2].bits = Some(8);
+        let (_, _, sub_ok_8, _) = eval_bit_zones_at_weight(0.90, 0.0, &cfg.bit_zones, 0.0, true);
+        assert!(!sub_ok_8, "<= 8-bit zones must disable sub-LSB dithering");
+
+        // Degenerate zero-gap boundaries sanitize without NaN
+        cfg.bit_zones.base.radial_zones = [
+            RadialBitZone { end_pct: 0.70, bits: Some(14) },
+            RadialBitZone { end_pct: f64::NAN, bits: Some(1) },
+            RadialBitZone { end_pct: 0.20, bits: Some(10) },
+            RadialBitZone { end_pct: 0.50, bits: Some(20) },
+        ];
+        cfg.bit_zones.base.blend_width = 0.05;
+        cfg.sanitize_finite();
+        let (qx, qy, _, eff_b) = eval_bit_zones_at_weight(0.50, 0.0, &cfg.bit_zones, 0.0, true);
+        assert!(qx.is_finite() && qy.is_finite() && eff_b.is_finite());
+    }
+
+    #[test]
+    fn bit_zones_directional_2bit_corridor_strafe_without_diagonal_snap() {
+        let mut cfg = StickConfig::default();
+        cfg.deadzone.inner = 0.02;
+        cfg.bit_zones.enabled = true;
+        cfg.bit_zones.combat_enabled = false;
+        cfg.bit_zones.base.directional_enabled = true;
+        cfg.bit_zones.base.straight_pct = 0.70; // 22.5 * 0.70 = 15.75 deg half corridor
+        cfg.bit_zones.base.dir_bits = [
+            Some(14), // Up
+            Some(14), // UpRight
+            Some(2),  // Right
+            Some(14), // DownRight
+            Some(14), // Down
+            Some(14), // DownLeft
+            Some(2),  // Left
+            Some(14), // UpLeft
+        ];
+        let hw = AnalogModuleConfig::from_preset(AnalogModuleKind::GulikitLinearTmr);
+        let ll = LowLatencyConfig { enabled: true };
+        let sig = CombatInputSignals::default();
+
+        // Small leftward tilt (~6% West) snaps immediately to (-1.0, 0.0) / DS4 (0, 128)
+        let small_left = cfg.process_with_hardware_signals(120, 128, None, 0.001, false, false, sig, &hw, &ll);
+        assert_eq!((small_left.out_u8_x, small_left.out_u8_y), (0, 128));
+
+        // 14° off West (dx=-0.50, dy=-0.125 -> 14.04° <= 15.75° corridor): strictly flat West (0, 128)
+        let corridor = cfg.process_with_hardware_signals(64, 112, None, 0.001, false, false, sig, &hw, &ll);
+        assert_eq!((corridor.out_u8_x, corridor.out_u8_y), (0, 128));
+
+        // 15.9° off West (slightly past 15.75°, still in Left sector < 22.5°): minor Y must NOT jump to full -1.0 (0, 0) diagonal!
+        let (sx, sy, sub_2bit, _) = eval_bit_zones_at_weight(-0.50, -0.142, &cfg.bit_zones, 0.0, true);
+        assert_eq!(sx, -1.0);
+        assert_eq!(sy, 0.0, "minor vertical bleed near 2-bit corridor must never explode to 45-deg diagonal");
+        assert!(!sub_2bit, "2-bit zone must lock DS4 bytes without sub-LSB dither");
+
+        // Diagonal push at 315° (UpLeft = 14-bit): glides smoothly with both axes active
+        let diag = cfg.process_with_hardware_signals(60, 60, None, 0.001, false, false, sig, &hw, &ll);
+        assert!(diag.out_u8_x < 100 && diag.out_u8_y < 100);
+        assert!((diag.active_bit_depth - 14.0).abs() < 0.05);
+    }
+
+    #[test]
+    fn bit_zones_preserve_point_adjustment_antirecoil_and_aa_drift() {
+        let mut cfg = StickConfig::default();
+        cfg.deadzone.inner = 0.01;
+        cfg.bit_zones.enabled = true;
+        cfg.bit_zones.base.directional_enabled = true;
+        cfg.bit_zones.base.straight_pct = 0.70;
+        cfg.bit_zones.base.dir_bits[2] = Some(2); // Right 2-bit
+        cfg.bit_zones.base.dir_bits[6] = Some(2); // Left 2-bit
+        cfg.point_adjustment = PointAdjustmentConfig {
+            enabled: true,
+            x_offset: 0.0,
+            y_offset: 0.048,
+            mode: PointAdjMode::WhileFiring,
+        };
+        let hw = AnalogModuleConfig::from_preset(AnalogModuleKind::GulikitLinearTmr);
+        let ll = LowLatencyConfig { enabled: true };
+        let sig_fire = CombatInputSignals { l1: false, l2: false, r1: true, r2: false };
+
+        // Tracking horizontally Right while firing R1 must preserve +0.048 anti-recoil pull downwards
+        let fire_right = cfg.process_with_hardware_signals(192, 128, None, 0.001, false, true, sig_fire, &hw, &ll);
+        assert!(
+            fire_right.out_norm_y >= 0.040,
+            "Right Straight part must NOT erase vertical anti-recoil pull, got oy={}",
+            fire_right.out_norm_y
+        );
+
+        // Idle stick (128, 128) with 0.8% AA Always offset must NOT blow up to 1.0 under 2-bit radial/dir
+        cfg.point_adjustment = PointAdjustmentConfig {
+            enabled: true,
+            x_offset: 0.0,
+            y_offset: 0.008,
+            mode: PointAdjMode::Always,
+        };
+        let idle_pa = cfg.process_with_hardware_signals(128, 128, None, 0.001, false, false, CombatInputSignals::default(), &hw, &ll);
+        assert!(
+            (idle_pa.out_norm_y - 0.008).abs() < 0.005,
+            "Idle 0.8% AA drift must never inflate under 2-bit quantization, got {}",
+            idle_pa.out_norm_y
+        );
+    }
+
+    #[test]
+    fn bit_zones_bumper_trigger_combat_mask_and_slew_blend() {
+        let mut cfg = StickConfig::default();
+        cfg.deadzone.inner = 0.0;
+        cfg.bit_zones.enabled = true;
+        cfg.bit_zones.combat_enabled = true;
+        cfg.bit_zones.combat_activation = BitZoneActivationMode::AdsOrFiring;
+        cfg.bit_zones.combat_sources = BitZoneInputMask {
+            ads_l1: false, // L1 used for Tactical in this layout
+            ads_l2: true,
+            fire_r1: true, // Shooting with R1 Bumper
+            fire_r2: true,
+        };
+        cfg.bit_zones.combat_blend_ms = 20.0;
+        cfg.bit_zones.base.radial_enabled = true;
+        cfg.bit_zones.base.radial_count = 1;
+        cfg.bit_zones.base.radial_zones[0] = RadialBitZone { end_pct: 1.0, bits: Some(10) };
+        cfg.bit_zones.combat.radial_enabled = true;
+        cfg.bit_zones.combat.radial_count = 1;
+        cfg.bit_zones.combat.radial_zones[0] = RadialBitZone { end_pct: 1.0, bits: None }; // FULL 16-bit
+
+        let hw = AnalogModuleConfig::from_preset(AnalogModuleKind::GulikitLinearTmr);
+        let ll = LowLatencyConfig { enabled: true };
+        let mut st = StickFilterState::default();
+
+        // L1 Tactical held with ads_l1=false stays strictly on base (10-bit)
+        let tac = cfg.process_with_hardware_signals(
+            180,
+            128,
+            Some(&mut st),
+            0.010,
+            false,
+            false,
+            CombatInputSignals { l1: true, l2: false, r1: false, r2: false },
+            &hw,
+            &ll,
+        );
+        assert_eq!(tac.combat_zone_blend, 0.0);
+        assert!((tac.active_bit_depth - 10.0).abs() < 0.05);
+
+        // Shooting with R1 Bumper slews blend smoothly 0.0 -> 0.5 -> 1.0 over 20 ms
+        let r1_slew1 = cfg.process_with_hardware_signals(
+            180,
+            128,
+            Some(&mut st),
+            0.010,
+            false,
+            true,
+            CombatInputSignals { l1: false, l2: false, r1: true, r2: false },
+            &hw,
+            &ll,
+        );
+        assert!((r1_slew1.combat_zone_blend - 0.5).abs() < 0.05);
+        assert!(r1_slew1.active_bit_depth > 12.0 && r1_slew1.active_bit_depth < 14.0);
+
+        let r1_slew2 = cfg.process_with_hardware_signals(
+            180,
+            128,
+            Some(&mut st),
+            0.010,
+            false,
+            true,
+            CombatInputSignals { l1: false, l2: false, r1: true, r2: false },
+            &hw,
+            &ll,
+        );
+        assert!((r1_slew2.combat_zone_blend - 1.0).abs() < 1e-6);
+        assert!((r1_slew2.active_bit_depth - 16.0).abs() < 0.05);
+
+        // Enabling ads_l1 allows L1 Scope too, and AdsAndFiring requires both ADS + Fire
+        cfg.bit_zones.combat_sources.ads_l1 = true;
+        cfg.bit_zones.combat_activation = BitZoneActivationMode::AdsAndFiring;
+        cfg.bit_zones.combat_blend_ms = 0.0;
+        let only_l1 = cfg.process_with_hardware_signals(
+            180,
+            128,
+            Some(&mut st),
+            0.004,
+            true,
+            false,
+            CombatInputSignals { l1: true, l2: false, r1: false, r2: false },
+            &hw,
+            &ll,
+        );
+        assert_eq!(only_l1.combat_zone_blend, 0.0);
+        let l1_r1 = cfg.process_with_hardware_signals(
+            180,
+            128,
+            Some(&mut st),
+            0.004,
+            true,
+            true,
+            CombatInputSignals { l1: true, l2: false, r1: true, r2: false },
+            &hw,
+            &ll,
+        );
+        assert_eq!(l1_r1.combat_zone_blend, 1.0);
     }
 }
