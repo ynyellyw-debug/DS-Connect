@@ -271,6 +271,7 @@ export interface TriggerOutput {
   actuated: boolean;
   held_actuated?: boolean;
   turbo_active?: boolean;
+  phase_lead_ms?: number;
 }
 
 export interface BumperOutput {
@@ -334,6 +335,8 @@ export interface ProfileStoreSnapshot {
   filter_presets: RcFilterPreset[];
   storage_path: string;
   hardware_modules?: DualStickModuleConfig;
+  hardware_triggers?: DualTriggerHardwareConfig;
+  hardware_switches?: HardwareSwitchConfig;
 }
 
 export interface UsbPollingDevice {
@@ -421,7 +424,80 @@ export interface TelemetryFrame {
   effective_phase_lead_ms?: number;
   virtual_16bit_active?: boolean;
   module_probe?: ModuleProbeSnapshot;
+  hardware_switch_stats?: HardwareSwitchStats;
+  left_trigger_phase_lead_ms?: number;
+  right_trigger_phase_lead_ms?: number;
   last_error: string | null;
+}
+
+export type TriggerModuleKind =
+  | "oem_pot_trigger"
+  | "hall_trigger"
+  | "mouse_click_trigger"
+  | "raw_bypass"
+  | "custom";
+
+export interface TriggerHardwareConfig {
+  kind: TriggerModuleKind;
+  snap_binary: boolean;
+  linearity_bias: number;
+  micro_stiction_comp: number;
+  idle_noise_lsb: number;
+  phase_lag_comp_ms: number;
+  spray_hold_ms: number;
+  post_release_chatter_ms: number;
+}
+
+export interface DualTriggerHardwareConfig {
+  left: TriggerHardwareConfig;
+  right: TriggerHardwareConfig;
+}
+
+export interface TriggerPresetInfo {
+  kind: TriggerModuleKind;
+  name: string;
+  architecture: string;
+  summary: string;
+  config: TriggerHardwareConfig;
+}
+
+export type SwitchModuleKind =
+  | "oem_silicone_membrane"
+  | "microswitch_clicky"
+  | "worn_chatter_guard"
+  | "raw_bypass"
+  | "custom";
+
+export interface SwitchGroupConfig {
+  kind: SwitchModuleKind;
+  release_hold_ms: number;
+  chatter_guard_ms: number;
+}
+
+export interface HardwareSwitchConfig {
+  bumpers: SwitchGroupConfig;
+  face: SwitchGroupConfig;
+  dpad: SwitchGroupConfig;
+  stick_clicks: SwitchGroupConfig;
+  dpad_strict_4way: boolean;
+  l3_press_guard_ms: number;
+  r3_press_guard_ms: number;
+}
+
+export interface SwitchPresetInfo {
+  kind: SwitchModuleKind;
+  name: string;
+  architecture: string;
+  summary: string;
+  config: SwitchGroupConfig;
+}
+
+export interface HardwareSwitchStats {
+  dropouts_bridged: number;
+  chatter_blocked: number;
+  dpad_diagonals_blocked: number;
+  stick_clicks_blocked: number;
+  conditioned_buttons: number;
 }
 
 export type AnalogModuleKind =

@@ -1,34 +1,103 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
+import { decodeDs5Buttons } from "../ds5Buttons";
 import ValStepper from "./ValStepper.vue";
 import type {
   AnalogModuleConfig,
   AnalogModuleKind,
   DualStickModuleConfig,
+  DualTriggerHardwareConfig,
+  HardwareSwitchConfig,
+  HardwareSwitchStats,
   ModulePresetInfo,
   ModuleProbeResult,
   StickSide,
+  SwitchGroupConfig,
+  SwitchModuleKind,
+  SwitchPresetInfo,
   TelemetryFrame,
+  TriggerHardwareConfig,
+  TriggerModuleKind,
+  TriggerPresetInfo,
 } from "../types";
 
-const props = defineProps<{
-  config: DualStickModuleConfig;
-  presets: ModulePresetInfo[];
-  telemetry: TelemetryFrame | null;
-  lastProbeResult: ModuleProbeResult | null;
-  appliedFlashKey: string;
-}>();
+const props = withDefaults(
+  defineProps<{
+    config: DualStickModuleConfig;
+    triggerConfig?: DualTriggerHardwareConfig;
+    switchConfig?: HardwareSwitchConfig;
+    presets: ModulePresetInfo[];
+    triggerPresets?: TriggerPresetInfo[];
+    switchPresets?: SwitchPresetInfo[];
+    telemetry: TelemetryFrame | null;
+    lastProbeResult: ModuleProbeResult | null;
+    appliedFlashKey: string;
+    initialSubTab?: "sticks" | "triggers" | "switches";
+  }>(),
+  {
+    triggerConfig: () => ({
+      left: {
+        kind: "oem_pot_trigger",
+        snap_binary: false,
+        linearity_bias: 0,
+        micro_stiction_comp: 0.03,
+        idle_noise_lsb: 0.45,
+        phase_lag_comp_ms: 0.35,
+        spray_hold_ms: 4,
+        post_release_chatter_ms: 2,
+      },
+      right: {
+        kind: "oem_pot_trigger",
+        snap_binary: false,
+        linearity_bias: 0,
+        micro_stiction_comp: 0.03,
+        idle_noise_lsb: 0.45,
+        phase_lag_comp_ms: 0.35,
+        spray_hold_ms: 4,
+        post_release_chatter_ms: 2,
+      },
+    }),
+    switchConfig: () => ({
+      bumpers: { kind: "oem_silicone_membrane", release_hold_ms: 3, chatter_guard_ms: 4 },
+      face: { kind: "oem_silicone_membrane", release_hold_ms: 3, chatter_guard_ms: 4 },
+      dpad: { kind: "oem_silicone_membrane", release_hold_ms: 3, chatter_guard_ms: 4 },
+      stick_clicks: { kind: "oem_silicone_membrane", release_hold_ms: 3, chatter_guard_ms: 4 },
+      dpad_strict_4way: false,
+      l3_press_guard_ms: 0,
+      r3_press_guard_ms: 0,
+    }),
+    triggerPresets: () => [],
+    switchPresets: () => [],
+    initialSubTab: "sticks",
+  }
+);
 
 const emit = defineEmits<{
-  (e: "update-config", config: DualStickModuleConfig, immediate: boolean): void;
-  (e: "start-probe", side: StickSide): void;
-  (e: "advance-probe"): void;
-  (e: "finish-probe"): void;
-  (e: "cancel-probe"): void;
-  (e: "notify", message: string, flashKey?: string): void;
+  "update-config": [config: DualStickModuleConfig, immediate: boolean];
+  "update-triggers": [config: DualTriggerHardwareConfig, immediate: boolean];
+  "update-switches": [config: HardwareSwitchConfig, immediate: boolean];
+  "reset-switch-stats": [];
+  "start-probe": [side: StickSide];
+  "advance-probe": [];
+  "finish-probe": [];
+  "cancel-probe": [];
+  notify: [message: string, flashKey?: string];
 }>();
 
+type HwSubTab = "sticks" | "triggers" | "switches";
+type SwitchGroupKey = "bumpers" | "face" | "dpad" | "stick_clicks";
+
+const subTab = ref<HwSubTab>(props.initialSubTab ?? "sticks");
+watch(
+  () => props.initialSubTab,
+  (next) => {
+    if (next) subTab.value = next;
+  }
+);
+
 const selectedSide = ref<StickSide>("right");
+const selectedTrigSide = ref<StickSide>("right");
+const selectedSwitchGroup = ref<SwitchGroupKey>("face");
 
 const SHORT_LABELS: Record<AnalogModuleKind, string> = {
   gulikit_linear_tmr: "GuliKit TMR",
@@ -322,12 +391,287 @@ const effPhaseLeadMs = computed(() => {
   return props.telemetry?.effective_phase_lead_ms ?? activeMod.value.phase_lag_comp_ms;
 });
 
+const RECOMMENDED_STICK_LABELS = SHORT_LABELS;
+
+const TRIGGER_SHORT_LABELS: Record<TriggerModuleKind, string> = {
+  oem_pot_trigger: "DS5 OEM Pot",
+  hall_trigger: "Hall Trigger",
+  mouse_click_trigger: "Mouse-Click",
+  raw_bypass: "Raw Bypass",
+  custom: "Custom",
+};
+
+const SWITCH_SHORT_LABELS: Record<SwitchModuleKind, string> = {
+  oem_silicone_membrane: "OEM Silicone",
+  microswitch_clicky: "Clicky Mod",
+  worn_chatter_guard: "Worn Fix",
+  raw_bypass: "Raw Bypass",
+  custom: "Custom",
+};
+
+const SWITCH_GROUP_LABELS: Record<SwitchGroupKey, string> = {
+  bumpers: "Bumpers (L1/R1)",
+  face: "Face (△○✕□)",
+  dpad: "D-Pad (↑↓←→)",
+  stick_clicks: "Clicks (L3/R3)",
+};
+
+function cloneTriggers(src: DualTriggerHardwareConfig): DualTriggerHardwareConfig {
+  return { left: { ...src.left }, right: { ...src.right } };
+}
+
+function cloneSwitches(src: HardwareSwitchConfig): HardwareSwitchConfig {
+  return {
+    bumpers: { ...src.bumpers },
+    face: { ...src.face },
+    dpad: { ...src.dpad },
+    stick_clicks: { ...src.stick_clicks },
+    dpad_strict_4way: src.dpad_strict_4way,
+    l3_press_guard_ms: src.l3_press_guard_ms,
+    r3_press_guard_ms: src.r3_press_guard_ms,
+  };
+}
+
+const localTriggers = ref<DualTriggerHardwareConfig>(cloneTriggers(props.triggerConfig));
+watch(
+  () => props.triggerConfig,
+  (nextCfg) => {
+    localTriggers.value = cloneTriggers(nextCfg);
+  },
+  { deep: true }
+);
+
+const localSwitches = ref<HardwareSwitchConfig>(cloneSwitches(props.switchConfig));
+watch(
+  () => props.switchConfig,
+  (nextCfg) => {
+    localSwitches.value = cloneSwitches(nextCfg);
+  },
+  { deep: true }
+);
+
+const activeTrigHw = computed<TriggerHardwareConfig>(() =>
+  selectedTrigSide.value === "left" ? localTriggers.value.left : localTriggers.value.right
+);
+
+const activeTrigPresetInfo = computed<TriggerPresetInfo | null>(
+  () => props.triggerPresets.find((p) => p.kind === activeTrigHw.value.kind) ?? null
+);
+
+const activeTrigRaw = computed(() =>
+  props.telemetry
+    ? selectedTrigSide.value === "left"
+      ? props.telemetry.raw_l2
+      : props.telemetry.raw_r2
+    : 0
+);
+
+const activeTrigOut = computed(() =>
+  props.telemetry
+    ? selectedTrigSide.value === "left"
+      ? props.telemetry.left_trigger_out
+      : props.telemetry.right_trigger_out
+    : null
+);
+
+const activeTrigPhaseLeadMs = computed(() => {
+  if (activeTrigHw.value.kind === "raw_bypass" || activeTrigHw.value.snap_binary) return 0;
+  if (!localConfig.value.low_latency_8k_16bit) return 0;
+  return selectedTrigSide.value === "left"
+    ? props.telemetry?.left_trigger_phase_lead_ms ?? activeTrigHw.value.phase_lag_comp_ms
+    : props.telemetry?.right_trigger_phase_lead_ms ?? activeTrigHw.value.phase_lag_comp_ms;
+});
+
+function applyTriggerPreset(preset: TriggerPresetInfo) {
+  const next = cloneTriggers(localTriggers.value);
+  if (selectedTrigSide.value === "left") next.left = { ...preset.config };
+  else next.right = { ...preset.config };
+  localTriggers.value = next;
+  emit("update-triggers", cloneTriggers(next), true);
+  emit(
+    "notify",
+    `${selectedTrigSide.value === "right" ? "R2 Trigger" : "L2 Trigger"}: ${preset.name}`,
+    `trig-hw:${preset.kind}`
+  );
+}
+
+function copyTriggerRightToLeft() {
+  const next = cloneTriggers(localTriggers.value);
+  next.left = { ...next.right };
+  localTriggers.value = next;
+  emit("update-triggers", cloneTriggers(next), true);
+  emit("notify", "Copied R2 Trigger Hardware Config to L2", "trig-hw-copy");
+}
+
+function selectTriggerCustomKind() {
+  const next = cloneTriggers(localTriggers.value);
+  const t = selectedTrigSide.value === "left" ? next.left : next.right;
+  t.kind = "custom";
+  localTriggers.value = next;
+  emit("update-triggers", cloneTriggers(next), true);
+  emit("notify", "Switched Trigger Hardware to Custom", "trig-hw:custom");
+}
+
+function toggleTriggerBinarySnap(snap: boolean) {
+  const next = cloneTriggers(localTriggers.value);
+  const t = selectedTrigSide.value === "left" ? next.left : next.right;
+  t.snap_binary = snap;
+  if (t.kind === "raw_bypass") t.kind = "custom";
+  else t.kind = "custom";
+  localTriggers.value = next;
+  emit("update-triggers", cloneTriggers(next), true);
+  emit("notify", `Trigger Microswitch Snap: ${snap ? "Binary (50%)" : "Analog"}`, "trig-snap");
+}
+
+function updateTriggerParam<
+  K extends keyof Omit<TriggerHardwareConfig, "kind" | "snap_binary">
+>(key: K, value: number, immediate: boolean) {
+  const next = cloneTriggers(localTriggers.value);
+  const target = selectedTrigSide.value === "left" ? next.left : next.right;
+  target[key] = value;
+  target.kind = "custom";
+  localTriggers.value = next;
+  emit("update-triggers", cloneTriggers(next), immediate);
+}
+
+function commitCurrentTriggers() {
+  emit("update-triggers", cloneTriggers(localTriggers.value), true);
+}
+
+function evalTriggerCondR(p: number, t: TriggerHardwareConfig): number {
+  const u = Math.max(0, Math.min(1, p));
+  if (t.kind === "raw_bypass") return u;
+  if (t.snap_binary) return u >= 0.5 ? 1 : 0;
+  if (u <= 0) return 0;
+  const kLin = Math.max(-0.25, Math.min(0.25, t.linearity_bias));
+  let res = Math.max(0, Math.min(1, u + kLin * u * (1 - u * u)));
+  const sStic = Math.max(0, Math.min(0.25, t.micro_stiction_comp));
+  const tauN = Math.max(0.004, Math.max(0, Math.min(3, t.idle_noise_lsb)) / 255);
+  if (sStic > 1e-6 && res > tauN && res < 0.14) {
+    const m1 = smoothstep(tauN, tauN + 0.02, res);
+    const v = Math.max(0, Math.min(1, (res - tauN) / Math.max(1e-6, 0.14 - tauN)));
+    res = Math.min(1, res * (1 + sStic * m1 * (1 - v) * (1 - v)));
+  }
+  return Math.max(0, Math.min(1, res));
+}
+
+const triggerCompPath = computed(() => {
+  const pts: string[] = [];
+  for (let i = 0; i <= 50; i++) {
+    const r = i / 50;
+    pts.push(`${i === 0 ? "M" : "L"}${mapPt(r, evalTriggerCondR(r, activeTrigHw.value))}`);
+  }
+  return pts.join(" ");
+});
+
+const triggerLiveDot = computed(() => {
+  const rIn = activeTrigOut.value?.raw_norm ?? 0;
+  const rCond = evalTriggerCondR(rIn, activeTrigHw.value);
+  return { cx: PAD_L + rIn * GW, cy: PAD_T + (1 - rCond) * GH, active: rIn > 0.005 };
+});
+
+// SWITCHES & D-PAD STATE HELPERS
+const activeSwitchGroupCfg = computed<SwitchGroupConfig>(() => localSwitches.value[selectedSwitchGroup.value]);
+
+const activeSwitchPresetInfo = computed<SwitchPresetInfo | null>(
+  () => props.switchPresets.find((p) => p.kind === activeSwitchGroupCfg.value.kind) ?? null
+);
+
+function applySwitchPreset(preset: SwitchPresetInfo) {
+  const next = cloneSwitches(localSwitches.value);
+  next[selectedSwitchGroup.value] = { ...preset.config };
+  localSwitches.value = next;
+  emit("update-switches", cloneSwitches(next), true);
+  emit(
+    "notify",
+    `${SWITCH_GROUP_LABELS[selectedSwitchGroup.value]}: ${preset.name}`,
+    `sw-hw:${preset.kind}`
+  );
+}
+
+function applySwitchGroupToAll() {
+  const next = cloneSwitches(localSwitches.value);
+  const src = { ...next[selectedSwitchGroup.value] };
+  next.bumpers = { ...src };
+  next.face = { ...src };
+  next.dpad = { ...src };
+  next.stick_clicks = { ...src };
+  localSwitches.value = next;
+  emit("update-switches", cloneSwitches(next), true);
+  emit("notify", `Applied ${SWITCH_SHORT_LABELS[src.kind]} Across All 12 Switch Channels`, "sw-copy-all");
+}
+
+function selectSwitchCustomKind() {
+  const next = cloneSwitches(localSwitches.value);
+  next[selectedSwitchGroup.value].kind = "custom";
+  localSwitches.value = next;
+  emit("update-switches", cloneSwitches(next), true);
+  emit("notify", "Switched Group to Custom", "sw-hw:custom");
+}
+
+function updateSwitchGroupParam(
+  key: keyof Omit<SwitchGroupConfig, "kind">,
+  value: number,
+  immediate: boolean
+) {
+  const next = cloneSwitches(localSwitches.value);
+  next[selectedSwitchGroup.value][key] = value;
+  next[selectedSwitchGroup.value].kind = "custom";
+  localSwitches.value = next;
+  emit("update-switches", cloneSwitches(next), immediate);
+}
+
+function toggleDpadStrict4Way(enabled: boolean) {
+  const next = cloneSwitches(localSwitches.value);
+  next.dpad_strict_4way = enabled;
+  localSwitches.value = next;
+  emit("update-switches", cloneSwitches(next), true);
+  emit(
+    "notify",
+    `Strict 4-Way D-Pad Lock: ${enabled ? "Enabled (Cardinal Only)" : "8-Way Standard"}`,
+    "sw-4way"
+  );
+}
+
+function updateClickGuard(key: "l3_press_guard_ms" | "r3_press_guard_ms", ms: number, immediate: boolean) {
+  const next = cloneSwitches(localSwitches.value);
+  next[key] = ms;
+  localSwitches.value = next;
+  emit("update-switches", cloneSwitches(next), immediate);
+}
+
+function commitCurrentSwitches() {
+  emit("update-switches", cloneSwitches(localSwitches.value), true);
+}
+
+const hwStats = computed<HardwareSwitchStats>(
+  () =>
+    props.telemetry?.hardware_switch_stats ?? {
+      dropouts_bridged: 0,
+      chatter_blocked: 0,
+      dpad_diagonals_blocked: 0,
+      stick_clicks_blocked: 0,
+      conditioned_buttons: props.telemetry?.raw_buttons ?? 0x0008,
+    }
+);
+
+const rawDecodedBtns = computed(() =>
+  decodeDs5Buttons(props.telemetry?.raw_buttons ?? 0x0008, props.telemetry?.raw_special ?? 0)
+);
+
+const condDecodedBtns = computed(() =>
+  decodeDs5Buttons(
+    hwStats.value.conditioned_buttons ?? props.telemetry?.raw_buttons ?? 0x0008,
+    props.telemetry?.raw_special ?? 0
+  )
+);
+
 const recommendedPresetLabel = computed(() => {
   const res = props.lastProbeResult;
   if (!res) return "Custom";
   return (
     props.presets.find((p) => p.kind === res.recommended_kind)?.name ??
-    SHORT_LABELS[res.recommended_kind]
+    RECOMMENDED_STICK_LABELS[res.recommended_kind]
   );
 });
 </script>
@@ -336,7 +680,44 @@ const recommendedPresetLabel = computed(() => {
   <div class="bench-workspace">
     <!-- LEFT CONTROL STRIP -->
     <section class="strip">
+      <!-- HARDWARE CHANNEL SELECTOR -->
       <div class="strip-block">
+        <div class="card-title">
+          <span>Hardware Layer Target</span>
+          <span class="pill info">Opsi 1 · Non-Destructive</span>
+        </div>
+        <div class="seg-group" style="grid-template-columns: repeat(3, minmax(0, 1fr))">
+          <button
+            type="button"
+            class="seg-btn"
+            style="padding: 5px 4px; font-size: 11px"
+            :class="{ active: subTab === 'sticks' }"
+            @click="subTab = 'sticks'"
+          >
+            Sticks (L/R)
+          </button>
+          <button
+            type="button"
+            class="seg-btn"
+            style="padding: 5px 4px; font-size: 11px"
+            :class="{ active: subTab === 'triggers' }"
+            @click="subTab = 'triggers'"
+          >
+            Triggers (L2/R2)
+          </button>
+          <button
+            type="button"
+            class="seg-btn"
+            style="padding: 5px 4px; font-size: 11px"
+            :class="{ active: subTab === 'switches' }"
+            @click="subTab = 'switches'"
+          >
+            Switches
+          </button>
+        </div>
+      </div>
+
+      <div class="strip-block" v-if="subTab !== 'switches'">
         <div class="card-title">
           <span>Virtual 16-Bit / 8K Feel</span>
           <span
@@ -368,13 +749,14 @@ const recommendedPresetLabel = computed(() => {
           </button>
         </div>
         <p class="mod-hint">
-          Kompensasi lapisan hardware terpisah + sub-LSB zero-order hold (125 µs pacing) tanpa mengubah slider profil game.
+          Kompensasi lapisan hardware terpisah + sub-LSB zero-order hold (125 µs ViGEm pacing) tanpa mengubah slider profil game.
         </p>
       </div>
 
-      <div class="strip-block">
-        <div class="card-title">
-          <span>Target Stick Channel</span>
+      <template v-if="subTab === 'sticks'">
+        <div class="strip-block">
+          <div class="card-title">
+            <span>Target Stick Channel</span>
           <button
             type="button"
             class="btn"
@@ -627,11 +1009,441 @@ const recommendedPresetLabel = computed(() => {
             @change="updateParam('drift_track_lsb', Number(($event.target as HTMLInputElement).value) / 100, true)"
           />
         </div>
-      </div>
+        </div>
+      </template>
+
+      <!-- TRIGGERS HARDWARE CONTROLS -->
+      <template v-else-if="subTab === 'triggers'">
+        <div class="strip-block">
+          <div class="card-title">
+            <span>Target Trigger</span>
+            <button
+              type="button"
+              class="btn"
+              style="padding: 2px 8px; font-size: 11px"
+              :class="{ 'just-applied': appliedFlashKey === 'trig-hw-copy' }"
+              @click="copyTriggerRightToLeft"
+            >
+              Copy R2 → L2
+            </button>
+          </div>
+          <div class="seg-group">
+            <button
+              type="button"
+              class="seg-btn"
+              :class="{ active: selectedTrigSide === 'right' }"
+              @click="selectedTrigSide = 'right'"
+            >
+              R2 Trigger (Fire)
+            </button>
+            <button
+              type="button"
+              class="seg-btn"
+              :class="{ active: selectedTrigSide === 'left' }"
+              @click="selectedTrigSide = 'left'"
+            >
+              L2 Trigger (ADS)
+            </button>
+          </div>
+        </div>
+
+        <div class="strip-block">
+          <div class="card-title">
+            <span>Trigger Sensor Preset</span>
+            <span class="field-val">{{ TRIGGER_SHORT_LABELS[activeTrigHw.kind] }}</span>
+          </div>
+          <div class="mod-preset-grid">
+            <button
+              v-for="tp in triggerPresets"
+              :key="tp.kind"
+              type="button"
+              class="mod-preset-card"
+              :class="{
+                active: activeTrigHw.kind === tp.kind,
+                'just-applied': appliedFlashKey === `trig-hw:${tp.kind}`,
+              }"
+              :title="`${tp.architecture} · ${tp.summary}`"
+              @click="applyTriggerPreset(tp)"
+            >
+              <span class="mod-preset-name">{{ TRIGGER_SHORT_LABELS[tp.kind] }}</span>
+              <span class="mod-preset-meta">{{ tp.kind === "mouse_click_trigger" ? "Binary Snap" : tp.kind === "raw_bypass" ? "0 ms Raw" : "Analog Sensor" }}</span>
+            </button>
+            <button
+              type="button"
+              class="mod-preset-card"
+              :class="{ active: activeTrigHw.kind === 'custom', 'just-applied': appliedFlashKey === 'trig-hw:custom' }"
+              @click="selectTriggerCustomKind"
+            >
+              <span class="mod-preset-name">Custom</span>
+              <span class="mod-preset-meta">{{ activeTrigHw.snap_binary ? "Binary Snap" : "Manual Analog" }}</span>
+            </button>
+          </div>
+          <div v-if="activeTrigPresetInfo" class="mod-arch-note">
+            <strong>{{ activeTrigPresetInfo.architecture }}:</strong> {{ activeTrigPresetInfo.summary }}
+          </div>
+        </div>
+
+        <div class="strip-block">
+          <div class="card-title">
+            <span>Trigger Compensation</span>
+            <button
+              type="button"
+              class="btn"
+              style="padding: 2px 8px; font-size: 11px"
+              :disabled="activeTrigHw.kind === 'raw_bypass'"
+              :class="{ active: activeTrigHw.snap_binary, 'just-applied': appliedFlashKey === 'trig-snap' }"
+              @click="toggleTriggerBinarySnap(!activeTrigHw.snap_binary)"
+            >
+              {{ activeTrigHw.snap_binary ? "Snap Binary ON" : "Analog Mode" }}
+            </button>
+          </div>
+
+          <div class="field" v-if="!activeTrigHw.snap_binary && activeTrigHw.kind !== 'raw_bypass'">
+            <div class="field-row">
+              <span class="field-label">Linearity Bias</span>
+              <ValStepper
+                :model-value="Math.round(activeTrigHw.linearity_bias * 100)"
+                :min="-25"
+                :max="25"
+                :step="1"
+                :display="`${Math.round(activeTrigHw.linearity_bias * 100) > 0 ? '+' : ''}${Math.round(activeTrigHw.linearity_bias * 100)}%`"
+                @update:model-value="(v) => updateTriggerParam('linearity_bias', v / 100, false)"
+                @commit="commitCurrentTriggers"
+              />
+            </div>
+            <input
+              type="range"
+              min="-25"
+              max="25"
+              step="1"
+              :value="Math.round(activeTrigHw.linearity_bias * 100)"
+              @input="updateTriggerParam('linearity_bias', Number(($event.target as HTMLInputElement).value) / 100, false)"
+              @change="updateTriggerParam('linearity_bias', Number(($event.target as HTMLInputElement).value) / 100, true)"
+            />
+          </div>
+
+          <div class="field" v-if="!activeTrigHw.snap_binary && activeTrigHw.kind !== 'raw_bypass'">
+            <div class="field-row">
+              <span class="field-label">Gear Stiction Lift</span>
+              <ValStepper
+                :model-value="Math.round(activeTrigHw.micro_stiction_comp * 100)"
+                :min="0"
+                :max="25"
+                :step="1"
+                :display="`+${Math.round(activeTrigHw.micro_stiction_comp * 100)}%`"
+                @update:model-value="(v) => updateTriggerParam('micro_stiction_comp', v / 100, false)"
+                @commit="commitCurrentTriggers"
+              />
+            </div>
+            <input
+              type="range"
+              min="0"
+              max="25"
+              step="1"
+              :value="Math.round(activeTrigHw.micro_stiction_comp * 100)"
+              @input="updateTriggerParam('micro_stiction_comp', Number(($event.target as HTMLInputElement).value) / 100, false)"
+              @change="updateTriggerParam('micro_stiction_comp', Number(($event.target as HTMLInputElement).value) / 100, true)"
+            />
+          </div>
+
+          <div class="field" v-if="activeTrigHw.kind !== 'raw_bypass'">
+            <div class="field-row">
+              <span class="field-label">Wiper Noise Guard</span>
+              <ValStepper
+                :model-value="Math.round(activeTrigHw.idle_noise_lsb * 100)"
+                :min="0"
+                :max="300"
+                :step="1"
+                :display="`±${activeTrigHw.idle_noise_lsb.toFixed(2)} LSB`"
+                @update:model-value="(v) => updateTriggerParam('idle_noise_lsb', v / 100, false)"
+                @commit="commitCurrentTriggers"
+              />
+            </div>
+            <input
+              type="range"
+              min="0"
+              max="300"
+              step="1"
+              :value="Math.round(activeTrigHw.idle_noise_lsb * 100)"
+              @input="updateTriggerParam('idle_noise_lsb', Number(($event.target as HTMLInputElement).value) / 100, false)"
+              @change="updateTriggerParam('idle_noise_lsb', Number(($event.target as HTMLInputElement).value) / 100, true)"
+            />
+          </div>
+
+          <div class="field" v-if="!activeTrigHw.snap_binary && activeTrigHw.kind !== 'raw_bypass'">
+            <div class="field-row">
+              <span class="field-label">ZOH Phase Lead (Pull)</span>
+              <ValStepper
+                :model-value="Math.round(activeTrigHw.phase_lag_comp_ms * 100)"
+                :min="0"
+                :max="200"
+                :step="1"
+                :display="`${activeTrigHw.phase_lag_comp_ms.toFixed(2)} ms`"
+                @update:model-value="(v) => updateTriggerParam('phase_lag_comp_ms', v / 100, false)"
+                @commit="commitCurrentTriggers"
+              />
+            </div>
+            <input
+              type="range"
+              min="0"
+              max="200"
+              step="1"
+              :value="Math.round(activeTrigHw.phase_lag_comp_ms * 100)"
+              @input="updateTriggerParam('phase_lag_comp_ms', Number(($event.target as HTMLInputElement).value) / 100, false)"
+              @change="updateTriggerParam('phase_lag_comp_ms', Number(($event.target as HTMLInputElement).value) / 100, true)"
+            />
+          </div>
+
+          <div class="field" v-if="activeTrigHw.kind !== 'raw_bypass'">
+            <div class="field-row">
+              <span class="field-label">Spray Anti-Drop Hold</span>
+              <ValStepper
+                :model-value="Math.round(activeTrigHw.spray_hold_ms * 10)"
+                :min="0"
+                :max="150"
+                :step="1"
+                :display="`${activeTrigHw.spray_hold_ms.toFixed(1)} ms`"
+                @update:model-value="(v) => updateTriggerParam('spray_hold_ms', v / 10, false)"
+                @commit="commitCurrentTriggers"
+              />
+            </div>
+            <input
+              type="range"
+              min="0"
+              max="150"
+              step="1"
+              :value="Math.round(activeTrigHw.spray_hold_ms * 10)"
+              @input="updateTriggerParam('spray_hold_ms', Number(($event.target as HTMLInputElement).value) / 10, false)"
+              @change="updateTriggerParam('spray_hold_ms', Number(($event.target as HTMLInputElement).value) / 10, true)"
+            />
+          </div>
+
+          <div class="field" v-if="activeTrigHw.kind !== 'raw_bypass'">
+            <div class="field-row">
+              <span class="field-label">Bounce Guard (Release)</span>
+              <ValStepper
+                :model-value="Math.round(activeTrigHw.post_release_chatter_ms * 10)"
+                :min="0"
+                :max="200"
+                :step="1"
+                :display="`${activeTrigHw.post_release_chatter_ms.toFixed(1)} ms`"
+                @update:model-value="(v) => updateTriggerParam('post_release_chatter_ms', v / 10, false)"
+                @commit="commitCurrentTriggers"
+              />
+            </div>
+            <input
+              type="range"
+              min="0"
+              max="200"
+              step="1"
+              :value="Math.round(activeTrigHw.post_release_chatter_ms * 10)"
+              @input="updateTriggerParam('post_release_chatter_ms', Number(($event.target as HTMLInputElement).value) / 10, false)"
+              @change="updateTriggerParam('post_release_chatter_ms', Number(($event.target as HTMLInputElement).value) / 10, true)"
+            />
+          </div>
+        </div>
+      </template>
+
+      <!-- DIGITAL SWITCHES & D-PAD CONTROLS -->
+      <template v-else>
+        <div class="strip-block">
+          <div class="card-title">
+            <span>Left D-Pad Directional Lock</span>
+            <span class="pill" :class="localSwitches.dpad_strict_4way ? 'ok' : ''">
+              {{ localSwitches.dpad_strict_4way ? "Strict 4-Way ON" : "8-Way Standard" }}
+            </span>
+          </div>
+          <div class="seg-group">
+            <button
+              type="button"
+              class="seg-btn"
+              :class="{ active: !localSwitches.dpad_strict_4way }"
+              @click="toggleDpadStrict4Way(false)"
+            >
+              8-Way Diagonal
+            </button>
+            <button
+              type="button"
+              class="seg-btn"
+              :class="{
+                active: localSwitches.dpad_strict_4way,
+                'just-applied': appliedFlashKey === 'sw-4way',
+              }"
+              @click="toggleDpadStrict4Way(true)"
+            >
+              Strict 4-Way Lock
+            </button>
+          </div>
+          <p class="mod-hint">
+            Memblokir salah tekan arah diagonal pada pivot D-Pad DualSense dengan 0 ms pembatalan hold saat pindah arah cepat.
+          </p>
+        </div>
+
+        <div class="strip-block">
+          <div class="card-title">
+            <span>Stick Click Accidental Guard</span>
+            <span class="pill info">L3 / R3 Only</span>
+          </div>
+          <div class="field">
+            <div class="field-row">
+              <span class="field-label">R3 Slip Guard (Aim Thumb)</span>
+              <ValStepper
+                :model-value="Math.round(localSwitches.r3_press_guard_ms)"
+                :min="0"
+                :max="30"
+                :step="1"
+                :display="`${Math.round(localSwitches.r3_press_guard_ms)} ms`"
+                @update:model-value="(v) => updateClickGuard('r3_press_guard_ms', v, false)"
+                @commit="commitCurrentSwitches"
+              />
+            </div>
+            <input
+              type="range"
+              min="0"
+              max="30"
+              step="1"
+              :value="Math.round(localSwitches.r3_press_guard_ms)"
+              @input="updateClickGuard('r3_press_guard_ms', Number(($event.target as HTMLInputElement).value), false)"
+              @change="updateClickGuard('r3_press_guard_ms', Number(($event.target as HTMLInputElement).value), true)"
+            />
+          </div>
+          <div class="field">
+            <div class="field-row">
+              <span class="field-label">L3 Slip Guard (Strafe Thumb)</span>
+              <ValStepper
+                :model-value="Math.round(localSwitches.l3_press_guard_ms)"
+                :min="0"
+                :max="30"
+                :step="1"
+                :display="`${Math.round(localSwitches.l3_press_guard_ms)} ms`"
+                @update:model-value="(v) => updateClickGuard('l3_press_guard_ms', v, false)"
+                @commit="commitCurrentSwitches"
+              />
+            </div>
+            <input
+              type="range"
+              min="0"
+              max="30"
+              step="1"
+              :value="Math.round(localSwitches.l3_press_guard_ms)"
+              @input="updateClickGuard('l3_press_guard_ms', Number(($event.target as HTMLInputElement).value), false)"
+              @change="updateClickGuard('l3_press_guard_ms', Number(($event.target as HTMLInputElement).value), true)"
+            />
+          </div>
+        </div>
+
+        <div class="strip-block">
+          <div class="card-title">
+            <span>Switch Group Channel</span>
+            <button
+              type="button"
+              class="btn"
+              style="padding: 2px 8px; font-size: 11px"
+              :class="{ 'just-applied': appliedFlashKey === 'sw-copy-all' }"
+              @click="applySwitchGroupToAll"
+            >
+              Apply All
+            </button>
+          </div>
+          <div class="seg-group" style="grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px">
+            <button
+              v-for="k in (['bumpers', 'face', 'dpad', 'stick_clicks'] as SwitchGroupKey[])"
+              :key="k"
+              type="button"
+              class="seg-btn"
+              style="padding: 5px 4px; font-size: 11px"
+              :class="{ active: selectedSwitchGroup === k }"
+              @click="selectedSwitchGroup = k"
+            >
+              {{ SWITCH_GROUP_LABELS[k] }}
+            </button>
+          </div>
+
+          <div class="mod-preset-grid" style="margin-top: 6px">
+            <button
+              v-for="sp in switchPresets"
+              :key="sp.kind"
+              type="button"
+              class="mod-preset-card"
+              :class="{
+                active: activeSwitchGroupCfg.kind === sp.kind,
+                'just-applied': appliedFlashKey === `sw-hw:${sp.kind}`,
+              }"
+              :title="`${sp.architecture} · ${sp.summary}`"
+              @click="applySwitchPreset(sp)"
+            >
+              <span class="mod-preset-name">{{ SWITCH_SHORT_LABELS[sp.kind] }}</span>
+              <span class="mod-preset-meta">Hold {{ sp.config.release_hold_ms }} / Ch {{ sp.config.chatter_guard_ms }}ms</span>
+            </button>
+            <button
+              type="button"
+              class="mod-preset-card"
+              :class="{ active: activeSwitchGroupCfg.kind === 'custom', 'just-applied': appliedFlashKey === 'sw-hw:custom' }"
+              @click="selectSwitchCustomKind"
+            >
+              <span class="mod-preset-name">Custom</span>
+              <span class="mod-preset-meta">0 ms Press Edge</span>
+            </button>
+          </div>
+          <div v-if="activeSwitchPresetInfo" class="mod-arch-note">
+            <strong>{{ activeSwitchPresetInfo.architecture }}:</strong> {{ activeSwitchPresetInfo.summary }}
+          </div>
+
+          <div class="field">
+            <div class="field-row">
+              <span class="field-label">Anti-Drop Release Hold</span>
+              <ValStepper
+                :model-value="Math.round(activeSwitchGroupCfg.release_hold_ms * 10)"
+                :min="0"
+                :max="200"
+                :step="1"
+                :display="`${activeSwitchGroupCfg.release_hold_ms.toFixed(1)} ms`"
+                @update:model-value="(v) => updateSwitchGroupParam('release_hold_ms', v / 10, false)"
+                @commit="commitCurrentSwitches"
+              />
+            </div>
+            <input
+              type="range"
+              min="0"
+              max="200"
+              step="1"
+              :value="Math.round(activeSwitchGroupCfg.release_hold_ms * 10)"
+              @input="updateSwitchGroupParam('release_hold_ms', Number(($event.target as HTMLInputElement).value) / 10, false)"
+              @change="updateSwitchGroupParam('release_hold_ms', Number(($event.target as HTMLInputElement).value) / 10, true)"
+            />
+          </div>
+
+          <div class="field">
+            <div class="field-row">
+              <span class="field-label">Post-Release Chatter Block</span>
+              <ValStepper
+                :model-value="Math.round(activeSwitchGroupCfg.chatter_guard_ms * 10)"
+                :min="0"
+                :max="250"
+                :step="1"
+                :display="`${activeSwitchGroupCfg.chatter_guard_ms.toFixed(1)} ms`"
+                @update:model-value="(v) => updateSwitchGroupParam('chatter_guard_ms', v / 10, false)"
+                @commit="commitCurrentSwitches"
+              />
+            </div>
+            <input
+              type="range"
+              min="0"
+              max="250"
+              step="1"
+              :value="Math.round(activeSwitchGroupCfg.chatter_guard_ms * 10)"
+              @input="updateSwitchGroupParam('chatter_guard_ms', Number(($event.target as HTMLInputElement).value) / 10, false)"
+              @change="updateSwitchGroupParam('chatter_guard_ms', Number(($event.target as HTMLInputElement).value) / 10, true)"
+            />
+          </div>
+        </div>
+      </template>
     </section>
 
     <!-- RIGHT TELEMETRY & PROBE STAGE -->
     <section class="oled-stage mod-stage">
+      <!-- STICKS STAGE -->
+      <template v-if="subTab === 'sticks'">
       <div class="telemetry-strip">
         <div class="tel-cell">
           <span class="tel-k">Active Module ({{ selectedSide === "right" ? "R" : "L" }})</span>
@@ -916,6 +1728,164 @@ const recommendedPresetLabel = computed(() => {
           </div>
         </div>
       </div>
+      </template>
+
+      <!-- TRIGGERS HARDWARE STAGE -->
+      <template v-else-if="subTab === 'triggers'">
+        <div class="telemetry-strip">
+          <div class="tel-cell">
+            <span class="tel-k">Active Trigger ({{ selectedTrigSide === "right" ? "R2" : "L2" }})</span>
+            <span class="tel-v">{{ TRIGGER_SHORT_LABELS[activeTrigHw.kind] }}</span>
+          </div>
+          <div class="tel-cell">
+            <span class="tel-k">ADC 8-Bit → Virtual 16-Bit</span>
+            <span class="tel-v">
+              {{ activeTrigRaw }} → {{ Math.round((activeTrigOut?.out_norm ?? 0) * 65535) }}
+            </span>
+          </div>
+          <div class="tel-cell">
+            <span class="tel-k">Spray Hold / Bounce</span>
+            <span class="tel-v" style="color: var(--ice)">
+              {{ activeTrigHw.spray_hold_ms.toFixed(1) }}ms / {{ activeTrigHw.post_release_chatter_ms.toFixed(1) }}ms
+            </span>
+          </div>
+          <div class="tel-cell">
+            <span class="tel-k">Pull Lead · ViGEm</span>
+            <span class="tel-v" :style="{ color: activeTrigHw.kind === 'raw_bypass' ? 'var(--muted)' : 'var(--ok)' }">
+              +{{ activeTrigPhaseLeadMs.toFixed(2) }}ms · {{ activeTrigHw.kind === "raw_bypass" ? "Bypassed" : "0µs Edge" }}
+            </span>
+          </div>
+        </div>
+
+        <div class="mod-scope-card">
+          <div class="mod-scope-head">
+            <div>
+              <div class="card-title">Trigger Sensor Transfer &amp; Pull Response</div>
+              <div class="mod-sub">
+                Upstream potentiometer / Hall / mouse-click equalization preserving profile Hair Trigger curves
+              </div>
+            </div>
+            <div class="mod-legend mono">
+              <span class="leg-item"><i class="leg-dot ref" /> 1:1 Target</span>
+              <span class="leg-item"><i class="leg-dot comp" /> Equalized Trigger</span>
+            </div>
+          </div>
+
+          <svg :viewBox="`0 0 ${W} ${H}`" class="mod-chart" aria-label="Trigger sensor transfer curve">
+            <rect :x="PAD_L" :y="PAD_T" :width="GW" :height="GH" rx="4" fill="var(--scope-dish)" stroke="var(--scope-grid)" />
+            <line v-for="frac in [0.25, 0.5, 0.75]" :key="'th' + frac" :x1="PAD_L" :y1="PAD_T + GH * frac" :x2="PAD_L + GW" :y2="PAD_T + GH * frac" stroke="var(--scope-grid)" />
+            <line v-for="frac in [0.25, 0.5, 0.75]" :key="'tv' + frac" :x1="PAD_L + GW * frac" :y1="PAD_T" :x2="PAD_L + GW * frac" :y2="PAD_T + GH" stroke="var(--scope-grid)" />
+            <line :x1="PAD_L" :y1="PAD_T + GH" :x2="PAD_L + GW" :y2="PAD_T" stroke="var(--scope-dash)" stroke-width="1.2" stroke-dasharray="4 3" />
+            <path :d="triggerCompPath" fill="none" stroke="var(--ice)" stroke-width="2.2" stroke-linecap="round" />
+            <circle v-if="triggerLiveDot.active" :cx="triggerLiveDot.cx" :cy="triggerLiveDot.cy" r="4.5" fill="var(--coral)" stroke="var(--scope-ink)" stroke-width="1.2" />
+            <text :x="PAD_L" :y="H - 7" class="mod-axis">0% Rest</text>
+            <text :x="PAD_L + GW * 0.5" :y="H - 7" text-anchor="middle" class="mod-axis">50% Stroke</text>
+            <text :x="PAD_L + GW" :y="H - 7" text-anchor="end" class="mod-axis">100% Bottom</text>
+          </svg>
+
+          <div class="mod-metrics-row mono">
+            <span class="pill" :class="activeTrigHw.kind !== 'raw_bypass' && !activeTrigHw.snap_binary && localConfig.low_latency_8k_16bit ? 'ok' : ''">
+              {{ activeTrigHw.kind === "raw_bypass" ? "Raw 1:1 Passthrough" : activeTrigHw.snap_binary ? "Binary Microswitch Snap" : localConfig.low_latency_8k_16bit ? "16-Bit Pull ZOH & Sub-LSB Active" : "Linear Trigger Conditioned" }}
+            </span>
+            <span class="pill">Noise ±{{ activeTrigHw.idle_noise_lsb.toFixed(2) }} LSB</span>
+            <span class="pill">Out Raw Norm {{ ((activeTrigOut?.out_norm ?? 0) * 100).toFixed(1) }}%</span>
+          </div>
+        </div>
+      </template>
+
+      <!-- DIGITAL SWITCHES & D-PAD STAGE -->
+      <template v-else>
+        <div class="telemetry-strip">
+          <div class="tel-cell">
+            <span class="tel-k">Dropouts Bridged</span>
+            <span class="tel-v" style="color: var(--ok)">{{ hwStats.dropouts_bridged }}</span>
+          </div>
+          <div class="tel-cell">
+            <span class="tel-k">Bounce Blocked</span>
+            <span class="tel-v" style="color: var(--ice)">{{ hwStats.chatter_blocked }}</span>
+          </div>
+          <div class="tel-cell">
+            <span class="tel-k">D-Pad Diagonals Blocked</span>
+            <span class="tel-v" style="color: var(--coral)">{{ hwStats.dpad_diagonals_blocked }}</span>
+          </div>
+          <div class="tel-cell">
+            <span class="tel-k">L3/R3 Slips Blocked</span>
+            <span class="tel-v" style="color: var(--warn)">{{ hwStats.stick_clicks_blocked }}</span>
+          </div>
+        </div>
+
+        <div class="mod-scope-card">
+          <div class="mod-scope-head">
+            <div>
+              <div class="card-title">12-Channel Hardware Switch Monitor</div>
+              <div class="mod-sub">
+                Live comparison between Raw USB HID switches and Clean Virtual DS4 Output (0 ms rising edge on all action buttons)
+              </div>
+            </div>
+            <button type="button" class="btn" @click="emit('reset-switch-stats'); emit('notify', 'Switch Protection Counters Reset', 'sw-reset-stats')">
+              Reset Stats
+            </button>
+          </div>
+
+          <div class="sw-matrix-grid mono">
+            <div class="sw-group-card">
+              <div class="sw-group-head">
+                <span>Right Face (△ ○ ✕ □)</span>
+                <span class="pill">{{ SWITCH_SHORT_LABELS[localSwitches.face.kind] }}</span>
+              </div>
+              <div class="sw-pills">
+                <span class="sw-pill" :class="{ raw: rawDecodedBtns.triangle, out: condDecodedBtns.triangle }">△</span>
+                <span class="sw-pill" :class="{ raw: rawDecodedBtns.circle, out: condDecodedBtns.circle }">○</span>
+                <span class="sw-pill" :class="{ raw: rawDecodedBtns.cross, out: condDecodedBtns.cross }">✕</span>
+                <span class="sw-pill" :class="{ raw: rawDecodedBtns.square, out: condDecodedBtns.square }">□</span>
+              </div>
+            </div>
+
+            <div class="sw-group-card">
+              <div class="sw-group-head">
+                <span>Left D-Pad (↑ → ↓ ←)</span>
+                <span class="pill" :class="localSwitches.dpad_strict_4way ? 'ok' : ''">
+                  {{ localSwitches.dpad_strict_4way ? "4-Way Lock" : "8-Way" }}
+                </span>
+              </div>
+              <div class="sw-pills">
+                <span class="sw-pill" :class="{ raw: rawDecodedBtns.up, out: condDecodedBtns.up }">↑</span>
+                <span class="sw-pill" :class="{ raw: rawDecodedBtns.right, out: condDecodedBtns.right }">→</span>
+                <span class="sw-pill" :class="{ raw: rawDecodedBtns.down, out: condDecodedBtns.down }">↓</span>
+                <span class="sw-pill" :class="{ raw: rawDecodedBtns.left, out: condDecodedBtns.left }">←</span>
+              </div>
+            </div>
+
+            <div class="sw-group-card">
+              <div class="sw-group-head">
+                <span>Bumpers (L1 / R1)</span>
+                <span class="pill">{{ SWITCH_SHORT_LABELS[localSwitches.bumpers.kind] }}</span>
+              </div>
+              <div class="sw-pills">
+                <span class="sw-pill" :class="{ raw: rawDecodedBtns.l1, out: condDecodedBtns.l1 }">L1</span>
+                <span class="sw-pill" :class="{ raw: rawDecodedBtns.r1, out: condDecodedBtns.r1 }">R1</span>
+              </div>
+            </div>
+
+            <div class="sw-group-card">
+              <div class="sw-group-head">
+                <span>Stick Clicks (L3 / R3)</span>
+                <span class="pill">{{ Math.round(localSwitches.l3_press_guard_ms) }} / {{ Math.round(localSwitches.r3_press_guard_ms) }}ms</span>
+              </div>
+              <div class="sw-pills">
+                <span class="sw-pill" :class="{ raw: rawDecodedBtns.l3, out: condDecodedBtns.l3 }">L3</span>
+                <span class="sw-pill" :class="{ raw: rawDecodedBtns.r3, out: condDecodedBtns.r3 }">R3</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="mod-metrics-row mono">
+            <span class="pill ok">Action Press Lag: 0.00 ms</span>
+            <span class="pill">System Bits (Create/Options/PS/TP): Pass-Through</span>
+            <span class="pill">Raw Mask: 0x{{ (telemetry?.raw_buttons ?? 0x0008).toString(16).padStart(4, "0").toUpperCase() }} → 0x{{ hwStats.conditioned_buttons.toString(16).padStart(4, "0").toUpperCase() }}</span>
+          </div>
+        </div>
+      </template>
     </section>
   </div>
 </template>
@@ -1163,8 +2133,63 @@ const recommendedPresetLabel = computed(() => {
   line-height: 1.45;
 }
 
+.sw-matrix-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.sw-group-card {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-ctrl);
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sw-group-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.sw-pills {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.sw-pill {
+  min-width: 34px;
+  padding: 5px 8px;
+  text-align: center;
+  border-radius: var(--radius-ctrl);
+  background: var(--well);
+  border: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.sw-pill.raw:not(.out) {
+  border-color: var(--warn-border);
+  color: var(--warn);
+}
+
+.sw-pill.out {
+  background: var(--solid-light);
+  border-color: var(--solid-light);
+  color: var(--ink-dark);
+}
+
 @media (max-width: 900px) {
-  .mod-probe-steps {
+  .mod-probe-steps,
+  .sw-matrix-grid {
     grid-template-columns: 1fr;
   }
 }
