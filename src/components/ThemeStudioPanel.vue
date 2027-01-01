@@ -57,6 +57,7 @@ function selectConcept(concept: ThemeConcept) {
       surface: concept.recommended.surface,
       radius: concept.recommended.radius,
       motion: props.prefs.motion,
+      typographyVoice: props.prefs.typographyVoice ?? "auto",
       customAccent: null,
     });
     flash(`concept:${concept.id}`, `Concept applied: ${concept.name}`);

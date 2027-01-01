@@ -10,6 +10,8 @@ defineProps<{
     | "modules"
     | "lightbar"
     | "studio"
+    | "settings"
+    | "globe"
     | "check";
 }>();
 </script>
@@ -66,6 +68,15 @@ defineProps<{
       <rect x="2.5" y="2.5" width="4.5" height="11" rx="1.2" />
       <rect x="9" y="2.5" width="4.5" height="4.5" rx="1.2" />
       <rect x="9" y="9" width="4.5" height="4.5" rx="1.2" />
+    </template>
+    <template v-else-if="name === 'settings'">
+      <circle cx="8" cy="8" r="2.2" />
+      <path d="M8 1.8v1.6M8 12.6v1.6M1.8 8h1.6M12.6 8h1.6M3.6 3.6l1.1 1.1M11.3 11.3l1.1 1.1M12.4 3.6l-1.1 1.1M4.7 11.3l-1.1 1.1" />
+    </template>
+    <template v-else-if="name === 'globe'">
+      <circle cx="8" cy="8" r="5.5" />
+      <ellipse cx="8" cy="8" rx="2.4" ry="5.5" />
+      <path d="M2.8 6.2h10.4M2.8 9.8h10.4" />
     </template>
     <template v-else>
       <path d="M3.5 8.5l3 3 6-6.5" />

@@ -1,0 +1,87 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+
+import {
+  DEFAULT_DESIGN_PREFS,
+  THEME_CONCEPTS,
+  applyDesignPrefsToRoot,
+  loadDesignPrefs,
+} from "../src/themes.ts";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const rootDir = path.resolve(__dirname, "..");
+
+function setupDomMock(stored = null) {
+  const props = new Map();
+  const dataset = {};
+  let lang = "en";
+  const storage = new Map();
+  if (stored !== null) {
+    storage.set("ds5_connect_design_prefs_v2", stored);
+  }
+  globalThis.window = {
+    localStorage: {
+      getItem: (k) => storage.get(k) ?? null,
+      setItem: (k, v) => storage.set(k, v),
+    },
+  };
+  globalThis.document = {
+    documentElement: {
+      dataset,
+      style: {
+        colorScheme: "dark",
+        setProperty: (k, v) => props.set(k, v),
+      },
+      set lang(v) {
+        lang = v;
+      },
+      get lang() {
+        return lang;
+      },
+    },
+  };
+  return { props, dataset };
+}
+
+test("DEFAULT_DESIGN_PREFS defaults typographyVoice to auto and backfills v2 storage", () => {
+  assert.equal(DEFAULT_DESIGN_PREFS.typographyVoice, "auto");
+  setupDomMock(
+    JSON.stringify({
+      themeId: "obsidian-studio",
+      layout: "console",
+      surface: "matte",
+      radius: "precision",
+      motion: "smooth",
+      customAccent: null,
+    }),
+  );
+  const loaded = loadDesignPrefs();
+  assert.equal(loaded.typographyVoice, "auto");
+});
+
+test("THEME_CONCEPTS expose distinct text-2 neutral tokens and apply typography override", () => {
+  for (const theme of THEME_CONCEPTS) {
+    assert.ok(theme.tokens.text2, `${theme.id} missing tokens.text2`);
+  }
+  const { props, dataset } = setupDomMock();
+  applyDesignPrefsToRoot({
+    ...DEFAULT_DESIGN_PREFS,
+    themeId: "obsidian-studio",
+    typographyVoice: "mono",
+  });
+  assert.equal(dataset.typo, "mono");
+  assert.ok(props.get("--text-2"));
+});
+
+test("styles.css defines bundled font variables, Japanese CJK overrides, and grouped ctrl-cards", () => {
+  const css = fs.readFileSync(path.join(rootDir, "src/styles.css"), "utf8");
+  assert.match(css, /Geist Variable/);
+  assert.match(css, /JetBrains Mono Variable/);
+  assert.match(css, /:root\[data-lang="ja"\]/);
+  assert.match(css, /Noto Sans JP Variable/);
+  assert.match(css, /\.ctrl-card\s*\{/);
+  assert.match(css, /\.switch-pill/);
+});

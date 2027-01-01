@@ -10,6 +10,7 @@ export type SurfaceMode = "matte" | "elevated" | "glass";
 export type RadiusMode = "sharp" | "precision" | "soft";
 export type MotionMode = "smooth" | "snappy" | "reduced";
 export type TypoVoice = "sans" | "mono";
+export type TypographyVoiceMode = "auto" | TypoVoice;
 
 export interface DesignPreferences {
   themeId: ThemeId;
@@ -17,6 +18,7 @@ export interface DesignPreferences {
   surface: SurfaceMode;
   radius: RadiusMode;
   motion: MotionMode;
+  typographyVoice: TypographyVoiceMode;
   customAccent: string | null;
 }
 
@@ -47,6 +49,7 @@ export interface ThemeConcept {
     line: string;
     lineHi: string;
     text: string;
+    text2: string;
     muted: string;
     inkDark: string;
     solidLight: string;
@@ -74,6 +77,7 @@ export const DEFAULT_DESIGN_PREFS: DesignPreferences = {
   surface: "matte",
   radius: "precision",
   motion: "smooth",
+  typographyVoice: "auto",
   customAccent: null,
 };
 
@@ -101,6 +105,7 @@ export const THEME_CONCEPTS: ThemeConcept[] = [
       line: "rgba(237, 237, 237, 0.08)",
       lineHi: "rgba(237, 237, 237, 0.16)",
       text: "#ededed",
+      text2: "#b4b9c4",
       muted: "#878d98",
       inkDark: "#0b0c0e",
       solidLight: "#ededed",
@@ -141,6 +146,7 @@ export const THEME_CONCEPTS: ThemeConcept[] = [
       line: "rgba(24, 22, 20, 0.09)",
       lineHi: "rgba(24, 22, 20, 0.20)",
       text: "#191816",
+      text2: "#434039",
       muted: "#656159",
       inkDark: "#f6f4ee",
       solidLight: "#191816",
@@ -181,6 +187,7 @@ export const THEME_CONCEPTS: ThemeConcept[] = [
       line: "rgba(226, 232, 240, 0.09)",
       lineHi: "rgba(125, 211, 252, 0.28)",
       text: "#eef2f8",
+      text2: "#b8c2d4",
       muted: "#8490a6",
       inkDark: "#080c14",
       solidLight: "#e2e8f0",
@@ -221,6 +228,7 @@ export const THEME_CONCEPTS: ThemeConcept[] = [
       line: "rgba(226, 232, 240, 0.085)",
       lineHi: "rgba(245, 158, 11, 0.28)",
       text: "#e9eef5",
+      text2: "#aeb8c7",
       muted: "#7e8796",
       inkDark: "#060709",
       solidLight: "#f59e0b",
@@ -261,6 +269,7 @@ export const THEME_CONCEPTS: ThemeConcept[] = [
       line: "rgba(15, 23, 42, 0.085)",
       lineHi: "rgba(15, 23, 42, 0.18)",
       text: "#0f172a",
+      text2: "#334155",
       muted: "#64748b",
       inkDark: "#ffffff",
       solidLight: "#0f172a",
@@ -343,6 +352,12 @@ export function loadDesignPrefs(): DesignPreferences {
       parsed.motion === "smooth" || parsed.motion === "snappy" || parsed.motion === "reduced"
         ? parsed.motion
         : DEFAULT_DESIGN_PREFS.motion;
+    const validTypo =
+      parsed.typographyVoice === "auto" ||
+      parsed.typographyVoice === "sans" ||
+      parsed.typographyVoice === "mono"
+        ? parsed.typographyVoice
+        : DEFAULT_DESIGN_PREFS.typographyVoice;
     const customAccent =
       typeof parsed.customAccent === "string" && /^#[0-9a-fA-F]{6}$/.test(parsed.customAccent)
         ? parsed.customAccent
@@ -353,6 +368,7 @@ export function loadDesignPrefs(): DesignPreferences {
       surface: validSurface,
       radius: validRadius,
       motion: validMotion,
+      typographyVoice: validTypo,
       customAccent,
     };
   } catch {
@@ -374,13 +390,18 @@ export function applyDesignPrefsToRoot(prefs: DesignPreferences): void {
   const t = concept.tokens;
   const activeAccent = prefs.customAccent && hexToRgba(prefs.customAccent, 1) ? prefs.customAccent : t.coral;
 
+  const effectiveTypo =
+    prefs.typographyVoice === "auto" || !prefs.typographyVoice
+      ? concept.typoVoice
+      : prefs.typographyVoice;
+
   root.dataset.theme = concept.id;
   root.dataset.scheme = concept.colorScheme;
   root.dataset.layout = prefs.layout;
   root.dataset.surface = prefs.surface;
   root.dataset.radius = prefs.radius;
   root.dataset.motion = prefs.motion;
-  root.dataset.typo = concept.typoVoice;
+  root.dataset.typo = effectiveTypo;
   root.style.colorScheme = concept.colorScheme;
 
   root.style.setProperty("--chassis", t.chassis);
@@ -399,6 +420,7 @@ export function applyDesignPrefsToRoot(prefs: DesignPreferences): void {
   root.style.setProperty("--line-hi", t.lineHi);
   root.style.setProperty("--border", t.line);
   root.style.setProperty("--text", t.text);
+  root.style.setProperty("--text-2", t.text2);
   root.style.setProperty("--muted", t.muted);
   root.style.setProperty("--ink-dark", t.inkDark);
   root.style.setProperty("--solid-light", t.solidLight);
