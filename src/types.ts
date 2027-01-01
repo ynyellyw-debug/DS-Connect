@@ -7,6 +7,55 @@ export type PhysicalTriggerStop = "off" | "clicky_snap" | "light_wall" | "firm_w
 export type FilterUiMode = "simple" | "advanced";
 export type AngleSnapMode = "off" | "cardinal" | "octagonal";
 export type PointAdjMode = "always" | "while_ads" | "while_firing" | "ads_and_firing";
+export type BitZoneActivationMode =
+  | "always"
+  | "while_ads"
+  | "while_firing"
+  | "ads_or_firing"
+  | "ads_and_firing";
+export type DirectionalBitMode = "one_by_one" | "in_pairs";
+
+export interface BitZoneInputMask {
+  ads_l1: boolean;
+  ads_l2: boolean;
+  fire_r1: boolean;
+  fire_r2: boolean;
+}
+
+export interface RadialBitZone {
+  end_pct: number;
+  bits: number | null;
+}
+
+export interface StickBitZoneLayer {
+  radial_enabled: boolean;
+  radial_count: number;
+  radial_zones: [RadialBitZone, RadialBitZone, RadialBitZone, RadialBitZone];
+  blend_width: number;
+  directional_enabled: boolean;
+  directional_mode: DirectionalBitMode;
+  dir_bits: [
+    number | null,
+    number | null,
+    number | null,
+    number | null,
+    number | null,
+    number | null,
+    number | null,
+    number | null,
+  ];
+  straight_pct: number;
+}
+
+export interface StickBitZonesConfig {
+  enabled: boolean;
+  base: StickBitZoneLayer;
+  combat_enabled: boolean;
+  combat_activation: BitZoneActivationMode;
+  combat_sources: BitZoneInputMask;
+  combat_blend_ms: number;
+  combat: StickBitZoneLayer;
+}
 export type GyroOutputMode = "off" | "stick_fusion" | "mouse_direct" | "hybrid_ads_stick";
 export type GyroActivationMode =
   | "always"
@@ -210,6 +259,7 @@ export interface StickConfig {
   y_scale: number;
   point_adjustment?: PointAdjustmentConfig;
   aa_boost?: number;
+  bit_zones?: StickBitZonesConfig;
 }
 
 export interface TriggerConfig {
@@ -262,6 +312,8 @@ export interface StickOutput {
   effective_rc_value: number;
   raw_angle_deg: number;
   out_angle_deg: number;
+  active_bit_depth?: number;
+  combat_zone_blend?: number;
 }
 
 export interface TriggerOutput {
