@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import ValStepper from "./ValStepper.vue";
 import type {
   AnalogModuleConfig,
@@ -41,7 +41,7 @@ const SHORT_LABELS: Record<AnalogModuleKind, string> = {
 };
 
 const activeMod = computed<AnalogModuleConfig>(() =>
-  selectedSide.value === "left" ? props.config.left : props.config.right
+  selectedSide.value === "left" ? localConfig.value.left : localConfig.value.right
 );
 
 const activePresetInfo = computed<ModulePresetInfo | null>(
@@ -98,10 +98,21 @@ function cloneDual(src: DualStickModuleConfig): DualStickModuleConfig {
   };
 }
 
+const localConfig = ref<DualStickModuleConfig>(cloneDual(props.config));
+
+watch(
+  () => props.config,
+  (nextCfg) => {
+    localConfig.value = cloneDual(nextCfg);
+  },
+  { deep: true }
+);
+
 function toggleLowLatency(enabled: boolean) {
-  const next = cloneDual(props.config);
+  const next = cloneDual(localConfig.value);
   next.low_latency_8k_16bit = enabled;
-  emit("update-config", next, true);
+  localConfig.value = next;
+  emit("update-config", cloneDual(next), true);
   emit(
     "notify",
     enabled
@@ -112,13 +123,14 @@ function toggleLowLatency(enabled: boolean) {
 }
 
 function applyPreset(preset: ModulePresetInfo) {
-  const next = cloneDual(props.config);
+  const next = cloneDual(localConfig.value);
   if (selectedSide.value === "left") {
     next.left = { ...preset.config };
   } else {
     next.right = { ...preset.config };
   }
-  emit("update-config", next, true);
+  localConfig.value = next;
+  emit("update-config", cloneDual(next), true);
   emit(
     "notify",
     `${selectedSide.value === "right" ? "Right" : "Left"} Module: ${preset.name}`,
@@ -127,17 +139,19 @@ function applyPreset(preset: ModulePresetInfo) {
 }
 
 function selectCustomKind() {
-  const next = cloneDual(props.config);
+  const next = cloneDual(localConfig.value);
   const target = selectedSide.value === "left" ? next.left : next.right;
   target.kind = "custom";
-  emit("update-config", next, true);
+  localConfig.value = next;
+  emit("update-config", cloneDual(next), true);
   emit("notify", "Switched to Custom Hardware Compensation", "hw-preset:custom");
 }
 
 function copyRightToLeft() {
-  const next = cloneDual(props.config);
+  const next = cloneDual(localConfig.value);
   next.left = { ...next.right };
-  emit("update-config", next, true);
+  localConfig.value = next;
+  emit("update-config", cloneDual(next), true);
   emit("notify", "Copied Right Stick Module Config to Left Stick", "hw-copy-rl");
 }
 
@@ -153,10 +167,11 @@ function resetActiveStick() {
       phase_lag_comp_ms: 0,
       drift_track_lsb: 0,
     };
-  const next = cloneDual(props.config);
+  const next = cloneDual(localConfig.value);
   if (selectedSide.value === "left") next.left = { ...fallback };
   else next.right = { ...fallback };
-  emit("update-config", next, true);
+  localConfig.value = next;
+  emit("update-config", cloneDual(next), true);
   emit(
     "notify",
     `Reset ${selectedSide.value === "right" ? "Right" : "Left"} Stick to GuliKit Linear TMR`,
@@ -169,24 +184,30 @@ function updateParam<K extends keyof Omit<AnalogModuleConfig, "kind">>(
   value: number,
   immediate: boolean
 ) {
-  const next = cloneDual(props.config);
+  const next = cloneDual(localConfig.value);
   const target = selectedSide.value === "left" ? next.left : next.right;
   target[key] = value;
   target.kind = "custom";
-  emit("update-config", next, immediate);
+  localConfig.value = next;
+  emit("update-config", cloneDual(next), immediate);
+}
+
+function commitCurrentConfig() {
+  emit("update-config", cloneDual(localConfig.value), true);
 }
 
 function applyMeasuredResult(mode: "preset" | "custom") {
   const res = props.lastProbeResult;
   if (!res) return;
-  const next = cloneDual(props.config);
+  const next = cloneDual(localConfig.value);
   const presetMatch = props.presets.find((p) => p.kind === res.recommended_kind);
   const chosen =
     mode === "preset" && presetMatch ? { ...presetMatch.config } : { ...res.custom_config };
   if (res.side === "left") next.left = chosen;
   else next.right = chosen;
   selectedSide.value = res.side;
-  emit("update-config", next, true);
+  localConfig.value = next;
+  emit("update-config", cloneDual(next), true);
   emit(
     "notify",
     mode === "preset" && presetMatch
@@ -206,22 +227,50 @@ const PAD_B = 26;
 const GW = W - PAD_L - PAD_R;
 const GH = H - PAD_T - PAD_B;
 
-function evalCompensatedR(r: number, m: AnalogModuleConfig): number {
-  const b = Math.max(-0.3, Math.min(0.3, m.linearity_bias));
-  let y = Math.pow(Math.max(0, Math.min(1, r)), Math.exp(-1.4 * b));
-  if (m.micro_stiction_comp > 0 && r > 0) {
-    const t = Math.max(0, Math.min(1, r / 0.12));
-    const smooth = t * t * (3 - 2 * t);
-    y = Math.min(1, y + m.micro_stiction_comp * 0.08 * smooth * (1 - r));
+function smoothstep(a: number, b: number, x: number): number {
+  const t = Math.max(0, Math.min(1, (x - a) / Math.max(1e-9, b - a)));
+  return t * t * (3 - 2 * t);
+}
+
+function evalCompensatedR(r: number, m: AnalogModuleConfig, include45Diag = false): number {
+  const rU = Math.max(0, Math.min(1, r));
+  if (rU <= 1e-12) return 0;
+  const kLin = Math.max(-0.3, Math.min(0.3, m.linearity_bias));
+  const phi = Math.max(0, Math.min(1, rU + kLin * rU * (1 - rU * rU)));
+  const scalePhi = Math.abs(kLin) > 1e-6 ? phi / rU : 1.0;
+
+  const sStic = Math.max(0, Math.min(0.25, m.micro_stiction_comp));
+  const tauN = Math.max(0.004, Math.max(0, Math.min(2, m.idle_noise_lsb)) / 128);
+  let gStic = 1.0;
+  if (sStic > 1e-6 && rU > tauN && rU < 0.16) {
+    const m1 = smoothstep(tauN, tauN + 0.025, rU);
+    const u = Math.max(0, Math.min(1, (rU - tauN) / Math.max(1e-6, 0.16 - tauN)));
+    gStic = 1.0 + sStic * m1 * (1 - u) * (1 - u);
   }
-  return Math.max(0, Math.min(1, y));
+
+  let gDiag = 1.0;
+  if (include45Diag) {
+    const diagD = Math.max(-0.12, Math.min(0.12, m.diagonal_balance));
+    if (Math.abs(diagD) > 1e-6) {
+      gDiag = 1.0 + diagD * smoothstep(0.35, 0.78, rU);
+    }
+  }
+  return Math.max(0, Math.min(1, rU * scalePhi * gStic * gDiag));
 }
 
 function evalPhysicalRawEst(r: number, m: AnalogModuleConfig): number {
-  const b = Math.max(-0.3, Math.min(0.3, m.linearity_bias));
-  const y = Math.pow(Math.max(0, Math.min(1, r)), Math.exp(1.4 * b));
-  const sticPenalty = m.micro_stiction_comp * 0.06 * (1 - Math.min(1, r / 0.14)) * (r > 0 ? 1 : 0);
-  return Math.max(0, Math.min(1, y - sticPenalty));
+  const rU = Math.max(0, Math.min(1, r));
+  if (rU <= 1e-12) return 0;
+  const kLin = Math.max(-0.3, Math.min(0.3, m.linearity_bias));
+  const invPhi = Math.max(0, Math.min(1, rU - kLin * rU * (1 - rU * rU)));
+  const sStic = Math.max(0, Math.min(0.25, m.micro_stiction_comp));
+  const tauN = Math.max(0.004, Math.max(0, Math.min(2, m.idle_noise_lsb)) / 128);
+  let loss = 1.0;
+  if (sStic > 1e-6 && rU > 0 && rU < 0.16) {
+    const u = Math.max(0, Math.min(1, (rU - tauN) / Math.max(1e-6, 0.16 - tauN)));
+    loss = 1.0 / (1.0 + sStic * (1 - u) * (1 - u));
+  }
+  return Math.max(0, Math.min(1, invPhi * loss));
 }
 
 function mapPt(r: number, y: number): string {
@@ -234,7 +283,17 @@ const compPath = computed(() => {
   const pts: string[] = [];
   for (let i = 0; i <= 40; i++) {
     const r = i / 40;
-    pts.push(`${i === 0 ? "M" : "L"}${mapPt(r, evalCompensatedR(r, activeMod.value))}`);
+    pts.push(`${i === 0 ? "M" : "L"}${mapPt(r, evalCompensatedR(r, activeMod.value, false))}`);
+  }
+  return pts.join(" ");
+});
+
+const diagCompPath = computed(() => {
+  if (Math.abs(activeMod.value.diagonal_balance) <= 0.001) return "";
+  const pts: string[] = [];
+  for (let i = 0; i <= 40; i++) {
+    const r = i / 40;
+    pts.push(`${i === 0 ? "M" : "L"}${mapPt(r, evalCompensatedR(r, activeMod.value, true))}`);
   }
   return pts.join(" ");
 });
@@ -259,7 +318,7 @@ const liveDotPos = computed(() => {
 });
 
 const effPhaseLeadMs = computed(() => {
-  if (!props.config.low_latency_8k_16bit) return 0;
+  if (!localConfig.value.low_latency_8k_16bit) return 0;
   return props.telemetry?.effective_phase_lead_ms ?? activeMod.value.phase_lag_comp_ms;
 });
 
@@ -282,16 +341,16 @@ const recommendedPresetLabel = computed(() => {
           <span>Virtual 16-Bit / 8K Feel</span>
           <span
             class="pill"
-            :class="config.low_latency_8k_16bit ? 'ok' : ''"
+            :class="localConfig.low_latency_8k_16bit ? 'ok' : ''"
           >
-            {{ config.low_latency_8k_16bit ? "8K · 16-Bit ON" : "Standard" }}
+            {{ localConfig.low_latency_8k_16bit ? "8K · 16-Bit ON" : "Standard" }}
           </span>
         </div>
         <div class="seg-group">
           <button
             type="button"
             class="seg-btn"
-            :class="{ active: !config.low_latency_8k_16bit }"
+            :class="{ active: !localConfig.low_latency_8k_16bit }"
             @click="toggleLowLatency(false)"
           >
             Native Timing
@@ -300,7 +359,7 @@ const recommendedPresetLabel = computed(() => {
             type="button"
             class="seg-btn"
             :class="{
-              active: config.low_latency_8k_16bit,
+              active: localConfig.low_latency_8k_16bit,
               'just-applied': appliedFlashKey === 'hw-lowlat',
             }"
             @click="toggleLowLatency(true)"
@@ -411,7 +470,7 @@ const recommendedPresetLabel = computed(() => {
               :step="1"
               :display="`${Math.round(activeMod.linearity_bias * 100) > 0 ? '+' : ''}${Math.round(activeMod.linearity_bias * 100)}%`"
               @update:model-value="(v) => updateParam('linearity_bias', v / 100, false)"
-              @commit="updateParam('linearity_bias', activeMod.linearity_bias, true)"
+              @commit="commitCurrentConfig"
             />
           </div>
           <input
@@ -421,7 +480,7 @@ const recommendedPresetLabel = computed(() => {
             step="1"
             :value="Math.round(activeMod.linearity_bias * 100)"
             @input="updateParam('linearity_bias', Number(($event.target as HTMLInputElement).value) / 100, false)"
-            @change="updateParam('linearity_bias', activeMod.linearity_bias, true)"
+            @change="updateParam('linearity_bias', Number(($event.target as HTMLInputElement).value) / 100, true)"
           />
         </div>
 
@@ -435,7 +494,7 @@ const recommendedPresetLabel = computed(() => {
               :step="1"
               :display="`${Math.round(activeMod.diagonal_balance * 100) > 0 ? '+' : ''}${Math.round(activeMod.diagonal_balance * 100)}%`"
               @update:model-value="(v) => updateParam('diagonal_balance', v / 100, false)"
-              @commit="updateParam('diagonal_balance', activeMod.diagonal_balance, true)"
+              @commit="commitCurrentConfig"
             />
           </div>
           <input
@@ -445,7 +504,7 @@ const recommendedPresetLabel = computed(() => {
             step="1"
             :value="Math.round(activeMod.diagonal_balance * 100)"
             @input="updateParam('diagonal_balance', Number(($event.target as HTMLInputElement).value) / 100, false)"
-            @change="updateParam('diagonal_balance', activeMod.diagonal_balance, true)"
+            @change="updateParam('diagonal_balance', Number(($event.target as HTMLInputElement).value) / 100, true)"
           />
         </div>
 
@@ -459,7 +518,7 @@ const recommendedPresetLabel = computed(() => {
               :step="1"
               :display="`+${Math.round(activeMod.micro_stiction_comp * 100)}%`"
               @update:model-value="(v) => updateParam('micro_stiction_comp', v / 100, false)"
-              @commit="updateParam('micro_stiction_comp', activeMod.micro_stiction_comp, true)"
+              @commit="commitCurrentConfig"
             />
           </div>
           <input
@@ -469,7 +528,7 @@ const recommendedPresetLabel = computed(() => {
             step="1"
             :value="Math.round(activeMod.micro_stiction_comp * 100)"
             @input="updateParam('micro_stiction_comp', Number(($event.target as HTMLInputElement).value) / 100, false)"
-            @change="updateParam('micro_stiction_comp', activeMod.micro_stiction_comp, true)"
+            @change="updateParam('micro_stiction_comp', Number(($event.target as HTMLInputElement).value) / 100, true)"
           />
         </div>
 
@@ -483,7 +542,7 @@ const recommendedPresetLabel = computed(() => {
               :step="1"
               :display="`${activeMod.phase_lag_comp_ms.toFixed(2)} ms`"
               @update:model-value="(v) => updateParam('phase_lag_comp_ms', v / 100, false)"
-              @commit="updateParam('phase_lag_comp_ms', activeMod.phase_lag_comp_ms, true)"
+              @commit="commitCurrentConfig"
             />
           </div>
           <input
@@ -493,7 +552,7 @@ const recommendedPresetLabel = computed(() => {
             step="1"
             :value="Math.round(activeMod.phase_lag_comp_ms * 100)"
             @input="updateParam('phase_lag_comp_ms', Number(($event.target as HTMLInputElement).value) / 100, false)"
-            @change="updateParam('phase_lag_comp_ms', activeMod.phase_lag_comp_ms, true)"
+            @change="updateParam('phase_lag_comp_ms', Number(($event.target as HTMLInputElement).value) / 100, true)"
           />
         </div>
 
@@ -507,7 +566,7 @@ const recommendedPresetLabel = computed(() => {
               :step="1"
               :display="`±${activeMod.idle_noise_lsb.toFixed(2)} LSB`"
               @update:model-value="(v) => updateParam('idle_noise_lsb', v / 100, false)"
-              @commit="updateParam('idle_noise_lsb', activeMod.idle_noise_lsb, true)"
+              @commit="commitCurrentConfig"
             />
           </div>
           <input
@@ -517,7 +576,7 @@ const recommendedPresetLabel = computed(() => {
             step="1"
             :value="Math.round(activeMod.idle_noise_lsb * 100)"
             @input="updateParam('idle_noise_lsb', Number(($event.target as HTMLInputElement).value) / 100, false)"
-            @change="updateParam('idle_noise_lsb', activeMod.idle_noise_lsb, true)"
+            @change="updateParam('idle_noise_lsb', Number(($event.target as HTMLInputElement).value) / 100, true)"
           />
         </div>
 
@@ -531,7 +590,7 @@ const recommendedPresetLabel = computed(() => {
               :step="1"
               :display="`${Math.round(activeMod.spring_recoil_damping * 100)}%`"
               @update:model-value="(v) => updateParam('spring_recoil_damping', v / 100, false)"
-              @commit="updateParam('spring_recoil_damping', activeMod.spring_recoil_damping, true)"
+              @commit="commitCurrentConfig"
             />
           </div>
           <input
@@ -541,7 +600,7 @@ const recommendedPresetLabel = computed(() => {
             step="1"
             :value="Math.round(activeMod.spring_recoil_damping * 100)"
             @input="updateParam('spring_recoil_damping', Number(($event.target as HTMLInputElement).value) / 100, false)"
-            @change="updateParam('spring_recoil_damping', activeMod.spring_recoil_damping, true)"
+            @change="updateParam('spring_recoil_damping', Number(($event.target as HTMLInputElement).value) / 100, true)"
           />
         </div>
 
@@ -555,7 +614,7 @@ const recommendedPresetLabel = computed(() => {
               :step="1"
               :display="`±${activeMod.drift_track_lsb.toFixed(2)} LSB`"
               @update:model-value="(v) => updateParam('drift_track_lsb', v / 100, false)"
-              @commit="updateParam('drift_track_lsb', activeMod.drift_track_lsb, true)"
+              @commit="commitCurrentConfig"
             />
           </div>
           <input
@@ -565,7 +624,7 @@ const recommendedPresetLabel = computed(() => {
             step="1"
             :value="Math.round(activeMod.drift_track_lsb * 100)"
             @input="updateParam('drift_track_lsb', Number(($event.target as HTMLInputElement).value) / 100, false)"
-            @change="updateParam('drift_track_lsb', activeMod.drift_track_lsb, true)"
+            @change="updateParam('drift_track_lsb', Number(($event.target as HTMLInputElement).value) / 100, true)"
           />
         </div>
       </div>
@@ -592,8 +651,8 @@ const recommendedPresetLabel = computed(() => {
         </div>
         <div class="tel-cell">
           <span class="tel-k">Phase Lead · ViGEm</span>
-          <span class="tel-v" :style="{ color: config.low_latency_8k_16bit ? 'var(--ok)' : 'var(--muted)' }">
-            +{{ effPhaseLeadMs.toFixed(2) }}ms · {{ config.low_latency_8k_16bit ? "8K (125µs)" : "Std" }}
+          <span class="tel-v" :style="{ color: localConfig.low_latency_8k_16bit ? 'var(--ok)' : 'var(--muted)' }">
+            +{{ effPhaseLeadMs.toFixed(2) }}ms · {{ localConfig.low_latency_8k_16bit ? "8K (125µs)" : "Std" }}
           </span>
         </div>
       </div>
@@ -611,6 +670,7 @@ const recommendedPresetLabel = computed(() => {
             <span class="leg-item"><i class="leg-dot ref" /> 1:1 Target</span>
             <span class="leg-item"><i class="leg-dot raw" /> Sensor Raw Est.</span>
             <span class="leg-item"><i class="leg-dot comp" /> Equalized Out</span>
+            <span v-if="diagCompPath" class="leg-item"><i class="leg-dot diag" /> 45° Diag Eq.</span>
           </div>
         </div>
 
@@ -669,6 +729,16 @@ const recommendedPresetLabel = computed(() => {
             stroke-width="2.2"
             stroke-linecap="round"
           />
+          <!-- 45-Degree Diagonal Harmonic Curve -->
+          <path
+            v-if="diagCompPath"
+            :d="diagCompPath"
+            fill="none"
+            stroke="var(--ok)"
+            stroke-width="1.5"
+            stroke-dasharray="5 3"
+            opacity="0.9"
+          />
           <!-- Live Stick Marker -->
           <circle
             v-if="liveDotPos.active"
@@ -687,8 +757,8 @@ const recommendedPresetLabel = computed(() => {
         </svg>
 
         <div class="mod-metrics-row mono">
-          <span class="pill" :class="config.low_latency_8k_16bit ? 'ok' : ''">
-            {{ config.low_latency_8k_16bit ? "16-Bit Sub-LSB Interp Active" : "Quantized Profile Mode" }}
+          <span class="pill" :class="localConfig.low_latency_8k_16bit ? 'ok' : ''">
+            {{ localConfig.low_latency_8k_16bit ? "16-Bit Sub-LSB Interp Active" : "Quantized Profile Mode" }}
           </span>
           <span class="pill">
             Diag 45° {{ Math.round(activeMod.diagonal_balance * 100) >= 0 ? "+" : "" }}{{ Math.round(activeMod.diagonal_balance * 100) }}%
@@ -722,14 +792,18 @@ const recommendedPresetLabel = computed(() => {
             <span><strong>2. Sweep 45°:</strong> Ukur error diagonal Hall / Pot</span>
             <span><strong>3. 3× Flick:</strong> Ukur pantulan pegas snapback</span>
           </div>
-          <div style="display: flex; gap: 8px; flex-wrap: wrap">
+          <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center">
             <button
               type="button"
               class="btn btn-primary"
+              :disabled="!telemetry?.connected"
               @click="emit('start-probe', selectedSide)"
             >
               Start Auto-Detect ({{ selectedSide === "right" ? "Right Stick" : "Left Stick" }})
             </button>
+            <span v-if="!telemetry?.connected" class="mod-sub">
+              Hubungkan DualSense fisik untuk memulai Auto-Detector
+            </span>
           </div>
         </div>
 
@@ -983,6 +1057,10 @@ const recommendedPresetLabel = computed(() => {
 
 .leg-dot.comp {
   background: var(--ice);
+}
+
+.leg-dot.diag {
+  background: var(--ok);
 }
 
 .mod-chart {

@@ -888,6 +888,13 @@ impl ModuleProbeSession {
     }
 
     pub fn finalize(self) -> Result<ModuleProbeResult, String> {
+        let covered_sectors = self.sector_max.iter().filter(|&&v| v >= 0.65).count();
+        if self.idle_count < 30 && covered_sectors < 16 && self.release_count == 0 {
+            return Err("Insufficient sensor samples collected — let Step 1 sample idle noise cleanly before finishing.".to_string());
+        }
+        if covered_sectors < 8 && self.release_count == 0 {
+            return Err("Insufficient sweep or flick data — sweep around the 45° diagonal ring or flick before finishing.".to_string());
+        }
         let (idle_rms, drift_span) = self.idle_metrics();
         let diag_err = self.diag_error_pct();
         let rebound_avg = if self.release_count > 0 {
@@ -3305,5 +3312,17 @@ mod tests {
         assert_eq!(sess.phase, ModuleProbePhase::Done);
         let res = sess.finalize().expect("valid probe result");
         assert!(res.idle_rms_lsb >= 0.0 && res.confidence_pct >= 55);
+    }
+
+    #[test]
+    fn module_probe_finalize_rejects_insufficient_samples() {
+        let mut sess = ModuleProbeSession::start(StickSide::Right, StickCalibration::default());
+        for _ in 0..5 {
+            sess.push_sample(128, 128, 0.001);
+        }
+        assert!(
+            sess.finalize().is_err(),
+            "empty/incomplete probe session must not report 80% fake GuliKit confidence"
+        );
     }
 }

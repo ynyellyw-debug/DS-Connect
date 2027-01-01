@@ -403,8 +403,8 @@ impl PhaseAxisState {
             if step * self.vel_ema < -1e-6 {
                 self.opp_streak = self.opp_streak.saturating_add(1);
                 if step.abs() >= 0.0085 || self.opp_streak >= 2 {
-                    self.vel_ema = step / dt.max(0.0005);
-                    self.dir_steps = 1;
+                    self.vel_ema = 0.0;
+                    self.dir_steps = 0;
                     self.opp_streak = 0;
                     self.anchor = x;
                     self.anchor_age = 0.0;
@@ -4459,5 +4459,27 @@ mod tests {
         assert_eq!(dual.left.spring_recoil_damping, 0.70);
         assert_eq!(dual.left.phase_lag_comp_ms, 0.0);
         assert_eq!(dual.left.drift_track_lsb, 2.5);
+    }
+
+    #[test]
+    fn phase_axis_reversal_zeroes_vel_without_derivative_spike() {
+        let mut st = PhaseAxisState::default();
+        let dt = 0.001;
+        let dt_comp = 0.00105; // ~0.5ms 1kHz ZOH + 0.55ms ALPS intrinsic lag
+        for &raw_u8 in &[129_u8, 131, 133, 135] {
+            let x = (raw_u8 as f64 - 128.0) / 127.0;
+            let _ = st.apply(x, dt, dt_comp, 0.0, true);
+        }
+        // Reverse 135 -> 133 (-2 LSB = -0.01575), then 133 -> 132 (-1 LSB).
+        // Must reset velocity to 0 instead of seeding -15.7/s derivative spike!
+        let (x_rev1, v1, lead1) = st.apply((133.0 - 128.0) / 127.0, dt, dt_comp, 0.0, true);
+        assert!(!lead1 && v1.abs() < 1e-9, "first reversal frame must reset velocity, got v={v1}");
+        assert!((x_rev1 - (133.0 - 128.0) / 127.0).abs() < 1e-9);
+
+        let (x_rev2, _, lead2) = st.apply((132.0 - 128.0) / 127.0, dt, dt_comp, 0.0, true);
+        assert!(
+            !lead2 && x_rev2 >= (132.0 - 128.0) / 127.0 - 1e-9,
+            "second reversal frame must not overshoot downward by -1.8 LSB, got x_rev2={x_rev2}"
+        );
     }
 }
