@@ -15,6 +15,7 @@ import ValStepper from "./components/ValStepper.vue";
 const BumperPanel = defineAsyncComponent(() => import("./components/BumperPanel.vue"));
 const GyroPanel = defineAsyncComponent(() => import("./components/GyroPanel.vue"));
 const LightbarPanel = defineAsyncComponent(() => import("./components/LightbarPanel.vue"));
+const AnalogModulePanel = defineAsyncComponent(() => import("./components/AnalogModulePanel.vue"));
 const StickAnglePanel = defineAsyncComponent(() => import("./components/StickAnglePanel.vue"));
 const StickCalibrationPanel = defineAsyncComponent(() => import("./components/StickCalibrationPanel.vue"));
 const StickFilterPanel = defineAsyncComponent(() => import("./components/StickFilterPanel.vue"));
@@ -29,14 +30,18 @@ import {
   type DesignPreferences,
 } from "./themes";
 import type {
+  AnalogModuleKind,
   BumperConfig,
   CurvePoint,
   CurvePreset,
+  DualStickModuleConfig,
   GyroCalibrationSnapshot,
   GyroConfig,
   GyroOutput,
   GyroPreset,
   LightbarConfig,
+  ModulePresetInfo,
+  ModuleProbeResult,
   OutputMode,
   ProfileState,
   ProfileStoreSnapshot,
@@ -50,7 +55,9 @@ import type {
 const store = ref<ProfileStoreSnapshot | null>(null);
 const presets = ref<CurvePreset[]>([]);
 const gyroPresets = ref<GyroPreset[]>([]);
-const activeTab = ref<"sticks" | "triggers" | "bumpers" | "gyro" | "usb" | "lightbar" | "design">("sticks");
+const modulePresets = ref<ModulePresetInfo[]>([]);
+const lastModuleProbeResult = ref<ModuleProbeResult | null>(null);
+const activeTab = ref<"sticks" | "triggers" | "bumpers" | "gyro" | "usb" | "modules" | "lightbar" | "design">("sticks");
 type RailSection = "inputs" | "hardware" | "interface";
 const RAIL_SECTIONS_KEY = "ds5_connect_rail_sections_v1";
 
@@ -99,7 +106,11 @@ function syncUiTelemetryMode() {
 
 watch([activeTab, stickSection], ([tab]) => {
   const sec: RailSection =
-    tab === "usb" || tab === "lightbar" ? "hardware" : tab === "design" ? "interface" : "inputs";
+    tab === "usb" || tab === "modules" || tab === "lightbar"
+      ? "hardware"
+      : tab === "design"
+        ? "interface"
+        : "inputs";
   if (!openSections.value[sec]) openSections.value[sec] = true;
   syncUiTelemetryMode();
 });
@@ -189,9 +200,29 @@ function isSameVisualTelemetry(a: TelemetryFrame | null, b: TelemetryFrame): boo
     a.gyro_calibration?.active !== b.gyro_calibration?.active ||
     a.gyro_calibration?.collected !== b.gyro_calibration?.collected ||
     a.gyro_calibration?.done !== b.gyro_calibration?.done ||
+    a.virtual_16bit_active !== b.virtual_16bit_active ||
+    a.module_probe?.phase !== b.module_probe?.phase ||
+    a.module_probe?.active_side !== b.module_probe?.active_side ||
+    a.module_probe?.release_count !== b.module_probe?.release_count ||
+    Math.round((a.module_probe?.idle_progress ?? 0) * 100) !== Math.round((b.module_probe?.idle_progress ?? 0) * 100) ||
+    Math.round((a.module_probe?.sweep_coverage_pct ?? 0) * 10) !== Math.round((b.module_probe?.sweep_coverage_pct ?? 0) * 10) ||
     a.last_error !== b.last_error
   ) {
     return false;
+  }
+  if (activeTab.value === "modules") {
+    const adl = a.left_hw_drift_lsb ?? [0, 0];
+    const bdl = b.left_hw_drift_lsb ?? [0, 0];
+    const adr = a.right_hw_drift_lsb ?? [0, 0];
+    const bdr = b.right_hw_drift_lsb ?? [0, 0];
+    if (
+      Math.round(adl[0] * 100) !== Math.round(bdl[0] * 100) ||
+      Math.round(adl[1] * 100) !== Math.round(bdl[1] * 100) ||
+      Math.round(adr[0] * 100) !== Math.round(bdr[0] * 100) ||
+      Math.round(adr[1] * 100) !== Math.round(bdr[1] * 100)
+    ) {
+      return false;
+    }
   }
   const al = a.lightbar_rgb;
   const bl = b.lightbar_rgb;
@@ -323,6 +354,54 @@ const activeLightbar = computed<LightbarConfig>(() => {
     profile.value.lightbar = JSON.parse(JSON.stringify(DEFAULT_LIGHTBAR_CONFIG));
   }
   return profile.value.lightbar!;
+});
+
+const DEFAULT_HARDWARE_MODULES: DualStickModuleConfig = {
+  left: {
+    kind: "gulikit_linear_tmr",
+    linearity_bias: 0,
+    diagonal_balance: 0,
+    micro_stiction_comp: 0,
+    idle_noise_lsb: 0,
+    spring_recoil_damping: 1,
+    phase_lag_comp_ms: 0,
+    drift_track_lsb: 0,
+  },
+  right: {
+    kind: "gulikit_linear_tmr",
+    linearity_bias: 0,
+    diagonal_balance: 0,
+    micro_stiction_comp: 0,
+    idle_noise_lsb: 0,
+    spring_recoil_damping: 1,
+    phase_lag_comp_ms: 0,
+    drift_track_lsb: 0,
+  },
+  low_latency_8k_16bit: false,
+};
+
+const activeHardwareModules = computed<DualStickModuleConfig>(
+  () => store.value?.hardware_modules ?? DEFAULT_HARDWARE_MODULES
+);
+
+const MODULE_SHORT_TAGS: Record<AnalogModuleKind, string> = {
+  gulikit_linear_tmr: "GuliKit",
+  alps_pot_ori: "Pot Ori",
+  ksilver_js13pro_plus: "JS13Pro+",
+  aknes_hallpi_v7: "HallPi V7",
+  ginfull_rs13_tmr: "RS13 TMR",
+  standard_hall: "Hall Std",
+  custom: "Custom",
+};
+
+function moduleShortTagForSide(side: StickSide): string {
+  const m = side === "left" ? activeHardwareModules.value.left : activeHardwareModules.value.right;
+  return MODULE_SHORT_TAGS[m.kind] ?? "Custom";
+}
+
+const modulesNavTag = computed(() => {
+  const r = moduleShortTagForSide("right");
+  return activeHardwareModules.value.low_latency_8k_16bit ? `${r} · 8K` : r;
 });
 
 const lightbarNavTag = computed(() => {
@@ -492,6 +571,11 @@ function scheduleDiskSave() {
 }
 
 async function flushDiskSave() {
+  if (hwThrottleTimer !== null && store.value?.hardware_modules) {
+    window.clearTimeout(hwThrottleTimer);
+    hwThrottleTimer = null;
+    await syncHardwareModules(store.value.hardware_modules, true);
+  }
   if (saveTimer !== null) {
     window.clearTimeout(saveTimer);
     saveTimer = null;
@@ -1123,6 +1207,71 @@ async function resetCalibration(side: StickSide) {
   notifyApplied(`Calibration Reset (${side === "left" ? "Left Stick" : "Right Stick"})`);
 }
 
+let hwSyncSeq = 0;
+let hwThrottleTimer: number | null = null;
+let finishingModuleProbe = false;
+
+async function syncHardwareModules(next: DualStickModuleConfig, immediate = false) {
+  if (store.value) {
+    store.value = { ...store.value, hardware_modules: next };
+  }
+  const seq = ++hwSyncSeq;
+  const run = async () => {
+    saveStatus.value = "saving";
+    try {
+      const snap = await invoke<ProfileStoreSnapshot>("update_hardware_modules", { config: next });
+      if (seq === hwSyncSeq) {
+        store.value = snap;
+        saveStatus.value = "saved";
+      }
+    } catch (err) {
+      saveStatus.value = "saved";
+      notifyApplied(`Module Update Error: ${String(err)}`);
+    }
+  };
+  if (hwThrottleTimer !== null) {
+    window.clearTimeout(hwThrottleTimer);
+    hwThrottleTimer = null;
+  }
+  if (immediate) {
+    await run();
+  } else {
+    hwThrottleTimer = window.setTimeout(() => {
+      hwThrottleTimer = null;
+      void run();
+    }, 45);
+  }
+}
+
+async function startModuleProbe(side: StickSide) {
+  lastModuleProbeResult.value = null;
+  await invoke("start_module_probe", { side });
+  notifyApplied(`Module Auto-Detect Started (${side === "right" ? "Right" : "Left"})`);
+}
+
+async function advanceModuleProbe() {
+  await invoke("advance_module_probe");
+}
+
+async function cancelModuleProbe() {
+  await invoke("cancel_module_probe");
+  notifyApplied("Module Auto-Detect Cancelled");
+}
+
+async function finishModuleProbe() {
+  if (finishingModuleProbe) return;
+  finishingModuleProbe = true;
+  try {
+    const res = await invoke<ModuleProbeResult>("finish_module_probe");
+    lastModuleProbeResult.value = res;
+    notifyApplied(`Detected: ${MODULE_SHORT_TAGS[res.recommended_kind]} (${res.confidence_pct}%)`, "hw-probe-done");
+  } catch (err) {
+    notifyApplied(`Probe Error: ${String(err)}`);
+  } finally {
+    finishingModuleProbe = false;
+  }
+}
+
 async function onSimulateStick(rawX: number, rawY: number) {
   await invoke("set_simulated_stick", { side: activeSide.value, rawX, rawY });
 }
@@ -1642,6 +1791,11 @@ onMounted(async () => {
   } catch {
     gyroPresets.value = [];
   }
+  try {
+    modulePresets.value = await invoke<ModulePresetInfo[]>("list_analog_modules");
+  } catch {
+    modulePresets.value = [];
+  }
   telemetry.value = await invoke<TelemetryFrame>("get_telemetry_snapshot");
   try {
     usbStatus.value = await invoke<UsbPollingStatus>("get_usb_polling_status");
@@ -1656,6 +1810,9 @@ onMounted(async () => {
     }
     if (payload.gyro_calibration?.done) {
       void finishGyroCalibration();
+    }
+    if (payload.module_probe?.phase === "done") {
+      void finishModuleProbe();
     }
   });
   const onVisibility = () => {
@@ -1801,7 +1958,7 @@ onUnmounted(() => {
         <button
           type="button"
           class="rail-section-btn"
-          :class="{ 'has-active': activeTab === 'usb' || activeTab === 'lightbar' }"
+          :class="{ 'has-active': activeTab === 'usb' || activeTab === 'modules' || activeTab === 'lightbar' }"
           :aria-expanded="openSections.hardware"
           @click="toggleRailSection('hardware')"
         >
@@ -1818,6 +1975,15 @@ onUnmounted(() => {
         >
           <span class="rail-btn-main"><NavIcon name="usb" /><span>USB Polling</span></span>
           <span class="rail-tag">{{ usbPollingTag }}</span>
+        </button>
+        <button
+          v-show="isRailGroupShown('hardware')"
+          class="rail-btn"
+          :class="{ active: activeTab === 'modules' }"
+          @click="activeTab = 'modules'"
+        >
+          <span class="rail-btn-main"><NavIcon name="modules" /><span>Analog Modules</span></span>
+          <span class="rail-tag">{{ modulesNavTag }}</span>
         </button>
         <button
           v-show="isRailGroupShown('hardware')"
@@ -1992,6 +2158,10 @@ onUnmounted(() => {
           USB Hardware Polling Rate
         </div>
 
+        <div v-else-if="activeTab === 'modules'" class="card-title" style="font-size: 14px">
+          Hardware Analog Module &amp; Low-Latency DSP
+        </div>
+
         <div v-else-if="activeTab === 'lightbar'" class="card-title" style="font-size: 14px">
           DualSense Lightbar &amp; Player LEDs
         </div>
@@ -2017,6 +2187,10 @@ onUnmounted(() => {
           <div class="bench-meta" v-else-if="activeTab === 'usb'">
             <span>Host <strong style="color: var(--ice)">{{ telemetry?.polling_hz ?? 0 }} Hz</strong></span>
             <span>MCU <strong style="color: var(--ok)">{{ telemetry?.mcu_hz ?? 0 }} Hz</strong></span>
+          </div>
+          <div class="bench-meta" v-else-if="activeTab === 'modules'">
+            <span>R/L <strong>{{ moduleShortTagForSide('right') }} / {{ moduleShortTagForSide('left') }}</strong></span>
+            <span>Pipeline <strong :style="{ color: activeHardwareModules.low_latency_8k_16bit ? 'var(--ok)' : 'var(--muted)' }">{{ activeHardwareModules.low_latency_8k_16bit ? '16-Bit / 8K ON' : 'Standard' }}</strong></span>
           </div>
           <div class="bench-meta" v-else-if="activeTab === 'lightbar'">
             <span>Mode <strong style="color: var(--ice)">{{ lightbarNavTag }}</strong></span>
@@ -2309,13 +2483,25 @@ onUnmounted(() => {
             </div>
             <div class="field">
               <div class="field-row">
-                <span class="field-label">Resolution / Bit</span>
+                <span class="field-label">
+                  Resolution / Bit
+                  <button
+                    v-if="activeHardwareModules.low_latency_8k_16bit"
+                    type="button"
+                    class="pill ok"
+                    style="margin-left: 6px; cursor: pointer"
+                    title="Virtual 16-Bit / 8K Low-Latency aktif di lapisan hardware (buka Analog Modules)"
+                    @click="activeTab = 'modules'"
+                  >
+                    Virtual 16-Bit (8K ON)
+                  </button>
+                </span>
                 <ValStepper
                   :model-value="activeStick.quantization_bits ?? 12"
                   :min="8"
                   :max="12"
                   :step="1"
-                  :display="`${activeStick.quantization_bits ?? 12}-bit`"
+                  :display="activeHardwareModules.low_latency_8k_16bit ? '16-bit (8K)' : `${activeStick.quantization_bits ?? 12}-bit`"
                   @update:model-value="(v) => { activeStick!.quantization_bits = v; syncStickConfig(false); }"
                   @commit="syncStickConfig(true)"
                 />
@@ -2771,7 +2957,18 @@ onUnmounted(() => {
 
       <!-- WORKSPACE: STICKS -> FIREBIRD CALIBRATION -->
       <div class="bench-workspace wide" v-else-if="activeTab === 'sticks' && stickSection === 'calibration'" key="sticks-cal">
-        <section class="oled-stage">
+        <section class="oled-stage" style="display: flex; flex-direction: column; gap: 12px; overflow-y: auto">
+          <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; border-bottom: 1px solid var(--line); padding-bottom: 10px">
+            <span class="field-label">Active Sensor Layer: <strong style="color: var(--text)">{{ moduleShortTagForSide('right') }} (R) · {{ moduleShortTagForSide('left') }} (L)</strong></span>
+            <button
+              type="button"
+              class="pill info"
+              style="cursor: pointer"
+              @click="activeTab = 'modules'"
+            >
+              Configure Analog Module ({{ modulesNavTag }}) →
+            </button>
+          </div>
           <StickCalibrationPanel
             v-if="telemetry"
             :side="activeSide"
@@ -3291,6 +3488,23 @@ onUnmounted(() => {
           />
         </section>
       </div>
+
+      <!-- WORKSPACE: HARDWARE ANALOG MODULES & 8K/16-BIT LOW-LATENCY -->
+      <AnalogModulePanel
+        v-else-if="activeTab === 'modules'"
+        key="modules"
+        :config="activeHardwareModules"
+        :presets="modulePresets"
+        :telemetry="telemetry"
+        :last-probe-result="lastModuleProbeResult"
+        :applied-flash-key="appliedFlashKey"
+        @update-config="syncHardwareModules"
+        @start-probe="startModuleProbe"
+        @advance-probe="advanceModuleProbe"
+        @finish-probe="finishModuleProbe"
+        @cancel-probe="cancelModuleProbe"
+        @notify="(msg, fk) => notifyApplied(msg, fk ?? '')"
+      />
 
       <!-- WORKSPACE: LIGHTBAR & PLAYER LEDS -->
       <LightbarPanel
