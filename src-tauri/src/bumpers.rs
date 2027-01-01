@@ -477,6 +477,37 @@ impl HardwareSwitchMatrix {
         *self = Self::default();
     }
 
+    pub fn stats(&self) -> HardwareSwitchStats {
+        self.stats
+    }
+
+    /// Synchronizes an externally stabilized bumper (L1=0, R1=1) into Switch Monitor telemetry
+    /// so merged profile+hardware stabilization avoids double-counting or serial timer stacking.
+    pub fn sync_external_bumper(
+        &mut self,
+        idx: usize,
+        conditioned_pressed: bool,
+        dropout_bridged: bool,
+        chatter_blocked: bool,
+    ) {
+        let mask = match idx {
+            0 => 0x0100,
+            1 => 0x0200,
+            _ => return,
+        };
+        if conditioned_pressed {
+            self.stats.conditioned_buttons |= mask;
+        } else {
+            self.stats.conditioned_buttons &= !mask;
+        }
+        if dropout_bridged {
+            self.stats.dropouts_bridged += 1;
+        }
+        if chatter_blocked {
+            self.stats.chatter_blocked += 1;
+        }
+    }
+
     fn accum(&mut self, res: &SwitchStepResult) {
         if res.dropout_bridged {
             self.stats.dropouts_bridged += 1;
@@ -694,6 +725,7 @@ impl HardwareSwitchMatrix {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct BumperState {
     pub output_pressed: bool,
+    prev_raw: bool,
     press_elapsed_ms: f64,
     active_elapsed_ms: f64,
     release_elapsed_ms: f64,
@@ -743,7 +775,29 @@ impl BumperState {
 
     /// Processes a raw digital bumper state with optional Deadzone/Anti-Drop stabilization and Turbo rapid-fire.
     pub fn process(&mut self, raw_pressed: bool, cfg: &BumperConfig, dt_ms: f64) -> BumperOutput {
+        self.process_with_hardware_step(
+            raw_pressed,
+            cfg,
+            &SwitchGroupConfig::from_preset(SwitchModuleKind::RawBypass),
+            dt_ms,
+        )
+        .0
+    }
+
+    /// Processes a raw digital bumper using unified `.max(profile, hardware)` hold/chatter limits
+    /// so timers never stack serially and `press_deadzone_ms` sees true physical press durations.
+    /// Returns `(output, dropout_bridged_tick, chatter_blocked_tick)`.
+    pub fn process_with_hardware_step(
+        &mut self,
+        raw_pressed: bool,
+        cfg: &BumperConfig,
+        hw: &SwitchGroupConfig,
+        dt_ms: f64,
+    ) -> (BumperOutput, bool, bool) {
         let dt = dt_ms.clamp(0.05, 50.0);
+        let raw_rising = raw_pressed && !self.prev_raw;
+        self.prev_raw = raw_pressed;
+
         if !cfg.stabilizer_enabled {
             self.output_pressed = raw_pressed;
             self.press_elapsed_ms = 0.0;
@@ -751,20 +805,37 @@ impl BumperState {
             self.release_elapsed_ms = 0.0;
             self.in_guard = false;
             let (out_pressed, held_pressed, turbo_active) = self.apply_turbo(raw_pressed, cfg, dt);
-            return BumperOutput {
-                raw_pressed,
-                out_pressed,
-                held_pressed,
-                turbo_active,
-                dropouts_bridged: self.dropouts_bridged,
-                max_dropout_ms: self.max_dropout_ms,
-            };
+            return (
+                BumperOutput {
+                    raw_pressed,
+                    out_pressed,
+                    held_pressed,
+                    turbo_active,
+                    dropouts_bridged: self.dropouts_bridged,
+                    max_dropout_ms: self.max_dropout_ms,
+                },
+                false,
+                false,
+            );
         }
 
+        let hw_hold = if hw.kind == SwitchModuleKind::RawBypass {
+            0.0
+        } else {
+            hw.release_hold_ms.clamp(0.0, 20.0)
+        };
+        let hw_chatter = if hw.kind == SwitchModuleKind::RawBypass {
+            0.0
+        } else {
+            hw.chatter_guard_ms.clamp(0.0, 20.0)
+        };
         let deadzone_ms = cfg.press_deadzone_ms.clamp(0.0, 30.0);
         let anti_dz_ms = cfg.anti_deadzone_ms.clamp(0.0, 60.0);
-        let hold_ms = cfg.release_hold_ms.clamp(0.0, 60.0);
-        let guard_ms = cfg.chatter_guard_ms.clamp(0.0, 20.0);
+        let hold_ms = cfg.release_hold_ms.max(hw_hold).clamp(0.0, 60.0);
+        let guard_ms = cfg.chatter_guard_ms.max(hw_chatter).clamp(0.0, 20.0);
+
+        let mut dropout_bridged_tick = false;
+        let mut chatter_blocked_tick = false;
 
         if self.in_guard {
             self.post_release_ms += dt;
@@ -778,6 +849,7 @@ impl BumperState {
             if raw_pressed {
                 if self.release_elapsed_ms > 0.0 {
                     self.dropouts_bridged += 1;
+                    dropout_bridged_tick = true;
                     if self.release_elapsed_ms > self.max_dropout_ms {
                         self.max_dropout_ms = self.release_elapsed_ms;
                     }
@@ -794,7 +866,12 @@ impl BumperState {
                     self.in_guard = guard_ms > 0.0;
                 }
             }
-        } else if raw_pressed && !self.in_guard {
+        } else if self.in_guard {
+            if raw_rising {
+                chatter_blocked_tick = true;
+            }
+            self.press_elapsed_ms = 0.0;
+        } else if raw_pressed {
             if deadzone_ms <= 0.0 {
                 self.output_pressed = true;
                 self.press_elapsed_ms = 0.0;
@@ -816,14 +893,18 @@ impl BumperState {
         let (out_pressed, held_pressed, turbo_active) =
             self.apply_turbo(self.output_pressed, cfg, dt);
 
-        BumperOutput {
-            raw_pressed,
-            out_pressed,
-            held_pressed,
-            turbo_active,
-            dropouts_bridged: self.dropouts_bridged,
-            max_dropout_ms: self.max_dropout_ms,
-        }
+        (
+            BumperOutput {
+                raw_pressed,
+                out_pressed,
+                held_pressed,
+                turbo_active,
+                dropouts_bridged: self.dropouts_bridged,
+                max_dropout_ms: self.max_dropout_ms,
+            },
+            dropout_bridged_tick,
+            chatter_blocked_tick,
+        )
     }
 }
 
@@ -1081,5 +1162,78 @@ mod tests {
         let _ = matrix.process_buttons(0x0100 | 0x0008, &cfg, true, false, 1.0);
         let (l1_drop, _) = matrix.process_buttons(0x0008, &cfg, true, false, 1.0);
         assert_eq!(l1_drop & 0x0100, 0, "l1_bypass must drop L1 with 0ms hold");
+    }
+
+    #[test]
+    fn bumper_hardware_merge_prevents_serial_hold_stack_and_brush_inflation() {
+        let mut st = BumperState::default();
+        let cfg = BumperConfig {
+            stabilizer_enabled: true,
+            press_deadzone_ms: 0.0,
+            anti_deadzone_ms: 12.0,
+            release_hold_ms: 6.0,
+            chatter_guard_ms: 0.0,
+            turbo_enabled: false,
+            turbo_rate_hz: 20.0,
+            turbo_duty_pct: 50.0,
+            continuous_trigger: false,
+        };
+        let hw_oem = SwitchGroupConfig::from_preset(SwitchModuleKind::OemSiliconeMembrane);
+
+        // Hold cleanly past 12ms anti-deadzone
+        for _ in 0..15 {
+            assert!(st.process_with_hardware_step(true, &cfg, &hw_oem, 1.0).0.out_pressed);
+        }
+        // Release: max(6.0, 3.0) == 6.0 ms (NOT 9.0 ms serial stack)
+        for ms in 1..6 {
+            let (out, _, _) = st.process_with_hardware_step(false, &cfg, &hw_oem, 1.0);
+            assert!(out.out_pressed, "must stay held at {ms}ms < 6ms");
+        }
+        let (dropped, _, _) = st.process_with_hardware_step(false, &cfg, &hw_oem, 1.0);
+        assert!(
+            !dropped.out_pressed,
+            "hold must drop at 6ms without serial 3+6=9ms stacking"
+        );
+
+        // 2ms accidental brush under press_deadzone_ms=4.0 must be rejected even with OEM 3ms hold
+        let mut brush_st = BumperState::default();
+        let brush_cfg = BumperConfig {
+            press_deadzone_ms: 4.0,
+            ..cfg.clone()
+        };
+        assert!(!brush_st.process_with_hardware_step(true, &brush_cfg, &hw_oem, 1.0).0.out_pressed);
+        assert!(!brush_st.process_with_hardware_step(true, &brush_cfg, &hw_oem, 1.0).0.out_pressed);
+        for _ in 0..6 {
+            assert!(!brush_st.process_with_hardware_step(false, &brush_cfg, &hw_oem, 1.0).0.out_pressed);
+        }
+
+        // Pure Raw (stabilizer_enabled = false) bypasses even WornChatterGuard hold/chatter
+        let mut raw_st = BumperState::default();
+        let raw_cfg = BumperConfig {
+            stabilizer_enabled: false,
+            ..cfg.clone()
+        };
+        let hw_worn = SwitchGroupConfig::from_preset(SwitchModuleKind::WornChatterGuard);
+        assert!(raw_st.process_with_hardware_step(true, &raw_cfg, &hw_worn, 1.0).0.out_pressed);
+        assert!(!raw_st.process_with_hardware_step(false, &raw_cfg, &hw_worn, 1.0).0.out_pressed);
+
+        // WornChatterGuard (8ms hold, 12ms guard) bridges a 5ms dropout cleanly and updates counts
+        let mut worn_st = BumperState::default();
+        for _ in 0..15 {
+            let _ = worn_st.process_with_hardware_step(true, &cfg, &hw_worn, 1.0);
+        }
+        for _ in 0..5 {
+            assert!(worn_st.process_with_hardware_step(false, &cfg, &hw_worn, 1.0).0.out_pressed);
+        }
+        let (rec, bridged, _) = worn_st.process_with_hardware_step(true, &cfg, &hw_worn, 1.0);
+        assert!(rec.out_pressed && bridged && rec.dropouts_bridged == 1);
+
+        // Genuine release past 8ms triggers 12ms chatter guard and flags bounce
+        for _ in 0..8 {
+            let _ = worn_st.process_with_hardware_step(false, &cfg, &hw_worn, 1.0);
+        }
+        let (bounce_out, _, chatter_hit) =
+            worn_st.process_with_hardware_step(true, &cfg, &hw_worn, 2.0);
+        assert!(!bounce_out.out_pressed && chatter_hit);
     }
 }

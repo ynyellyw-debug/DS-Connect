@@ -1007,6 +1007,7 @@ struct UiEmitSig {
     out_r2: u8,
     buttons: u16,
     conditioned_buttons: u16,
+    switch_counters: (u64, u64, u64, u64),
     special: u8,
     lightbar: [u8; 3],
     connected: bool,
@@ -1022,6 +1023,7 @@ fn ui_significant_change(prev: Option<&UiEmitSig>, next: &UiEmitSig) -> bool {
     if p.connected != next.connected
         || p.buttons != next.buttons
         || p.conditioned_buttons != next.conditioned_buttons
+        || p.switch_counters != next.switch_counters
         || p.special != next.special
         || p.lightbar != next.lightbar
         || p.out_lx != next.out_lx
@@ -1678,6 +1680,36 @@ fn try_open_dualsense(
         }
     }
     Err(last_open_err.unwrap_or_default())
+}
+
+#[inline]
+fn step_switches_and_bumpers(
+    raw_buttons: u16,
+    hw_sw: &crate::bumpers::HardwareSwitchConfig,
+    left_bump_cfg: &BumperConfig,
+    right_bump_cfg: &BumperConfig,
+    dt_ms: f64,
+    switch_matrix: &mut crate::bumpers::HardwareSwitchMatrix,
+    l1_state: &mut BumperState,
+    r1_state: &mut BumperState,
+) -> (
+    u16,
+    crate::bumpers::HardwareSwitchStats,
+    crate::bumpers::BumperOutput,
+    crate::bumpers::BumperOutput,
+) {
+    // Bypass L1/R1 inside switch_matrix so BumperState merges profile+hardware via .max() with zero serial stacking.
+    let _ = switch_matrix.process_buttons(raw_buttons, hw_sw, true, true, dt_ms);
+    let l1_phys = (raw_buttons & 0x0100) != 0;
+    let r1_phys = (raw_buttons & 0x0200) != 0;
+    let (l1_out, l1_bridged, l1_chatter) =
+        l1_state.process_with_hardware_step(l1_phys, left_bump_cfg, &hw_sw.bumpers, dt_ms);
+    let (r1_out, r1_bridged, r1_chatter) =
+        r1_state.process_with_hardware_step(r1_phys, right_bump_cfg, &hw_sw.bumpers, dt_ms);
+    switch_matrix.sync_external_bumper(0, l1_state.output_pressed, l1_bridged, l1_chatter);
+    switch_matrix.sync_external_bumper(1, r1_state.output_pressed, r1_bridged, r1_chatter);
+    let stats = switch_matrix.stats();
+    (stats.conditioned_buttons, stats, l1_out, r1_out)
 }
 
 /// Applies independent Bumper (L1/R1) outputs strictly to DS4 L1 (0x0100) and R1 (0x0200) bits.
@@ -2420,29 +2452,20 @@ pub fn spawn_engine_thread(app: AppHandle, state: Arc<Mutex<RouterState>>) {
                                 last_hw_input = Some(pkt);
                                 input = pkt;
 
-                                let (sw_btns, sw_stats) = switch_matrix.process_buttons(
+                                let (sw_btns, sw_stats, l1_out_val, r1_out_val) = step_switches_and_bumpers(
                                     pkt.ds4_buttons,
                                     &cached_hw_switches,
-                                    !left_bump_cfg.stabilizer_enabled,
-                                    !right_bump_cfg.stabilizer_enabled,
+                                    left_bump_cfg,
+                                    right_bump_cfg,
                                     sample_dt_ms,
+                                    &mut switch_matrix,
+                                    &mut l1_state,
+                                    &mut r1_state,
                                 );
                                 last_switch_buttons = sw_btns;
                                 last_switch_stats = sw_stats;
-                                let l1_phys = (pkt.ds4_buttons & 0x0100) != 0;
-                                let r1_phys = (pkt.ds4_buttons & 0x0200) != 0;
-                                last_l1_out = l1_state.process(
-                                    (sw_btns & 0x0100) != 0,
-                                    left_bump_cfg,
-                                    sample_dt_ms,
-                                );
-                                last_r1_out = r1_state.process(
-                                    (sw_btns & 0x0200) != 0,
-                                    right_bump_cfg,
-                                    sample_dt_ms,
-                                );
-                                last_l1_out.raw_pressed = l1_phys;
-                                last_r1_out.raw_pressed = r1_phys;
+                                last_l1_out = l1_out_val;
+                                last_r1_out = r1_out_val;
                                 last_l2_out = left_trig_cfg.process_with_hardware(
                                     pkt.l2,
                                     &mut l2_state,
@@ -2659,23 +2682,20 @@ pub fn spawn_engine_thread(app: AppHandle, state: Arc<Mutex<RouterState>>) {
                             }
                         }
                         let sim_dt_ms = sim_dt_secs * 1000.0;
-                        let (sw_btns, sw_stats) = switch_matrix.process_buttons(
+                        let (sw_btns, sw_stats, l1_out_val, r1_out_val) = step_switches_and_bumpers(
                             input.ds4_buttons,
                             &cached_hw_switches,
-                            !left_bump_cfg.stabilizer_enabled,
-                            !right_bump_cfg.stabilizer_enabled,
+                            left_bump_cfg,
+                            right_bump_cfg,
                             sim_dt_ms,
+                            &mut switch_matrix,
+                            &mut l1_state,
+                            &mut r1_state,
                         );
                         last_switch_buttons = sw_btns;
                         last_switch_stats = sw_stats;
-                        let l1_phys = (input.ds4_buttons & 0x0100) != 0;
-                        let r1_phys = (input.ds4_buttons & 0x0200) != 0;
-                        last_l1_out =
-                            l1_state.process((sw_btns & 0x0100) != 0, left_bump_cfg, sim_dt_ms);
-                        last_r1_out =
-                            r1_state.process((sw_btns & 0x0200) != 0, right_bump_cfg, sim_dt_ms);
-                        last_l1_out.raw_pressed = l1_phys;
-                        last_r1_out.raw_pressed = r1_phys;
+                        last_l1_out = l1_out_val;
+                        last_r1_out = r1_out_val;
                         last_l2_out = left_trig_cfg.process_with_hardware(
                             input.l2,
                             &mut l2_state,
@@ -2885,6 +2905,12 @@ pub fn spawn_engine_thread(app: AppHandle, state: Arc<Mutex<RouterState>>) {
                     out_r2,
                     buttons: input.ds4_buttons,
                     conditioned_buttons: last_switch_stats.conditioned_buttons,
+                    switch_counters: (
+                        last_switch_stats.dropouts_bridged,
+                        last_switch_stats.chatter_blocked,
+                        last_switch_stats.dpad_diagonals_blocked,
+                        last_switch_stats.stick_clicks_blocked,
+                    ),
                     special: ui_special,
                     lightbar: lightbar_rgb,
                     connected,
@@ -2986,7 +3012,7 @@ mod tests {
         let a = UiEmitSig {
             lx: 128, ly: 128, rx: 128, ry: 128, l2: 0, r2: 0,
             out_lx: 128, out_ly: 128, out_rx: 128, out_ry: 128, out_l2: 0, out_r2: 0,
-            buttons: 0x0008, conditioned_buttons: 0x0008, special: 0, lightbar: [0; 3], connected: true, polling_hz: 1000,
+            buttons: 0x0008, conditioned_buttons: 0x0008, switch_counters: (0, 0, 0, 0), special: 0, lightbar: [0; 3], connected: true, polling_hz: 1000,
             probe_state_sig: 0,
         };
         let idle_noise = UiEmitSig { rx: 127, ..a };
@@ -3447,6 +3473,38 @@ mod tests {
         out2.raw_pressed = false;
         assert!(!out2.raw_pressed && !out2.out_pressed);
 
+        // Verify step_switches_and_bumpers merges Anti-Drop (6ms) + OemSilicone (3ms) via max(6,3)=6ms and syncs L1 stats
+        let mut s_matrix = crate::bumpers::HardwareSwitchMatrix::default();
+        let mut s_l1 = BumperState::default();
+        let mut s_r1 = BumperState::default();
+        let anti_drop = BumperConfig {
+            stabilizer_enabled: true,
+            press_deadzone_ms: 0.0,
+            anti_deadzone_ms: 12.0,
+            release_hold_ms: 6.0,
+            chatter_guard_ms: 0.0,
+            ..Default::default()
+        };
+        for _ in 0..15 {
+            let _ = step_switches_and_bumpers(0x0108, &hw_sw, &anti_drop, &pure_raw_cfg, 1.0, &mut s_matrix, &mut s_l1, &mut s_r1);
+        }
+        // 3ms dropout recovers cleanly and increments both BumperOutput and HardwareSwitchStats once
+        for _ in 0..3 {
+            let (btns, _, _, _) = step_switches_and_bumpers(0x0008, &hw_sw, &anti_drop, &pure_raw_cfg, 1.0, &mut s_matrix, &mut s_l1, &mut s_r1);
+            assert_ne!(btns & 0x0100, 0);
+        }
+        let (btns_rec, stats_rec, l1_rec, _) = step_switches_and_bumpers(0x0108, &hw_sw, &anti_drop, &pure_raw_cfg, 1.0, &mut s_matrix, &mut s_l1, &mut s_r1);
+        assert_ne!(btns_rec & 0x0100, 0);
+        assert_eq!(l1_rec.dropouts_bridged, 1);
+        assert_eq!(stats_rec.dropouts_bridged, 1);
+        // Dropping for 6ms clears L1 without serial 9ms delay
+        for _ in 0..5 {
+            let _ = step_switches_and_bumpers(0x0008, &hw_sw, &anti_drop, &pure_raw_cfg, 1.0, &mut s_matrix, &mut s_l1, &mut s_r1);
+        }
+        let (btns_drop, _, l1_drop, _) = step_switches_and_bumpers(0x0008, &hw_sw, &anti_drop, &pure_raw_cfg, 1.0, &mut s_matrix, &mut s_l1, &mut s_r1);
+        assert_eq!(btns_drop & 0x0100, 0);
+        assert!(!l1_drop.out_pressed);
+
         // Verify HardwareSwitchStats type and TelemetryFrame fields exist and track conditioned buttons
         let state = RouterState::new(false, false);
         assert_eq!(state.latest_telemetry.hardware_switch_stats.conditioned_buttons, 0x0008);
@@ -3471,6 +3529,7 @@ mod tests {
             out_r2: 0,
             buttons: 0x0008,
             conditioned_buttons: 0x0008,
+            switch_counters: (0, 0, 0, 0),
             special: 0,
             lightbar: [0, 0, 0],
             connected: true,
@@ -3490,5 +3549,11 @@ mod tests {
             ..base
         };
         assert!(ui_significant_change(Some(&base), &sw_changed));
+
+        let counter_changed = UiEmitSig {
+            switch_counters: (0, 0, 0, 1),
+            ..base
+        };
+        assert!(ui_significant_change(Some(&base), &counter_changed));
     }
 }

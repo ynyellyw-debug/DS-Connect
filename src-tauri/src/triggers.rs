@@ -339,7 +339,8 @@ impl TriggerNoiseGuard {
         }
         self.anchor_age += dt_s;
         let disp = (x - self.anchor).abs();
-        if disp > 1.8 * sigma {
+        let rest_sub_thresh = x <= 2.3 * sigma && self.anchor <= 2.3 * sigma && self.vel_ema < 2.0;
+        if disp > 1.8 * sigma && !rest_sub_thresh {
             let v_win = (disp / self.anchor_age.max(0.004)) * 255.0;
             let alpha = dt_s / (dt_s + 0.012);
             self.vel_ema += alpha * (v_win - self.vel_ema);
@@ -666,7 +667,10 @@ impl TriggerConfig {
                 );
             }
 
-            if state.hardware.chatter_guard_ms_left > 0.0 {
+            if self.hair_mode == HairTriggerMode::Adaptive && !hw.snap_binary {
+                state.hardware.chatter_guard_ms_left = 0.0;
+                state.hardware.was_pre_turbo_engaged = false;
+            } else if state.hardware.chatter_guard_ms_left > 0.0 {
                 state.hardware.chatter_guard_ms_left =
                     (state.hardware.chatter_guard_ms_left - dt).max(0.0);
                 p = 0.0;
@@ -807,7 +811,7 @@ impl TriggerConfig {
 
         let step_dt = dt.max(0.05);
         let engaged = out_norm > 0.0;
-        if !is_raw_bypass {
+        if !is_raw_bypass && !(self.hair_mode == HairTriggerMode::Adaptive && !hw.snap_binary) {
             if engaged {
                 state.hardware.was_pre_turbo_engaged = true;
             } else if state.hardware.was_pre_turbo_engaged {
@@ -1133,5 +1137,53 @@ mod tests {
             values.push(out.out_u8);
         }
         assert!(values.last().unwrap() > values.first().unwrap());
+    }
+
+    #[test]
+    fn adaptive_rapid_trigger_stationary_release_never_phantom_fires() {
+        let mut cfg = TriggerConfig::default();
+        cfg.hair_mode = HairTriggerMode::Adaptive;
+        cfg.deadzone.inner = 0.01;
+        cfg.actuation_point = 0.03;
+        cfg.rapid_press_delta = 0.02;
+        cfg.rapid_release_delta = 0.03;
+        let hw = TriggerHardwareConfig::from_preset(TriggerModuleKind::OemPotTrigger);
+        let mut st = TriggerState::default();
+
+        // Pull to 120 -> fires
+        assert_eq!(cfg.process_with_hardware(120, &mut st, 1.0, &hw, true).out_u8, 255);
+        // Reset slightly to 105 -> stops firing immediately
+        assert_eq!(cfg.process_with_hardware(105, &mut st, 1.0, &hw, true).out_u8, 0);
+        // Hold stationary at 105 across multiple ticks spanning past post_release_chatter_ms (2.0 ms)
+        for tick in 0..10 {
+            let out = cfg.process_with_hardware(105, &mut st, 1.0, &hw, true);
+            assert_eq!(
+                out.out_u8, 0,
+                "stationary Adaptive hold at tick {tick} must never phantom re-fire"
+            );
+        }
+        // Genuine subsequent pull >= rapid_press_delta re-fires cleanly
+        assert_eq!(cfg.process_with_hardware(115, &mut st, 1.0, &hw, true).out_u8, 255);
+    }
+
+    #[test]
+    fn oem_pot_noise_guard_suppresses_initialized_rest_flicker() {
+        let mut cfg = TriggerConfig::default();
+        cfg.hair_mode = HairTriggerMode::Off;
+        cfg.deadzone.inner = 0.0;
+        cfg.deadzone.outer = 1.0;
+        let hw = TriggerHardwareConfig::from_preset(TriggerModuleKind::OemPotTrigger);
+        let mut st = TriggerState::default();
+
+        // Frame 0 initializes at rest = 0
+        assert_eq!(cfg.process_with_hardware(0, &mut st, 1.0, &hw, true).out_u8, 0);
+        // Subsequent 0 <-> 1 pot contact jitter must remain locked at 0
+        for &raw in &[1_u8, 0, 1, 1, 0, 1, 0, 1] {
+            let out = cfg.process_with_hardware(raw, &mut st, 1.0, &hw, true);
+            assert_eq!(out.out_u8, 0, "resting 1-LSB flicker leaked on raw={raw}");
+            assert!(!out.actuated, "resting 1-LSB flicker wrongly actuated on raw={raw}");
+        }
+        // Genuine pull past noise zone (raw = 3) engages immediately
+        assert!(cfg.process_with_hardware(3, &mut st, 1.0, &hw, true).out_u8 > 0);
     }
 }
