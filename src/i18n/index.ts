@@ -75,8 +75,14 @@ export function t(key: MessageKey, params?: Record<string, string | number>): st
   return template;
 }
 
+const PRESET_DESC_ALIASES: Record<string, string> = {
+  ksilver_js13pro_plus: "ksilver_js13_pro_plus",
+  aknes_hallpi_v7: "aknes_hall_pi_v7",
+};
+
 export function tPresetDesc(kindOrId: string, fallback: string): string {
-  const maybeKey = `presetDesc.${kindOrId}` as MessageKey;
+  const canonical = PRESET_DESC_ALIASES[kindOrId] ?? kindOrId;
+  const maybeKey = `presetDesc.${canonical}` as MessageKey;
   if (maybeKey in DICTS[locale.value]) {
     return DICTS[locale.value][maybeKey];
   }

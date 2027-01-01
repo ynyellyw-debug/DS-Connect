@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from "vue";
 import { t } from "../i18n";
-import { computeTickArcMarks } from "../utils/diagramGeometry";
+import { computeTickArcMarks, stepPeakHoldDecay } from "../utils/diagramGeometry";
 import type { HairTriggerMode, TriggerOutput } from "../types";
 
 const props = defineProps<{
@@ -42,10 +42,12 @@ let peakTimer: ReturnType<typeof setTimeout> | null = null;
 watch(
   () => props.triggerOut.out_norm,
   (val) => {
-    if (val >= peakNorm.value && val > 0.02) {
-      peakNorm.value = val;
+    const step = stepPeakHoldDecay(peakNorm.value, val, peakTimer !== null);
+    peakNorm.value = step.nextPeak;
+    if (step.shouldScheduleDecay) {
       if (peakTimer) clearTimeout(peakTimer);
       peakTimer = setTimeout(() => {
+        peakTimer = null;
         peakNorm.value = props.triggerOut.out_norm;
       }, 900);
     }

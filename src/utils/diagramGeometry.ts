@@ -310,3 +310,23 @@ export function buildDeadzoneWedgePath(
     `A${rInner.toFixed(1)},${rInner.toFixed(1)} 0 ${large} 0 ${fmtPt(ix1, iy1)} Z`,
   ].join(" ");
 }
+
+/**
+ * Evaluates peak-hold state transitions so partial trigger releases always
+ * schedule a final decay timer down to the settled level instead of sticking.
+ */
+export function stepPeakHoldDecay(
+  peakNorm: number,
+  currentOut: number,
+  hasActiveTimer: boolean,
+): { nextPeak: number; shouldScheduleDecay: boolean } {
+  const cur = Number.isFinite(currentOut) ? Math.max(0, Math.min(1, currentOut)) : 0;
+  const peak = Number.isFinite(peakNorm) ? Math.max(0, Math.min(1, peakNorm)) : 0;
+  if (cur >= peak && cur > 0.02) {
+    return { nextPeak: cur, shouldScheduleDecay: true };
+  }
+  if (peak > cur + 0.025 && !hasActiveTimer) {
+    return { nextPeak: peak, shouldScheduleDecay: true };
+  }
+  return { nextPeak: peak, shouldScheduleDecay: false };
+}

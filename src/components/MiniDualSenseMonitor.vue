@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
+import { t as tr } from "../i18n";
 import { decodeDs5Buttons } from "../ds5Buttons";
 import type { TelemetryFrame } from "../types";
 
@@ -56,7 +57,7 @@ const state = computed(() => {
     btn,
     ledCss,
     ledOn,
-    statusLabel: labels.length ? labels.slice(0, 3).join(" · ") : t?.connected ? "Ready" : "Idle",
+    statusLabel: labels.length ? labels.slice(0, 3).join(" · ") : t?.connected ? tr("mon.ready") : tr("mon.idle"),
     anyActive: labels.length > 0,
   };
 });
@@ -65,7 +66,7 @@ const state = computed(() => {
 <template>
   <div class="mini-ds5-dock" aria-label="Live DualSense front input monitor">
     <div class="mini-ds5-head">
-      <span class="mini-ds5-title">Live Input</span>
+      <span class="mini-ds5-title">{{ tr("mon.liveInput") }}</span>
       <span class="mini-ds5-badge mono" :class="{ hot: state.anyActive }">
         {{ state.statusLabel }}
       </span>

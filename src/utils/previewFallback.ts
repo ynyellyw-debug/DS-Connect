@@ -295,3 +295,175 @@ export function createPreviewBootstrap() {
     curveSamples: evalPreviewCurve(profile.right_stick.curve_mode, profile.right_stick.control_points),
   };
 }
+
+export type PreviewBootstrapState = ReturnType<typeof createPreviewBootstrap>;
+
+/**
+ * Handles all standalone browser preview invoke calls consistently without
+ * returning `undefined` to state-mutating callers in `App.vue` or panels.
+ */
+export function handlePreviewInvoke(
+  p: PreviewBootstrapState,
+  cmd: string,
+  args?: Record<string, unknown>,
+): unknown {
+  const cloneStore = () => JSON.parse(JSON.stringify(p.store)) as ProfileStoreSnapshot;
+  const activeProf = () => p.store.profiles[p.store.active_index] ?? p.store.profiles[0];
+
+  switch (cmd) {
+    case "get_profile_store":
+      return p.store;
+    case "list_presets":
+      return p.presets;
+    case "list_gyro_presets":
+      return p.gyroPresets;
+    case "list_analog_modules":
+      return p.modulePresets;
+    case "list_trigger_modules":
+      return p.triggerPresets;
+    case "list_switch_modules":
+      return p.switchPresets;
+    case "get_telemetry_snapshot":
+      return p.telemetry;
+    case "get_usb_polling_status":
+      return {
+        driver_file_exists: false,
+        service_installed: false,
+        service_start_type: null,
+        service_running: false,
+        process_elevated: false,
+        patch_usb_port: null,
+        patch_usb_xhci: null,
+        supported_rates_hz: [0, 250, 500, 1000, 2000, 4000, 8000],
+        devices: [],
+        active_instance_id: null,
+      };
+    case "set_usb_polling_rate":
+      return {
+        ok: false,
+        restarted: false,
+        replug_recommended: false,
+        used_elevation: false,
+        message: "Browser preview: USB HID driver changes require the Windows desktop app.",
+        status: handlePreviewInvoke(p, "get_usb_polling_status"),
+      };
+    case "sample_curve": {
+      const cfg = args?.config as StickConfig | undefined;
+      const steps = Number(args?.steps ?? 101);
+      return cfg ? evalPreviewCurve(cfg.curve_mode, cfg.control_points, steps) : p.curveSamples;
+    }
+    case "sample_trigger_curve": {
+      const cfg = args?.config as TriggerConfig | undefined;
+      const steps = Number(args?.steps ?? 101);
+      return cfg ? evalPreviewCurve(cfg.curve_mode, cfg.control_points, steps) : p.curveSamples;
+    }
+    case "switch_profile": {
+      const idx = Number(args?.index ?? 0);
+      p.store.active_index = Math.max(0, Math.min(p.store.profiles.length - 1, idx));
+      return cloneStore();
+    }
+    case "create_profile": {
+      const clone = JSON.parse(JSON.stringify(activeProf()));
+      clone.name = String(args?.name ?? "Custom Profile");
+      p.store.profiles.push(clone);
+      p.store.active_index = p.store.profiles.length - 1;
+      return cloneStore();
+    }
+    case "create_quick_profile": {
+      const kind = String(args?.kind ?? "casual");
+      const clone = JSON.parse(JSON.stringify(activeProf()));
+      clone.name = kind === "casual" ? "Casual Friendly (DS5)" : "FPS Aim Assist+";
+      p.store.profiles.push(clone);
+      p.store.active_index = p.store.profiles.length - 1;
+      return cloneStore();
+    }
+    case "rename_profile": {
+      const idx = Number(args?.index ?? p.store.active_index);
+      if (p.store.profiles[idx]) p.store.profiles[idx].name = String(args?.name ?? p.store.profiles[idx].name);
+      return cloneStore();
+    }
+    case "delete_profile": {
+      const idx = Number(args?.index ?? p.store.active_index);
+      if (p.store.profiles.length > 1) {
+        p.store.profiles.splice(idx, 1);
+        p.store.active_index = Math.max(0, Math.min(p.store.profiles.length - 1, p.store.active_index));
+      }
+      return cloneStore();
+    }
+    case "create_filter_preset": {
+      const preset = {
+        id: `preview_${Date.now()}`,
+        name: String(args?.name ?? "Custom RCF"),
+        builtin_kind: null,
+        rc_filter: JSON.parse(JSON.stringify(args?.rcFilter ?? activeProf().right_stick.rc_filter)),
+        snapback_filter: JSON.parse(JSON.stringify(args?.snapbackFilter ?? activeProf().right_stick.snapback_filter)),
+      };
+      p.store.filter_presets.push(preset);
+      return [...p.store.filter_presets];
+    }
+    case "rename_filter_preset": {
+      const id = String(args?.id ?? "");
+      const target = p.store.filter_presets.find((item) => item.id === id);
+      if (target) target.name = String(args?.name ?? target.name);
+      return cloneStore();
+    }
+    case "delete_filter_preset": {
+      const id = String(args?.id ?? "");
+      p.store.filter_presets = p.store.filter_presets.filter((item) => item.id !== id);
+      return cloneStore();
+    }
+    case "calibrate_center":
+    case "finish_stick_calibration":
+    case "reset_stick_calibration": {
+      const side = String(args?.side ?? "right") === "left" ? "left_stick" : "right_stick";
+      return JSON.parse(JSON.stringify(activeProf()[side].calibration));
+    }
+    case "finish_gyro_calibration":
+    case "reset_gyro_calibration": {
+      return JSON.parse(JSON.stringify(activeProf().gyro ?? makeGyro()));
+    }
+    case "update_hardware_modules": {
+      const cfg = (args?.config as DualStickModuleConfig | undefined) ?? p.store.hardware_modules;
+      if (cfg) p.store.hardware_modules = JSON.parse(JSON.stringify(cfg));
+      return JSON.parse(JSON.stringify(p.store.hardware_modules));
+    }
+    case "update_hardware_triggers": {
+      const cfg = (args?.config as DualTriggerHardwareConfig | undefined) ?? p.store.hardware_triggers;
+      if (cfg) p.store.hardware_triggers = JSON.parse(JSON.stringify(cfg));
+      return JSON.parse(JSON.stringify(p.store.hardware_triggers));
+    }
+    case "update_hardware_switches": {
+      const cfg = (args?.config as HardwareSwitchConfig | undefined) ?? p.store.hardware_switches;
+      if (cfg) p.store.hardware_switches = JSON.parse(JSON.stringify(cfg));
+      return JSON.parse(JSON.stringify(p.store.hardware_switches));
+    }
+    case "finish_module_probe":
+      return {
+        side: "right",
+        recommended_kind: "gulikit_linear_tmr",
+        confidence_pct: 92,
+        reason: "Preview sample baseline matches linear TMR flux",
+        idle_rms_lsb: 0.05,
+        drift_span_lsb: 0.08,
+        diag_err_pct: 0.4,
+        rebound_pct: 1.2,
+        return_vel_max: 95,
+        custom_config: makeModule("gulikit_linear_tmr"),
+      };
+    case "set_simulated_trigger": {
+      const side = String(args?.side ?? "right");
+      const raw = Math.max(0, Math.min(255, Number(args?.rawTrigger ?? 0)));
+      const norm = raw / 255;
+      if (side === "left") {
+        p.telemetry.raw_l2 = raw;
+        p.telemetry.left_trigger_out = { raw_norm: norm, out_norm: norm > 0.1 ? 1 : 0, out_u8: norm > 0.1 ? 255 : 0, actuated: norm > 0.1 };
+      } else {
+        p.telemetry.raw_r2 = raw;
+        p.telemetry.right_trigger_out = { raw_norm: norm, out_norm: norm > 0.1 ? 1 : 0, out_u8: norm > 0.1 ? 255 : 0, actuated: norm > 0.1 };
+      }
+      return undefined;
+    }
+    default:
+      return undefined;
+  }
+}

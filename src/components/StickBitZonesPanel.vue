@@ -456,13 +456,13 @@ const liveBitDepthLabel = computed(() => {
       <div class="bz-title-row">
         <div>
           <div class="card-title" style="gap: 8px">
-            <span>{{ sideLabel }} Bit Zones (Radial + 8-Direction)</span>
+            <span>{{ t("bitzones.title", { side: sideLabel }) }}</span>
             <span class="pill mono" :class="localBz.enabled ? 'ok' : ''">
-              {{ localBz.enabled ? "ACTIVE" : "OFF" }}
+              {{ localBz.enabled ? t("bitzones.enableToggle") : t("bitzones.disabledToggle") }}
             </span>
           </div>
           <div class="bz-sub">
-            Kuantisasi zona presisi per-profil terintegrasi penuh dengan Virtual 16-Bit, Feather Blend, dan ADS/Shooting Bumper.
+            {{ t("bz.subtitle") }}
           </div>
         </div>
         <div class="bz-head-actions">
@@ -700,7 +700,7 @@ const liveBitDepthLabel = computed(() => {
         <!-- RADIAL ZONES -->
         <div class="bz-panel">
           <div class="bz-panel-head">
-            <span class="field-label" style="font-weight: 600">Radial Bit Zones (Cincin Radius)</span>
+            <span class="field-label" style="font-weight: 600">{{ t("bz.radialTitle") }}</span>
             <button
               type="button"
               class="btn btn-sm"
@@ -781,7 +781,7 @@ const liveBitDepthLabel = computed(() => {
         <!-- DIRECTIONAL 8-WAY ZONES -->
         <div class="bz-panel">
           <div class="bz-panel-head">
-            <span class="field-label" style="font-weight: 600">8-Direction Bit Zones (Polar Sektor)</span>
+            <span class="field-label" style="font-weight: 600">{{ t("bz.dirTitle") }}</span>
             <button
               type="button"
               class="btn btn-sm"

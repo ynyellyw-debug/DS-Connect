@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createPreviewBootstrap, evalPreviewCurve } from "../src/utils/previewFallback.ts";
+import { createPreviewBootstrap, evalPreviewCurve, handlePreviewInvoke } from "../src/utils/previewFallback.ts";
 
 test("createPreviewBootstrap yields valid non-Tauri preview store and telemetry snapshot", () => {
   const boot = createPreviewBootstrap();
@@ -28,3 +28,34 @@ test("evalPreviewCurve returns monotonic bounded coordinates for all curve modes
     }
   }
 });
+
+test("handlePreviewInvoke never returns undefined for mutating profile, filter preset, calibration, or hardware commands", () => {
+  const boot = createPreviewBootstrap();
+  const quickStore = handlePreviewInvoke(boot, "create_quick_profile", { kind: "fps_aa" }) as { profiles?: unknown[] };
+  assert.ok(quickStore && Array.isArray(quickStore.profiles));
+
+  const presetsAfterAdd = handlePreviewInvoke(boot, "create_filter_preset", {
+    name: "Test RCF",
+    rcFilter: boot.store.profiles[0].right_stick.rc_filter,
+    snapbackFilter: boot.store.profiles[0].right_stick.snapback_filter,
+  }) as unknown[];
+  assert.ok(Array.isArray(presetsAfterAdd) && presetsAfterAdd.length >= 1);
+
+  const renamed = handlePreviewInvoke(boot, "rename_filter_preset", { id: (presetsAfterAdd[0] as { id: string }).id, name: "Renamed" }) as { profiles?: unknown[] };
+  assert.ok(renamed && Array.isArray(renamed.profiles));
+
+  const deleted = handlePreviewInvoke(boot, "delete_filter_preset", { id: (presetsAfterAdd[0] as { id: string }).id }) as { profiles?: unknown[] };
+  assert.ok(deleted && Array.isArray(deleted.profiles));
+
+  assert.ok(handlePreviewInvoke(boot, "calibrate_center", { side: "right" }));
+  assert.ok(handlePreviewInvoke(boot, "finish_stick_calibration"));
+  assert.ok(handlePreviewInvoke(boot, "reset_stick_calibration", { side: "right" }));
+  assert.ok(handlePreviewInvoke(boot, "finish_gyro_calibration"));
+  assert.ok(handlePreviewInvoke(boot, "reset_gyro_calibration"));
+  assert.ok(handlePreviewInvoke(boot, "update_hardware_modules", { config: boot.store.hardware_modules }));
+  assert.ok(handlePreviewInvoke(boot, "update_hardware_triggers", { config: boot.store.hardware_triggers }));
+  assert.ok(handlePreviewInvoke(boot, "update_hardware_switches", { config: boot.store.hardware_switches }));
+  const usbRes = handlePreviewInvoke(boot, "set_usb_polling_rate", { instanceId: "sim", targetHz: 1000, filterOn: true, restartDevice: false }) as { ok?: boolean; status?: unknown };
+  assert.ok(usbRes && typeof usbRes.ok === "boolean" && usbRes.status);
+});
+

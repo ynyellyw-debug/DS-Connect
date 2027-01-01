@@ -9,6 +9,7 @@ import {
   buildDeviationBandPath,
   computeLocalSlope,
   computeTickArcMarks,
+  stepPeakHoldDecay,
 } from "../src/utils/diagramGeometry.ts";
 
 test("buildAreaFillPath returns closed baseline polygon for valid curve samples", () => {
@@ -124,4 +125,21 @@ test("buildDeadzoneWedgePath builds closed SVG wedge sector paths", () => {
   assert.ok(annular.includes("A72.0,72.0") && annular.includes("A20.0,20.0"));
   assert.equal(buildDeadzoneWedgePath(90, 90, 20, 72, 90, 0), "");
 });
+
+test("stepPeakHoldDecay reschedules decay after partial hold release so peak never sticks above zero", () => {
+  const pull = stepPeakHoldDecay(0, 0.8, false);
+  assert.equal(pull.nextPeak, 0.8);
+  assert.equal(pull.shouldScheduleDecay, true);
+
+  // Timer fired while holding 0.5 -> peak drops to 0.5 and timer clears; now user releases to 0.0
+  const release = stepPeakHoldDecay(0.5, 0.0, false);
+  assert.equal(release.nextPeak, 0.5);
+  assert.equal(release.shouldScheduleDecay, true);
+
+  // While timer already active, lower value shouldn't restart early or drop peak prematurely
+  const waiting = stepPeakHoldDecay(0.5, 0.0, true);
+  assert.equal(waiting.nextPeak, 0.5);
+  assert.equal(waiting.shouldScheduleDecay, false);
+});
+
 

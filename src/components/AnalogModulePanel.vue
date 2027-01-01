@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, useId, watch } from "vue";
-import { t } from "../i18n";
+import { t, tPresetDesc } from "../i18n";
 import { decodeDs5Buttons } from "../ds5Buttons";
 import { buildAreaFillPath, buildDeviationBandPath } from "../utils/diagramGeometry";
 import ValStepper from "./ValStepper.vue";
@@ -803,7 +803,7 @@ const recommendedPresetLabel = computed(() => {
             class="btn"
             style="padding: 2px 8px; font-size: 11px"
             :class="{ 'just-applied': appliedFlashKey === 'hw-copy-rl' }"
-            title="Samakan modul Left Stick dengan Right Stick"
+            :title="t('hw.copyRlTip')"
             @click="copyRightToLeft"
           >
             Copy R → L
@@ -844,7 +844,7 @@ const recommendedPresetLabel = computed(() => {
               active: activeMod.kind === p.kind,
               'just-applied': appliedFlashKey === `hw-preset:${p.kind}`,
             }"
-            :title="`${p.architecture} · ${p.summary}`"
+            :title="`${p.architecture} · ${tPresetDesc(p.kind, p.summary)}`"
             @click="applyPreset(p)"
           >
             <span class="mod-preset-name">{{ SHORT_LABELS[p.kind] }}</span>
@@ -857,7 +857,7 @@ const recommendedPresetLabel = computed(() => {
               active: activeMod.kind === 'custom',
               'just-applied': appliedFlashKey === 'hw-preset:custom',
             }"
-            title="Parameter modul analog custom manual atau hasil Auto-Detector"
+            :title="activeMod.kind"
             @click="selectCustomKind"
           >
             <span class="mod-preset-name">Custom</span>
@@ -865,7 +865,7 @@ const recommendedPresetLabel = computed(() => {
           </button>
         </div>
         <div v-if="activePresetInfo" class="mod-arch-note">
-          <strong>{{ activePresetInfo.architecture }}:</strong> {{ activePresetInfo.summary }}
+          <strong>{{ activePresetInfo.architecture }}:</strong> {{ tPresetDesc(activePresetInfo.kind, activePresetInfo.summary) }}
         </div>
       </div>
 
@@ -1103,7 +1103,7 @@ const recommendedPresetLabel = computed(() => {
                 active: activeTrigHw.kind === tp.kind,
                 'just-applied': appliedFlashKey === `trig-hw:${tp.kind}`,
               }"
-              :title="`${tp.architecture} · ${tp.summary}`"
+              :title="`${tp.architecture} · ${tPresetDesc(tp.kind, tp.summary)}`"
               @click="applyTriggerPreset(tp)"
             >
               <span class="mod-preset-name">{{ TRIGGER_SHORT_LABELS[tp.kind] }}</span>
@@ -1120,7 +1120,7 @@ const recommendedPresetLabel = computed(() => {
             </button>
           </div>
           <div v-if="activeTrigPresetInfo" class="mod-arch-note">
-            <strong>{{ activeTrigPresetInfo.architecture }}:</strong> {{ activeTrigPresetInfo.summary }}
+            <strong>{{ activeTrigPresetInfo.architecture }}:</strong> {{ tPresetDesc(activeTrigPresetInfo.kind, activeTrigPresetInfo.summary) }}
           </div>
         </div>
 
@@ -1410,7 +1410,7 @@ const recommendedPresetLabel = computed(() => {
                 active: activeSwitchGroupCfg.kind === sp.kind,
                 'just-applied': appliedFlashKey === `sw-hw:${sp.kind}`,
               }"
-              :title="`${sp.architecture} · ${sp.summary}`"
+              :title="`${sp.architecture} · ${tPresetDesc(sp.kind, sp.summary)}`"
               @click="applySwitchPreset(sp)"
             >
               <span class="mod-preset-name">{{ SWITCH_SHORT_LABELS[sp.kind] }}</span>
@@ -1427,7 +1427,7 @@ const recommendedPresetLabel = computed(() => {
             </button>
           </div>
           <div v-if="activeSwitchPresetInfo" class="mod-arch-note">
-            <strong>{{ activeSwitchPresetInfo.architecture }}:</strong> {{ activeSwitchPresetInfo.summary }}
+            <strong>{{ activeSwitchPresetInfo.architecture }}:</strong> {{ tPresetDesc(activeSwitchPresetInfo.kind, activeSwitchPresetInfo.summary) }}
           </div>
 
           <div class="field">

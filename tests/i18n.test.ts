@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import test from "node:test";
 
 import { en } from "../src/i18n/locales/en.ts";
@@ -105,5 +107,28 @@ test("t interpolates params and tPresetDesc translates known IDs with safe fallb
     "RAW fallback",
   );
   assert.equal(tPresetDesc("unknown_custom_id", "Custom user preset"), "Custom user preset");
+
+  for (const kind of ["gulikit_linear_tmr", "ksilver_js13pro_plus", "aknes_hallpi_v7"]) {
+    setLocale("ja");
+    const desc = tPresetDesc(kind, "FALLBACK");
+    assert.notEqual(desc, "FALLBACK", `missing translation for ${kind}`);
+  }
   setLocale("en");
+});
+
+test("primary templates use t() instead of leftover hardcoded Indonesian UI strings", () => {
+  const root = path.resolve(import.meta.dirname, "..", "src");
+  const files = [
+    path.join(root, "App.vue"),
+    path.join(root, "components", "MiniDualSenseMonitor.vue"),
+    path.join(root, "components", "StickBitZonesPanel.vue"),
+    path.join(root, "components", "StickAnglePanel.vue"),
+    path.join(root, "components", "AnalogModulePanel.vue"),
+  ];
+  const forbidden = /(untuk ubah|Standar DS5 Paling Ringan|Kuantisasi zona presisi|Samakan modul Left Stick|Buka Radial & 8-Direction Bit Zones)/i;
+  for (const f of files) {
+    const src = fs.readFileSync(f, "utf8");
+    assert.equal(forbidden.test(src), false, `leftover hardcoded string found in ${path.basename(f)}`);
+  }
+  assert.ok(fs.readFileSync(path.join(root, "components", "MiniDualSenseMonitor.vue"), "utf8").includes("t("));
 });

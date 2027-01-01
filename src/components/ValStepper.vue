@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
+import { t } from "../i18n";
 
 const props = withDefaults(
   defineProps<{
@@ -49,8 +50,8 @@ const atMax = computed(() => props.modelValue >= props.max - 1e-9);
       type="button"
       class="step-btn"
       :disabled="disabled || atMin"
-      title="Decrease 1 step"
-      aria-label="Decrease 1 step"
+      :title="t('step.dec')"
+      :aria-label="t('step.dec')"
       @click="nudge(-1)"
     >
       −
@@ -61,8 +62,8 @@ const atMax = computed(() => props.modelValue >= props.max - 1e-9);
       type="button"
       class="step-btn"
       :disabled="disabled || atMax"
-      title="Increase 1 step"
-      aria-label="Increase 1 step"
+      :title="t('step.inc')"
+      :aria-label="t('step.inc')"
       @click="nudge(1)"
     >
       +

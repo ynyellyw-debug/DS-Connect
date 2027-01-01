@@ -527,12 +527,12 @@ const modulesNavTag = computed(() => {
 
 const lightbarNavTag = computed(() => {
   const m = profile.value?.lightbar?.mode ?? "static";
-  if (m === "off") return "Off";
-  if (m === "static") return "Static";
-  if (m === "breathing") return "Breathing";
-  if (m === "rainbow") return "Rainbow";
-  if (m === "dual_pulse") return "Dual Pulse";
-  return "Reactive";
+  if (m === "off") return t("lb.offTag");
+  if (m === "static") return t("lb.staticTag");
+  if (m === "breathing") return t("lb.breatheTag");
+  if (m === "rainbow") return t("lb.rainbowTag");
+  if (m === "dual_pulse") return t("lb.dualTag");
+  return t("lb.reactiveTag");
 });
 
 const gyroOut = computed<GyroOutput>(() => telemetry.value?.gyro_out ?? DEFAULT_GYRO_OUT);
@@ -540,10 +540,10 @@ const gyroCal = computed<GyroCalibrationSnapshot>(() => telemetry.value?.gyro_ca
 
 const gyroNavTag = computed(() => {
   const g = activeGyro.value;
-  if (!g.enabled || g.output_mode === "off") return "Off";
-  if (g.output_mode === "stick_fusion") return "Stick AA";
-  if (g.output_mode === "mouse_direct") return "Mouse";
-  return "Hybrid";
+  if (!g.enabled || g.output_mode === "off") return t("nav.offTag");
+  if (g.output_mode === "stick_fusion") return t("nav.fusionTag");
+  if (g.output_mode === "mouse_direct") return t("nav.mouseTag");
+  return t("nav.hybridTag");
 });
 
 const activeStick = computed<StickConfig | null>(() => {
@@ -2672,10 +2672,10 @@ onUnmounted(() => {
                     type="button"
                     class="pill ok"
                     style="margin-left: 6px; cursor: pointer"
-                    title="Bit Zones aktif pada stik ini — klik untuk ubah"
+                    :title="t('stick.bzActiveTip')"
                     @click="stickSection = 'bitzones'"
                   >
-                    Bit Zones ON →
+                    {{ t("stick.bitZonesOn") }} →
                   </button>
                   <button
                     v-else-if="activeHardwareModules.low_latency_8k_16bit"
@@ -2692,7 +2692,7 @@ onUnmounted(() => {
                     type="button"
                     class="pill info"
                     style="margin-left: 6px; cursor: pointer"
-                    title="Buka Radial & 8-Direction Bit Zones"
+                    :title="t('stick.bzOpenTip')"
                     @click="stickSection = 'bitzones'"
                   >
                     Bit Zones →
@@ -3517,12 +3517,12 @@ onUnmounted(() => {
           </div>
 
           <div class="ctrl-card">
-            <div class="card-title">DualSense Tactile Trigger Feel</div>
+            <div class="card-title">{{ t("trig.feelTitle") }}</div>
             <select v-model="activeTrigger.physical_stop" @change="syncTriggerConfig(true); notifyApplied(`Trigger Feel: ${activeTrigger.physical_stop}`)">
-              <option value="off">Off (Standar DS5 Paling Ringan — 0g Motor)</option>
-              <option value="clicky_snap">Clicky Snap (~2–11% — Ringan &amp; Clicky)</option>
-              <option value="light_wall">Light Stop (~22% Travel)</option>
-              <option value="firm_wall">Firm Stop (~15% Travel — Berat)</option>
+              <option value="off">{{ t("trig.feelOff") }}</option>
+              <option value="clicky_snap">{{ t("trig.feelClicky") }}</option>
+              <option value="light_wall">{{ t("trig.feelLight") }}</option>
+              <option value="firm_wall">{{ t("trig.feelFirm") }}</option>
             </select>
           </div>
 

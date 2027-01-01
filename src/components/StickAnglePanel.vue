@@ -439,7 +439,7 @@ function clampDeg(val: number, min = 0, max = 359.99): number {
           </div>
 
           <div class="brand-sub">
-            <strong>Angle Offset</strong> memutar seluruh sumbu agar sesuai kemiringan alami jempol. <strong>Basic / User Angle Map</strong> mengoreksi arah per sudut lengkap dengan zona deadzone mulus tanpa lonjakan.
+            {{ t("angle.helpDesc") }}
           </div>
         </div>
       </div>
@@ -449,7 +449,7 @@ function clampDeg(val: number, min = 0, max = 359.99): number {
     <div class="maps-split">
       <!-- Basic Angle Map (8 Points) -->
       <div class="angle-box">
-        <div class="card-title" style="margin: 0">Basic Angle Map (8 Directions)</div>
+        <div class="card-title" style="margin: 0">{{ t("angle.basicMap") }}</div>
         <div class="map-table-wrap">
           <table class="map-table mono">
             <thead>
@@ -520,7 +520,7 @@ function clampDeg(val: number, min = 0, max = 359.99): number {
       <!-- User Defined Angle Map -->
       <div class="angle-box">
         <div class="angle-head">
-          <span class="card-title" style="margin: 0">User Defined Angle Map</span>
+          <span class="card-title" style="margin: 0">{{ t("angle.userMap") }}</span>
           <div style="display: flex; align-items: center; gap: 6px">
             <span class="field-label" style="font-size: 11px">Map Count</span>
             <select
@@ -538,7 +538,7 @@ function clampDeg(val: number, min = 0, max = 359.99): number {
         </div>
 
         <div v-if="angleConfig.user_map_count === 0" class="brand-sub" style="padding: 14px 4px">
-          Pilih <strong>Map Count (1–8)</strong> untuk menambahkan koreksi sudut khusus di luar 8 arah utama.
+          {{ t("angle.mapEmpty") }}
         </div>
 
         <div v-else class="map-table-wrap">
