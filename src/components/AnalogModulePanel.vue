@@ -1,7 +1,11 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, ref, useId, watch } from "vue";
 import { decodeDs5Buttons } from "../ds5Buttons";
+import { buildAreaFillPath, buildDeviationBandPath } from "../utils/diagramGeometry";
 import ValStepper from "./ValStepper.vue";
+
+const stickChartGradId = useId();
+const trigChartGradId = useId();
 import type {
   AnalogModuleConfig,
   AnalogModuleKind,
@@ -344,19 +348,39 @@ function evalPhysicalRawEst(r: number, m: AnalogModuleConfig): number {
   return Math.max(0, Math.min(1, invPhi * loss));
 }
 
-function mapPt(r: number, y: number): string {
-  const px = PAD_L + r * GW;
-  const py = PAD_T + (1 - y) * GH;
-  return `${px.toFixed(1)},${py.toFixed(1)}`;
+function mapPtCoords(r: number, y: number): { x: number; y: number } {
+  return {
+    x: PAD_L + r * GW,
+    y: PAD_T + (1 - y) * GH,
+  };
 }
 
-const compPath = computed(() => {
-  const pts: string[] = [];
+function mapPt(r: number, y: number): string {
+  const pt = mapPtCoords(r, y);
+  return `${pt.x.toFixed(1)},${pt.y.toFixed(1)}`;
+}
+
+const compSamples = computed(() => {
+  const pts: { x: number; y: number }[] = [];
   for (let i = 0; i <= 40; i++) {
     const r = i / 40;
-    pts.push(`${i === 0 ? "M" : "L"}${mapPt(r, evalCompensatedR(r, activeMod.value, false))}`);
+    pts.push({ x: r, y: evalCompensatedR(r, activeMod.value, false) });
   }
-  return pts.join(" ");
+  return pts;
+});
+
+const compPath = computed(() =>
+  compSamples.value.map((pt, i) => `${i === 0 ? "M" : "L"}${mapPt(pt.x, pt.y)}`).join(" ")
+);
+
+const compAreaPath = computed(() =>
+  buildAreaFillPath(compSamples.value, PAD_L, GW, PAD_T, GH)
+);
+
+const compDeviationBandPath = computed(() => {
+  const refPts = compSamples.value.map((pt) => mapPtCoords(pt.x, pt.x));
+  const compPx = compSamples.value.map((pt) => mapPtCoords(pt.x, pt.y));
+  return buildDeviationBandPath(refPts, compPx);
 });
 
 const diagCompPath = computed(() => {
@@ -557,13 +581,27 @@ function evalTriggerCondR(p: number, t: TriggerHardwareConfig): number {
   return Math.max(0, Math.min(1, res));
 }
 
-const triggerCompPath = computed(() => {
-  const pts: string[] = [];
+const triggerSamples = computed(() => {
+  const pts: { x: number; y: number }[] = [];
   for (let i = 0; i <= 50; i++) {
     const r = i / 50;
-    pts.push(`${i === 0 ? "M" : "L"}${mapPt(r, evalTriggerCondR(r, activeTrigHw.value))}`);
+    pts.push({ x: r, y: evalTriggerCondR(r, activeTrigHw.value) });
   }
-  return pts.join(" ");
+  return pts;
+});
+
+const triggerCompPath = computed(() =>
+  triggerSamples.value.map((pt, i) => `${i === 0 ? "M" : "L"}${mapPt(pt.x, pt.y)}`).join(" ")
+);
+
+const triggerAreaPath = computed(() =>
+  buildAreaFillPath(triggerSamples.value, PAD_L, GW, PAD_T, GH)
+);
+
+const triggerDeviationBandPath = computed(() => {
+  const refPts = triggerSamples.value.map((pt) => mapPtCoords(pt.x, pt.x));
+  const compPx = triggerSamples.value.map((pt) => mapPtCoords(pt.x, pt.y));
+  return buildDeviationBandPath(refPts, compPx);
 });
 
 const triggerLiveDot = computed(() => {
@@ -1489,6 +1527,12 @@ const recommendedPresetLabel = computed(() => {
         </div>
 
         <svg :viewBox="`0 0 ${W} ${H}`" class="mod-chart" aria-label="Sensor linearity transfer graph">
+          <defs>
+            <linearGradient :id="stickChartGradId" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="var(--ice)" stop-opacity="0.16" />
+              <stop offset="100%" stop-color="var(--ice)" stop-opacity="0.01" />
+            </linearGradient>
+          </defs>
           <rect
             :x="PAD_L"
             :y="PAD_T"
@@ -1497,6 +1541,28 @@ const recommendedPresetLabel = computed(() => {
             rx="4"
             fill="var(--scope-dish)"
             stroke="var(--scope-grid)"
+          />
+          <line
+            v-for="m in [0.1, 0.2, 0.3, 0.4, 0.6, 0.7, 0.8, 0.9]"
+            :key="'hm' + m"
+            :x1="PAD_L"
+            :y1="PAD_T + GH * m"
+            :x2="PAD_L + GW"
+            :y2="PAD_T + GH * m"
+            stroke="var(--scope-grid)"
+            stroke-opacity="0.35"
+            stroke-width="0.6"
+          />
+          <line
+            v-for="m in [0.1, 0.2, 0.3, 0.4, 0.6, 0.7, 0.8, 0.9]"
+            :key="'vm' + m"
+            :x1="PAD_L + GW * m"
+            :y1="PAD_T"
+            :x2="PAD_L + GW * m"
+            :y2="PAD_T + GH"
+            stroke="var(--scope-grid)"
+            stroke-opacity="0.35"
+            stroke-width="0.6"
           />
           <line
             v-for="frac in [0.25, 0.5, 0.75]"
@@ -1516,6 +1582,13 @@ const recommendedPresetLabel = computed(() => {
             :y2="PAD_T + GH"
             stroke="var(--scope-grid)"
           />
+          <!-- Area & Compensation Deviation Band -->
+          <path v-if="compAreaPath" :d="compAreaPath" :fill="`url(#${stickChartGradId})`" />
+          <path v-if="compDeviationBandPath" :d="compDeviationBandPath" fill="var(--ice)" fill-opacity="0.14" />
+          <!-- Left Y Scale Ticks -->
+          <text :x="PAD_L - 6" :y="PAD_T + 5" text-anchor="end" class="mod-axis">100%</text>
+          <text :x="PAD_L - 6" :y="PAD_T + GH * 0.5 + 3" text-anchor="end" class="mod-axis">50%</text>
+          <text :x="PAD_L - 6" :y="PAD_T + GH" text-anchor="end" class="mod-axis">0%</text>
           <!-- 1:1 Ideal Reference -->
           <line
             :x1="PAD_L"
@@ -1774,11 +1847,25 @@ const recommendedPresetLabel = computed(() => {
           </div>
 
           <svg :viewBox="`0 0 ${W} ${H}`" class="mod-chart" aria-label="Trigger sensor transfer curve">
+            <defs>
+              <linearGradient :id="trigChartGradId" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="var(--ice)" stop-opacity="0.16" />
+                <stop offset="100%" stop-color="var(--ice)" stop-opacity="0.01" />
+              </linearGradient>
+            </defs>
             <rect :x="PAD_L" :y="PAD_T" :width="GW" :height="GH" rx="4" fill="var(--scope-dish)" stroke="var(--scope-grid)" />
+            <line v-for="m in [0.1, 0.2, 0.3, 0.4, 0.6, 0.7, 0.8, 0.9]" :key="'thm' + m" :x1="PAD_L" :y1="PAD_T + GH * m" :x2="PAD_L + GW" :y2="PAD_T + GH * m" stroke="var(--scope-grid)" stroke-opacity="0.35" stroke-width="0.6" />
+            <line v-for="m in [0.1, 0.2, 0.3, 0.4, 0.6, 0.7, 0.8, 0.9]" :key="'tvm' + m" :x1="PAD_L + GW * m" :y1="PAD_T" :x2="PAD_L + GW * m" :y2="PAD_T + GH" stroke="var(--scope-grid)" stroke-opacity="0.35" stroke-width="0.6" />
             <line v-for="frac in [0.25, 0.5, 0.75]" :key="'th' + frac" :x1="PAD_L" :y1="PAD_T + GH * frac" :x2="PAD_L + GW" :y2="PAD_T + GH * frac" stroke="var(--scope-grid)" />
             <line v-for="frac in [0.25, 0.5, 0.75]" :key="'tv' + frac" :x1="PAD_L + GW * frac" :y1="PAD_T" :x2="PAD_L + GW * frac" :y2="PAD_T + GH" stroke="var(--scope-grid)" />
+            <path v-if="triggerAreaPath" :d="triggerAreaPath" :fill="`url(#${trigChartGradId})`" />
+            <path v-if="triggerDeviationBandPath" :d="triggerDeviationBandPath" fill="var(--ice)" fill-opacity="0.14" />
+            <text :x="PAD_L - 6" :y="PAD_T + 5" text-anchor="end" class="mod-axis">100%</text>
+            <text :x="PAD_L - 6" :y="PAD_T + GH * 0.5 + 3" text-anchor="end" class="mod-axis">50%</text>
+            <text :x="PAD_L - 6" :y="PAD_T + GH" text-anchor="end" class="mod-axis">0%</text>
             <line :x1="PAD_L" :y1="PAD_T + GH" :x2="PAD_L + GW" :y2="PAD_T" stroke="var(--scope-dash)" stroke-width="1.2" stroke-dasharray="4 3" />
             <path :d="triggerCompPath" fill="none" stroke="var(--ice)" stroke-width="2.2" stroke-linecap="round" />
+            <circle v-if="triggerLiveDot.active" :cx="triggerLiveDot.cx" :cy="triggerLiveDot.cy" r="7.5" fill="var(--coral)" fill-opacity="0.22" />
             <circle v-if="triggerLiveDot.active" :cx="triggerLiveDot.cx" :cy="triggerLiveDot.cy" r="4.5" fill="var(--coral)" stroke="var(--scope-ink)" stroke-width="1.2" />
             <text :x="PAD_L" :y="H - 7" class="mod-axis">0% Rest</text>
             <text :x="PAD_L + GW * 0.5" :y="H - 7" text-anchor="middle" class="mod-axis">50% Stroke</text>

@@ -1,6 +1,11 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, ref, useId } from "vue";
+import { t } from "../i18n";
 import type { CurveMode, CurvePoint, DeadzoneConfig } from "../types";
+import { buildAreaFillPath, buildDeadzoneBands, computeLocalSlope } from "../utils/diagramGeometry";
+
+const gradId = useId();
+const clipId = useId();
 
 const MAX_INTERIOR_POINTS = 8; // 2 fixed endpoints + up to 8 interior = 10-point curve
 
@@ -50,6 +55,21 @@ const selectedIdx = computed(() => {
 const selectedPoint = computed(() => {
   const i = selectedIdx.value;
   return i >= 0 ? props.controlPoints[i] : null;
+});
+
+const livePointXY = computed(() => ({
+  x: toSvgX(props.liveInputR),
+  y: toSvgY(props.liveCurvedR),
+}));
+
+const areaFillPath = computed(() => buildAreaFillPath(props.samples, PAD, PLOT));
+const dzBands = computed(() => buildDeadzoneBands(props.deadzone, PAD, PLOT));
+const minorTicks = [0.1, 0.2, 0.3, 0.4, 0.6, 0.7, 0.8, 0.9];
+const majorTicks = [0.25, 0.5, 0.75];
+
+const liveSlope = computed(() => {
+  const queryX = props.liveInputR > 0.01 ? props.liveInputR : 0.5;
+  return computeLocalSlope(props.samples, queryX);
 });
 
 function boundsForIndex(pts: CurvePoint[], idx: number): { minX: number; maxX: number } {
@@ -144,82 +164,134 @@ function updateSelectedCoord(axis: "x" | "y", pctVal: number) {
       @pointerup="stopDrag"
       @pointercancel="stopDrag"
     >
-      <g v-for="step in 4" :key="'g' + step">
-        <line
-          :x1="toSvgX(step * 0.25)"
-          :y1="PAD"
-          :x2="toSvgX(step * 0.25)"
-          :y2="PAD + PLOT"
-          stroke="var(--scope-grid)"
-          stroke-width="1"
+      <defs>
+        <linearGradient :id="gradId" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="var(--coral)" stop-opacity="0.22" />
+          <stop offset="72%" stop-color="var(--ice)" stop-opacity="0.08" />
+          <stop offset="100%" stop-color="var(--ice)" stop-opacity="0.01" />
+        </linearGradient>
+        <clipPath :id="clipId">
+          <rect :x="PAD" :y="PAD" :width="PLOT" :height="PLOT" rx="3" />
+        </clipPath>
+      </defs>
+
+      <rect :x="PAD" :y="PAD" :width="PLOT" :height="PLOT" rx="3" fill="var(--scope-bg)" stroke="var(--scope-ring)" stroke-width="1" />
+
+      <g :clip-path="`url(#${clipId})`">
+        <rect
+          v-if="dzBands.innerWidth > 0"
+          :x="PAD"
+          :y="PAD"
+          :width="dzBands.innerWidth"
+          :height="PLOT"
+          fill="var(--coral-soft)"
         />
+        <rect
+          v-if="dzBands.outerWidth > 0"
+          :x="dzBands.outerX"
+          :y="PAD"
+          :width="dzBands.outerWidth"
+          :height="PLOT"
+          fill="var(--warn-soft)"
+        />
+
+        <g v-for="m in minorTicks" :key="'mn' + m" opacity="0.38">
+          <line :x1="toSvgX(m)" :y1="PAD" :x2="toSvgX(m)" :y2="PAD + PLOT" stroke="var(--scope-grid)" stroke-width="0.6" />
+          <line :x1="PAD" :y1="toSvgY(m)" :x2="PAD + PLOT" :y2="toSvgY(m)" stroke="var(--scope-grid)" stroke-width="0.6" />
+        </g>
+
+        <g v-for="step in majorTicks" :key="'mj' + step">
+          <line :x1="toSvgX(step)" :y1="PAD" :x2="toSvgX(step)" :y2="PAD + PLOT" stroke="var(--scope-grid)" stroke-width="1" />
+          <line :x1="PAD" :y1="toSvgY(step)" :x2="PAD + PLOT" :y2="toSvgY(step)" stroke="var(--scope-grid)" stroke-width="1" />
+        </g>
+
+        <path v-if="areaFillPath" :d="areaFillPath" :fill="`url(#${gradId})`" />
+
         <line
+          v-if="deadzone.anti_inner > 0"
           :x1="PAD"
-          :y1="toSvgY(step * 0.25)"
+          :y1="dzBands.antiInnerY"
           :x2="PAD + PLOT"
-          :y2="toSvgY(step * 0.25)"
-          stroke="var(--scope-grid)"
+          :y2="dzBands.antiInnerY"
+          stroke="var(--ice)"
+          stroke-opacity="0.65"
+          stroke-dasharray="4 3"
+          stroke-width="1.1"
+        />
+
+        <line
+          :x1="toSvgX(0)"
+          :y1="toSvgY(0)"
+          :x2="toSvgX(1)"
+          :y2="toSvgY(1)"
+          stroke="var(--scope-dash)"
+          stroke-dasharray="4 4"
           stroke-width="1"
         />
+
+        <g v-if="liveInputR > 0.01">
+          <line
+            :x1="livePointXY.x"
+            :y1="PAD"
+            :x2="livePointXY.x"
+            :y2="PAD + PLOT"
+            stroke="var(--ice)"
+            stroke-opacity="0.35"
+            stroke-dasharray="2.5 2.5"
+          />
+          <line
+            :x1="PAD"
+            :y1="livePointXY.y"
+            :x2="PAD + PLOT"
+            :y2="livePointXY.y"
+            stroke="var(--ice)"
+            stroke-opacity="0.35"
+            stroke-dasharray="2.5 2.5"
+          />
+        </g>
       </g>
 
-      <rect :x="PAD" :y="PAD" :width="PLOT" :height="PLOT" fill="var(--scope-bg)" stroke="var(--scope-ring)" stroke-width="1" />
+      <path :d="curvePath" fill="none" stroke="var(--scope-ink)" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" />
 
-      <rect
-        v-if="deadzone.inner > 0"
-        :x="PAD"
-        :y="PAD"
-        :width="deadzone.inner * PLOT"
-        :height="PLOT"
-        fill="var(--coral-soft)"
-      />
-      <rect
-        v-if="deadzone.outer < 1"
-        :x="toSvgX(deadzone.outer)"
-        :y="PAD"
-        :width="(1 - deadzone.outer) * PLOT"
-        :height="PLOT"
-        fill="var(--warn-soft)"
-      />
-      <line
-        v-if="deadzone.anti_inner > 0"
-        :x1="PAD"
-        :y1="toSvgY(deadzone.anti_inner)"
-        :x2="PAD + PLOT"
-        :y2="toSvgY(deadzone.anti_inner)"
-        stroke="var(--ice)"
-        stroke-opacity="0.55"
-        stroke-dasharray="4 3"
-      />
+      <g>
+        <rect :x="PAD + 5" :y="PAD + 5" width="128" height="17" rx="3.5" fill="var(--scope-dish)" fill-opacity="0.92" stroke="var(--scope-grid)" />
+        <text :x="PAD + 11" :y="PAD + 16.5" fill="var(--scope-ink)" font-size="8.6" class="mono">
+          <template v-if="liveInputR > 0.01">
+            {{ Math.round(liveInputR * 100) }}% → {{ Math.round(liveCurvedR * 100) }}% · ×{{ liveSlope.toFixed(2) }}
+          </template>
+          <template v-else>
+            {{ t("curveEd.gain") }} @50% · ×{{ liveSlope.toFixed(2) }}
+          </template>
+        </text>
+      </g>
 
-      <line
-        :x1="toSvgX(0)"
-        :y1="toSvgY(0)"
-        :x2="toSvgX(1)"
-        :y2="toSvgY(1)"
-        stroke="var(--scope-dash)"
-        stroke-dasharray="4 4"
-        stroke-width="1"
-      />
-
-      <path :d="curvePath" fill="none" stroke="var(--scope-ink)" stroke-width="2" stroke-linecap="square" />
-
-      <circle
-        v-if="liveInputR > 0"
-        :cx="toSvgX(liveInputR)"
-        :cy="toSvgY(liveCurvedR)"
-        r="4"
-        fill="var(--ice)"
-        stroke="var(--scope-bg)"
-        stroke-width="1.2"
-      />
+      <g v-if="liveInputR > 0.01">
+        <circle :cx="livePointXY.x" :cy="livePointXY.y" r="8" fill="var(--ice)" fill-opacity="0.18" />
+        <circle
+          :cx="livePointXY.x"
+          :cy="livePointXY.y"
+          r="4"
+          fill="var(--ice)"
+          stroke="var(--scope-bg)"
+          stroke-width="1.3"
+        />
+      </g>
 
       <g v-if="isCustom">
         <g v-for="(pt, idx) in controlPoints" :key="'pt' + idx">
           <circle
             :cx="toSvgX(pt.x)"
             :cy="toSvgY(pt.y)"
-            :r="selectedIdx === idx ? 6 : 5"
+            :r="selectedIdx === idx ? 9 : 7.5"
+            fill="none"
+            :stroke="selectedIdx === idx ? 'var(--ice)' : 'var(--coral)'"
+            stroke-opacity="0.32"
+            stroke-width="1.2"
+          />
+          <circle
+            :cx="toSvgX(pt.x)"
+            :cy="toSvgY(pt.y)"
+            :r="selectedIdx === idx ? 5.8 : 4.8"
             fill="var(--scope-dish)"
             :stroke="selectedIdx === idx ? 'var(--ice)' : 'var(--coral)'"
             stroke-width="2"
@@ -229,9 +301,9 @@ function updateSelectedCoord(axis: "x" | "y", pctVal: number) {
           <text
             v-if="controlPoints.length <= 5 || selectedIdx === idx"
             :x="toSvgX(pt.x)"
-            :y="toSvgY(pt.y) - 9"
+            :y="toSvgY(pt.y) - 11"
             :fill="selectedIdx === idx ? 'var(--ice)' : 'var(--scope-ink)'"
-            font-size="9"
+            font-size="8.8"
             text-anchor="middle"
             class="mono"
           >
@@ -240,19 +312,19 @@ function updateSelectedCoord(axis: "x" | "y", pctVal: number) {
         </g>
       </g>
 
-      <text :x="PAD + PLOT / 2" :y="SIZE - 5" fill="var(--muted)" font-size="10" text-anchor="middle" class="mono">
-        INPUT
+      <text :x="PAD + PLOT / 2" :y="SIZE - 5" fill="var(--muted)" font-size="9.5" text-anchor="middle" class="mono">
+        {{ t("curveEd.input") }}
       </text>
       <text
         :x="10"
         :y="PAD + PLOT / 2"
         fill="var(--muted)"
-        font-size="10"
+        font-size="9.5"
         text-anchor="middle"
         class="mono"
         :transform="`rotate(-90 10 ${PAD + PLOT / 2})`"
       >
-        OUTPUT
+        {{ t("curveEd.output") }}
       </text>
     </svg>
 
@@ -261,18 +333,18 @@ function updateSelectedCoord(axis: "x" | "y", pctVal: number) {
         <span class="pt-badge">{{ controlPoints.length + 2 }}/10 pts · P{{ selectedIdx + 1 }}</span>
         <div class="pt-btns">
           <button
-            class="btn pt-btn"
+            class="btn btn-sm"
             :disabled="controlPoints.length >= MAX_INTERIOR_POINTS"
             @click="addPoint"
           >
-            + Pt
+            {{ t("curveEd.addPoint") }}
           </button>
           <button
-            class="btn pt-btn"
+            class="btn btn-sm"
             :disabled="controlPoints.length <= 1"
             @click="removeSelectedPoint"
           >
-            - Del
+            {{ t("curveEd.delPoint") }}
           </button>
         </div>
       </div>
