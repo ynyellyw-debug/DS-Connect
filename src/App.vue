@@ -17,6 +17,7 @@ const GyroPanel = defineAsyncComponent(() => import("./components/GyroPanel.vue"
 const LightbarPanel = defineAsyncComponent(() => import("./components/LightbarPanel.vue"));
 const AnalogModulePanel = defineAsyncComponent(() => import("./components/AnalogModulePanel.vue"));
 const StickAnglePanel = defineAsyncComponent(() => import("./components/StickAnglePanel.vue"));
+const StickBitZonesPanel = defineAsyncComponent(() => import("./components/StickBitZonesPanel.vue"));
 const StickCalibrationPanel = defineAsyncComponent(() => import("./components/StickCalibrationPanel.vue"));
 const StickFilterPanel = defineAsyncComponent(() => import("./components/StickFilterPanel.vue"));
 const ThemeStudioPanel = defineAsyncComponent(() => import("./components/ThemeStudioPanel.vue"));
@@ -47,6 +48,7 @@ import type {
   OutputMode,
   ProfileState,
   ProfileStoreSnapshot,
+  StickBitZonesConfig,
   StickConfig,
   StickSide,
   SwitchModuleKind,
@@ -103,7 +105,7 @@ function isRailGroupShown(sec: RailSection): boolean {
 }
 
 const usbStatus = ref<UsbPollingStatus | null>(null);
-const stickSection = ref<"curve" | "filters" | "angle" | "calibration">("curve");
+const stickSection = ref<"curve" | "filters" | "angle" | "bitzones" | "calibration">("curve");
 
 function syncUiTelemetryMode() {
   const active = !document.hidden;
@@ -236,6 +238,16 @@ function isSameVisualTelemetry(a: TelemetryFrame | null, b: TelemetryFrame): boo
       a.hardware_switch_stats?.stick_clicks_blocked !== b.hardware_switch_stats?.stick_clicks_blocked ||
       Math.round((a.left_trigger_phase_lead_ms ?? 0) * 100) !== Math.round((b.left_trigger_phase_lead_ms ?? 0) * 100) ||
       Math.round((a.right_trigger_phase_lead_ms ?? 0) * 100) !== Math.round((b.right_trigger_phase_lead_ms ?? 0) * 100)
+    ) {
+      return false;
+    }
+  }
+  if (activeTab.value === "sticks" && stickSection.value === "bitzones") {
+    if (
+      Math.round((a.left_out.active_bit_depth ?? 16) * 10) !== Math.round((b.left_out.active_bit_depth ?? 16) * 10) ||
+      Math.round((a.right_out.active_bit_depth ?? 16) * 10) !== Math.round((b.right_out.active_bit_depth ?? 16) * 10) ||
+      Math.round((a.left_out.combat_zone_blend ?? 0) * 100) !== Math.round((b.left_out.combat_zone_blend ?? 0) * 100) ||
+      Math.round((a.right_out.combat_zone_blend ?? 0) * 100) !== Math.round((b.right_out.combat_zone_blend ?? 0) * 100)
     ) {
       return false;
     }
@@ -1928,6 +1940,74 @@ function applyAnglePreset(kind: "off" | "horiz_beam" | "cardinal_4" | "octagonal
   notifyApplied(`Angle Applied: ${angleLabels[kind]}`, `angle-preset:${kind}`);
 }
 
+function defaultBitZonesConfig(): StickBitZonesConfig {
+  return {
+    enabled: false,
+    base: {
+      radial_enabled: false,
+      radial_count: 3,
+      radial_zones: [
+        { end_pct: 0.5, bits: 14 },
+        { end_pct: 0.75, bits: 12 },
+        { end_pct: 1.0, bits: 10 },
+        { end_pct: 1.0, bits: null },
+      ],
+      blend_width: 0.04,
+      directional_enabled: false,
+      directional_mode: "one_by_one",
+      dir_bits: [null, null, null, null, null, null, null, null],
+      straight_pct: 0.7,
+    },
+    combat_enabled: false,
+    combat_activation: "ads_or_firing",
+    combat_sources: { ads_l1: true, ads_l2: true, fire_r1: true, fire_r2: true },
+    combat_blend_ms: 20,
+    combat: {
+      radial_enabled: true,
+      radial_count: 3,
+      radial_zones: [
+        { end_pct: 0.6, bits: null },
+        { end_pct: 0.82, bits: 14 },
+        { end_pct: 1.0, bits: 12 },
+        { end_pct: 1.0, bits: null },
+      ],
+      blend_width: 0.04,
+      directional_enabled: false,
+      directional_mode: "one_by_one",
+      dir_bits: [null, null, null, null, null, null, null, null],
+      straight_pct: 0.7,
+    },
+  };
+}
+
+const activeBitZones = computed<StickBitZonesConfig>(
+  () => activeStick.value?.bit_zones ?? defaultBitZonesConfig()
+);
+
+function updateBitZones(next: StickBitZonesConfig, immediate: boolean) {
+  if (!activeStick.value) return;
+  activeStick.value.bit_zones = next;
+  void syncStickConfig(immediate);
+}
+
+async function copyBitZonesToOtherSide() {
+  if (!profile.value || !activeStick.value) return;
+  const targetSide: StickSide = activeSide.value === "right" ? "left" : "right";
+  const targetStick = targetSide === "left" ? profile.value.left_stick : profile.value.right_stick;
+  const copied = JSON.parse(JSON.stringify(activeBitZones.value)) as StickBitZonesConfig;
+  targetStick.bit_zones = copied;
+  await invoke("update_stick_config", { side: targetSide, config: targetStick });
+  await flushDiskSave();
+  notifyApplied(`Copied Bit Zones ${activeSide.value.toUpperCase()} → ${targetSide.toUpperCase()}`);
+}
+
+function resetBitZones() {
+  if (!activeStick.value) return;
+  activeStick.value.bit_zones = defaultBitZonesConfig();
+  void syncStickConfig(true);
+  notifyApplied(`${activeSide.value === "right" ? "Right" : "Left"} Stick Bit Zones Reset`);
+}
+
 const usbPollingTag = computed(() => {
   const s = usbStatus.value;
   if (!s) return "Probe...";
@@ -2271,7 +2351,7 @@ onUnmounted(() => {
         <div
           v-if="activeTab === 'sticks'"
           class="seg-group"
-          style="grid-template-columns: repeat(4, auto)"
+          style="grid-template-columns: repeat(5, auto)"
         >
           <button
             class="seg-btn"
@@ -2293,6 +2373,13 @@ onUnmounted(() => {
             @click="stickSection = 'angle'"
           >
             Angle
+          </button>
+          <button
+            class="seg-btn"
+            :class="{ active: stickSection === 'bitzones' }"
+            @click="stickSection = 'bitzones'"
+          >
+            Bit Zones
           </button>
           <button
             class="seg-btn"
@@ -2662,7 +2749,17 @@ onUnmounted(() => {
                 <span class="field-label">
                   Resolution / Bit
                   <button
-                    v-if="activeHardwareModules.low_latency_8k_16bit"
+                    v-if="activeStick.bit_zones?.enabled"
+                    type="button"
+                    class="pill ok"
+                    style="margin-left: 6px; cursor: pointer"
+                    title="Bit Zones aktif pada stik ini — klik untuk ubah"
+                    @click="stickSection = 'bitzones'"
+                  >
+                    Bit Zones ON →
+                  </button>
+                  <button
+                    v-else-if="activeHardwareModules.low_latency_8k_16bit"
                     type="button"
                     class="pill ok"
                     style="margin-left: 6px; cursor: pointer"
@@ -2671,13 +2768,23 @@ onUnmounted(() => {
                   >
                     Virtual 16-Bit (8K ON)
                   </button>
+                  <button
+                    v-if="!activeStick.bit_zones?.enabled"
+                    type="button"
+                    class="pill info"
+                    style="margin-left: 6px; cursor: pointer"
+                    title="Buka Radial & 8-Direction Bit Zones"
+                    @click="stickSection = 'bitzones'"
+                  >
+                    Bit Zones →
+                  </button>
                 </span>
                 <ValStepper
                   :model-value="activeStick.quantization_bits ?? 12"
                   :min="8"
                   :max="12"
                   :step="1"
-                  :display="activeHardwareModules.low_latency_8k_16bit ? '16-bit (8K)' : `${activeStick.quantization_bits ?? 12}-bit`"
+                  :display="activeStick.bit_zones?.enabled ? 'Bit Zones' : activeHardwareModules.low_latency_8k_16bit ? '16-bit (8K)' : `${activeStick.quantization_bits ?? 12}-bit`"
                   @update:model-value="(v) => { activeStick!.quantization_bits = v; syncStickConfig(false); }"
                   @commit="syncStickConfig(true)"
                 />
@@ -3127,6 +3234,23 @@ onUnmounted(() => {
             @reset="resetAngleCorrection"
             @simulate="onSimulateStick"
             @reset-sim="onResetSim"
+          />
+        </section>
+      </div>
+
+      <!-- WORKSPACE: STICKS -> BIT ZONES -->
+      <div class="bench-workspace wide" v-else-if="activeTab === 'sticks' && stickSection === 'bitzones'" key="sticks-bitzones">
+        <section class="oled-stage" style="overflow-y: auto">
+          <StickBitZonesPanel
+            :side="activeSide"
+            :side-label="activeSide === 'left' ? 'Left Stick' : 'Right Stick'"
+            :bit-zones="activeBitZones"
+            :output="activeOutput"
+            :low-latency-enabled="activeHardwareModules.low_latency_8k_16bit"
+            @update-bit-zones="updateBitZones"
+            @copy-to-other="copyBitZonesToOtherSide"
+            @reset="resetBitZones"
+            @notify="notifyApplied"
           />
         </section>
       </div>
