@@ -11,7 +11,8 @@ use vigem_client::{Client as VigemClient, DS4Report, DualShock4Wired, TargetId};
 
 use crate::bumpers::{BumperConfig, BumperOutput, BumperState};
 use crate::dsp::{
-    compute_rim_gains, denormalize_u8, normalize_axis, quantize_norm, StickCalibration, StickConfig,
+    compute_rim_gains, denormalize_u8, denormalize_u8_sub_lsb, normalize_axis, quantize_norm,
+    AnalogModuleConfig, AnalogModuleKind, LowLatencyConfig, StickCalibration, StickConfig,
     StickFilterState, StickOutput, RIM_CAL_SECTORS,
 };
 use crate::dualsense::{
@@ -435,6 +436,496 @@ impl CalibrationSession {
     }
 }
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum ModuleProbePhase {
+    #[default]
+    Idle,
+    IdleNoise,
+    DiagonalSweep,
+    ReleaseSnapback,
+    Done,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct ModuleProbeSnapshot {
+    pub active_side: Option<StickSide>,
+    pub phase: ModuleProbePhase,
+    pub idle_progress: f64,
+    pub sweep_coverage_pct: f64,
+    pub release_count: u8,
+    pub release_target: u8,
+    pub idle_rms_lsb: f64,
+    pub drift_span_lsb: f64,
+    pub diag_err_pct: f64,
+    pub rebound_pct: f64,
+    pub return_vel_max: f64,
+}
+
+impl Default for ModuleProbeSnapshot {
+    fn default() -> Self {
+        Self {
+            active_side: None,
+            phase: ModuleProbePhase::Idle,
+            idle_progress: 0.0,
+            sweep_coverage_pct: 0.0,
+            release_count: 0,
+            release_target: 2,
+            idle_rms_lsb: 0.0,
+            drift_span_lsb: 0.0,
+            diag_err_pct: 0.0,
+            rebound_pct: 0.0,
+            return_vel_max: 0.0,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ModuleProbeResult {
+    pub side: StickSide,
+    pub recommended_kind: AnalogModuleKind,
+    pub confidence_pct: u8,
+    pub reason: String,
+    pub idle_rms_lsb: f64,
+    pub drift_span_lsb: f64,
+    pub diag_err_pct: f64,
+    pub rebound_pct: f64,
+    pub return_vel_max: f64,
+    pub custom_config: AnalogModuleConfig,
+}
+
+pub fn classify_module_signature(
+    idle_rms_lsb: f64,
+    diag_err_pct: f64,
+    rebound_pct: f64,
+    return_vel_max: f64,
+) -> (AnalogModuleKind, u8, String) {
+    if idle_rms_lsb >= 0.30 {
+        if diag_err_pct.abs() >= 2.2 {
+            (
+                AnalogModuleKind::StandardHall,
+                84,
+                format!(
+                    "Elevated sensor noise ({idle_rms_lsb:.2} LSB) with {diag_err_pct:+.1}% diagonal variance matches planar Hall Effect."
+                ),
+            )
+        } else {
+            (
+                AnalogModuleKind::AlpsPotOri,
+                88,
+                format!(
+                    "Wiper micro-noise ({idle_rms_lsb:.2} LSB) with linear cardinals ({diag_err_pct:+.1}%) matches ALPS potentiometer."
+                ),
+            )
+        }
+    } else if rebound_pct >= 10.5 || return_vel_max >= 28.0 {
+        (
+            AnalogModuleKind::GinfullRs13Tmr,
+            82,
+            format!(
+                "Low TMR noise ({idle_rms_lsb:.2} LSB) + strong spring rebound ({rebound_pct:.1}%, {return_vel_max:.1}/s) indicates light-spring Ginfull RS13 TMR."
+            ),
+        )
+    } else if diag_err_pct.abs() < 1.2 {
+        (
+            AnalogModuleKind::GulikitLinearTmr,
+            80,
+            format!(
+                "Ultra-low TMR noise ({idle_rms_lsb:.2} LSB) and balanced rim ({diag_err_pct:+.1}%) align with GuliKit Linear TMR."
+            ),
+        )
+    } else if rebound_pct < 7.5 {
+        (
+            AnalogModuleKind::AknesHallPiV7,
+            76,
+            format!(
+                "Low TMR noise ({idle_rms_lsb:.2} LSB), angular diagonal signature ({diag_err_pct:+.1}%), and firm center stop ({rebound_pct:.1}% rebound) align with Aknes HallPi V7."
+            ),
+        )
+    } else {
+        (
+            AnalogModuleKind::KsilverJs13ProPlus,
+            76,
+            format!(
+                "Low TMR noise ({idle_rms_lsb:.2} LSB) and angular diagonal curve ({diag_err_pct:+.1}%) align with K-Silver JS13Pro+."
+            ),
+        )
+    }
+}
+
+pub fn build_custom_from_probe(
+    idle_rms_lsb: f64,
+    diag_err_pct: f64,
+    rebound_pct: f64,
+    drift_span_lsb: f64,
+    base_kind: AnalogModuleKind,
+) -> AnalogModuleConfig {
+    let base = AnalogModuleConfig::from_preset(base_kind);
+    let mut cfg = AnalogModuleConfig {
+        kind: AnalogModuleKind::Custom,
+        linearity_bias: base.linearity_bias,
+        diagonal_balance: (-(diag_err_pct / 100.0) * 0.85).clamp(-0.12, 0.12),
+        micro_stiction_comp: if idle_rms_lsb >= 0.30 {
+            ((idle_rms_lsb - 0.25) * 0.22).clamp(0.04, 0.18)
+        } else {
+            0.0
+        },
+        idle_noise_lsb: if idle_rms_lsb < 0.08 {
+            0.0
+        } else {
+            (idle_rms_lsb * 1.35).clamp(0.0, 2.0)
+        },
+        spring_recoil_damping: (0.95 + rebound_pct / 40.0).clamp(0.70, 1.50),
+        phase_lag_comp_ms: base.phase_lag_comp_ms,
+        drift_track_lsb: if idle_rms_lsb >= 0.30 {
+            (drift_span_lsb * 0.5).clamp(0.60, 1.50)
+        } else {
+            0.0
+        },
+    };
+    cfg.sanitize_finite();
+    cfg
+}
+
+#[derive(Debug, Clone)]
+pub struct ModuleProbeSession {
+    pub side: StickSide,
+    pub phase: ModuleProbePhase,
+    cal: StickCalibration,
+    idle_target: u32,
+    idle_count: u32,
+    idle_elapsed_s: f64,
+    idle_sum_x: f64,
+    idle_sum_y: f64,
+    idle_min_x: u8,
+    idle_max_x: u8,
+    idle_min_y: u8,
+    idle_max_y: u8,
+    prev_idle: Option<(u8, u8)>,
+    idle_diff_sq_sum: f64,
+    sector_max: [f64; RIM_CAL_SECTORS],
+    release_count: u8,
+    release_target: u8,
+    rel_prev_r: f64,
+    rel_peak_r: f64,
+    rel_peak_sign_x: f64,
+    rel_peak_sign_y: f64,
+    rel_armed: bool,
+    rel_elapsed_since_drop_s: f64,
+    rel_crossing_watch_s: f64,
+    rel_watching_rebound: bool,
+    rel_peak_vel_acc: f64,
+    rebound_sum_pct: f64,
+    return_vel_max: f64,
+}
+
+impl ModuleProbeSession {
+    pub fn start(side: StickSide, cal: StickCalibration) -> Self {
+        let mut eff_cal = cal;
+        let cx = eff_cal.effective_center_x();
+        let cy = eff_cal.effective_center_y();
+        if (eff_cal.max_x - cx) < 40.0 || (cx - eff_cal.min_x) < 40.0 {
+            eff_cal.min_x = 0.0;
+            eff_cal.max_x = 255.0;
+        }
+        if (eff_cal.max_y - cy) < 40.0 || (cy - eff_cal.min_y) < 40.0 {
+            eff_cal.min_y = 0.0;
+            eff_cal.max_y = 255.0;
+        }
+        Self {
+            side,
+            phase: ModuleProbePhase::IdleNoise,
+            cal: eff_cal,
+            idle_target: 400,
+            idle_count: 0,
+            idle_elapsed_s: 0.0,
+            idle_sum_x: 0.0,
+            idle_sum_y: 0.0,
+            idle_min_x: 255,
+            idle_max_x: 0,
+            idle_min_y: 255,
+            idle_max_y: 0,
+            prev_idle: None,
+            idle_diff_sq_sum: 0.0,
+            sector_max: [0.0; RIM_CAL_SECTORS],
+            release_count: 0,
+            release_target: 2,
+            rel_prev_r: 0.0,
+            rel_peak_r: 0.0,
+            rel_peak_sign_x: 0.0,
+            rel_peak_sign_y: 0.0,
+            rel_armed: false,
+            rel_elapsed_since_drop_s: 0.0,
+            rel_watching_rebound: false,
+            rel_crossing_watch_s: 0.0,
+            rel_peak_vel_acc: 0.0,
+            rebound_sum_pct: 0.0,
+            return_vel_max: 0.0,
+        }
+    }
+
+    fn reset_idle_capture(&mut self) {
+        self.idle_count = 0;
+        self.idle_elapsed_s = 0.0;
+        self.idle_sum_x = 0.0;
+        self.idle_sum_y = 0.0;
+        self.idle_min_x = 255;
+        self.idle_max_x = 0;
+        self.idle_min_y = 255;
+        self.idle_max_y = 0;
+        self.prev_idle = None;
+        self.idle_diff_sq_sum = 0.0;
+    }
+
+    fn idle_metrics(&self) -> (f64, f64) {
+        let rms = if self.idle_count > 1 {
+            (self.idle_diff_sq_sum / ((self.idle_count - 1) as f64 * 2.0)).sqrt()
+        } else {
+            0.0
+        };
+        let span = if self.idle_count > 0 {
+            ((self.idle_max_x.saturating_sub(self.idle_min_x)) as f64)
+                .max((self.idle_max_y.saturating_sub(self.idle_min_y)) as f64)
+        } else {
+            0.0
+        };
+        (rms, span)
+    }
+
+    fn diag_error_pct(&self) -> f64 {
+        let mut card_sum = 0.0;
+        let mut card_cnt = 0usize;
+        let mut diag_sum = 0.0;
+        let mut diag_cnt = 0usize;
+        for (i, &val) in self.sector_max.iter().enumerate() {
+            if val < 0.65 {
+                continue;
+            }
+            let deg = (i as f64 + 0.5) * 5.0;
+            let mod90 = deg.rem_euclid(90.0);
+            if mod90 <= 12.5 || mod90 >= 77.5 {
+                card_sum += val;
+                card_cnt += 1;
+            } else if (mod90 - 45.0).abs() <= 12.5 {
+                diag_sum += val;
+                diag_cnt += 1;
+            }
+        }
+        if card_cnt == 0 || diag_cnt == 0 {
+            return 0.0;
+        }
+        let mc = card_sum / card_cnt as f64;
+        let md = diag_sum / diag_cnt as f64;
+        if mc <= 1e-6 {
+            0.0
+        } else {
+            ((md - mc) / mc) * 100.0
+        }
+    }
+
+    pub fn push_sample(&mut self, rx: u8, ry: u8, dt_secs: f64) {
+        let dt = dt_secs.clamp(0.0001, 0.05);
+        match self.phase {
+            ModuleProbePhase::IdleNoise => {
+                let fx = rx as f64;
+                let fy = ry as f64;
+                if self.idle_count > 0 {
+                    let mean_x = self.idle_sum_x / self.idle_count as f64;
+                    let mean_y = self.idle_sum_y / self.idle_count as f64;
+                    if (fx - mean_x).hypot(fy - mean_y) > 4.0 {
+                        self.reset_idle_capture();
+                        return;
+                    }
+                }
+                if let Some((px, py)) = self.prev_idle {
+                    let dx = fx - px as f64;
+                    let dy = fy - py as f64;
+                    self.idle_diff_sq_sum += dx * dx + dy * dy;
+                }
+                self.prev_idle = Some((rx, ry));
+                self.idle_count += 1;
+                self.idle_elapsed_s += dt;
+                self.idle_sum_x += fx;
+                self.idle_sum_y += fy;
+                self.idle_min_x = self.idle_min_x.min(rx);
+                self.idle_max_x = self.idle_max_x.max(rx);
+                self.idle_min_y = self.idle_min_y.min(ry);
+                self.idle_max_y = self.idle_max_y.max(ry);
+
+                if self.idle_count >= self.idle_target && self.idle_elapsed_s >= 0.80 {
+                    self.phase = ModuleProbePhase::DiagonalSweep;
+                }
+            }
+            ModuleProbePhase::DiagonalSweep => {
+                let nx = normalize_axis(
+                    rx as f64,
+                    self.cal.effective_center_x(),
+                    self.cal.min_x,
+                    self.cal.max_x,
+                );
+                let ny = normalize_axis(
+                    ry as f64,
+                    self.cal.effective_center_y(),
+                    self.cal.min_y,
+                    self.cal.max_y,
+                );
+                let r = nx.hypot(ny);
+                if r >= 0.65 {
+                    let deg = ny.atan2(nx).to_degrees().rem_euclid(360.0);
+                    let idx =
+                        (deg / (360.0 / RIM_CAL_SECTORS as f64)).floor() as usize % RIM_CAL_SECTORS;
+                    if r > self.sector_max[idx] {
+                        self.sector_max[idx] = r;
+                    }
+                }
+                let covered = self.sector_max.iter().filter(|&&v| v >= 0.65).count();
+                if covered >= 56 {
+                    self.phase = ModuleProbePhase::ReleaseSnapback;
+                }
+            }
+            ModuleProbePhase::ReleaseSnapback => {
+                let nx = normalize_axis(
+                    rx as f64,
+                    self.cal.effective_center_x(),
+                    self.cal.min_x,
+                    self.cal.max_x,
+                );
+                let ny = normalize_axis(
+                    ry as f64,
+                    self.cal.effective_center_y(),
+                    self.cal.min_y,
+                    self.cal.max_y,
+                );
+                let r = nx.hypot(ny);
+                let vel = (self.rel_prev_r - r) / dt;
+
+                if self.rel_watching_rebound {
+                    self.rel_crossing_watch_s += dt;
+                    let opp = -(nx * self.rel_peak_sign_x + ny * self.rel_peak_sign_y);
+                    if opp > self.rel_peak_r {
+                        self.rel_peak_r = opp;
+                    }
+                    if self.rel_crossing_watch_s >= 0.035
+                        || (r <= 0.05 && self.rel_crossing_watch_s >= 0.020)
+                        || r >= 0.45
+                    {
+                        let rebound = (self.rel_peak_r.max(0.0)) * 100.0;
+                        self.rebound_sum_pct += rebound;
+                        self.return_vel_max = self.return_vel_max.max(self.rel_peak_vel_acc);
+                        self.release_count += 1;
+                        self.rel_watching_rebound = false;
+                        if r >= 0.65 {
+                            self.rel_armed = true;
+                            self.rel_elapsed_since_drop_s = 0.0;
+                            self.rel_peak_vel_acc = 0.0;
+                            self.rel_peak_sign_x = nx / r;
+                            self.rel_peak_sign_y = ny / r;
+                        } else {
+                            self.rel_armed = false;
+                        }
+                        if self.release_count >= self.release_target {
+                            self.phase = ModuleProbePhase::Done;
+                        }
+                    }
+                } else if r >= 0.65 {
+                    self.rel_armed = true;
+                    self.rel_elapsed_since_drop_s = 0.0;
+                    self.rel_peak_vel_acc = 0.0;
+                    if r > 1e-6 {
+                        self.rel_peak_sign_x = nx / r;
+                        self.rel_peak_sign_y = ny / r;
+                    }
+                } else if self.rel_armed {
+                    self.rel_elapsed_since_drop_s += dt;
+                    if vel > self.rel_peak_vel_acc {
+                        self.rel_peak_vel_acc = vel;
+                    }
+                    if r <= 0.15 && self.rel_elapsed_since_drop_s <= 0.080 && self.rel_peak_vel_acc >= 4.0 {
+                        self.rel_watching_rebound = true;
+                        self.rel_crossing_watch_s = 0.0;
+                        self.rel_peak_r = -(nx * self.rel_peak_sign_x + ny * self.rel_peak_sign_y).min(0.0);
+                    } else if self.rel_elapsed_since_drop_s > 0.120 {
+                        self.rel_armed = false;
+                    }
+                }
+                self.rel_prev_r = r;
+            }
+            ModuleProbePhase::Idle | ModuleProbePhase::Done => {}
+        }
+    }
+
+    pub fn advance(&mut self) {
+        self.phase = match self.phase {
+            ModuleProbePhase::Idle => ModuleProbePhase::IdleNoise,
+            ModuleProbePhase::IdleNoise => ModuleProbePhase::DiagonalSweep,
+            ModuleProbePhase::DiagonalSweep => ModuleProbePhase::ReleaseSnapback,
+            ModuleProbePhase::ReleaseSnapback | ModuleProbePhase::Done => ModuleProbePhase::Done,
+        };
+    }
+
+    pub fn snapshot(&self) -> ModuleProbeSnapshot {
+        let (idle_rms, drift_span) = self.idle_metrics();
+        let covered = self.sector_max.iter().filter(|&&v| v >= 0.65).count();
+        let rebound_avg = if self.release_count > 0 {
+            self.rebound_sum_pct / self.release_count as f64
+        } else {
+            0.0
+        };
+        ModuleProbeSnapshot {
+            active_side: Some(self.side),
+            phase: self.phase,
+            idle_progress: (self.idle_count as f64 / self.idle_target as f64).min(1.0),
+            sweep_coverage_pct: (covered as f64 / RIM_CAL_SECTORS as f64) * 100.0,
+            release_count: self.release_count,
+            release_target: self.release_target,
+            idle_rms_lsb: idle_rms,
+            drift_span_lsb: drift_span,
+            diag_err_pct: self.diag_error_pct(),
+            rebound_pct: rebound_avg,
+            return_vel_max: self.return_vel_max,
+        }
+    }
+
+    pub fn finalize(self) -> Result<ModuleProbeResult, String> {
+        let covered_sectors = self.sector_max.iter().filter(|&&v| v >= 0.65).count();
+        if self.idle_count < 30 && covered_sectors < 16 && self.release_count == 0 {
+            return Err("Insufficient sensor samples collected — let Step 1 sample idle noise cleanly before finishing.".to_string());
+        }
+        if covered_sectors < 8 && self.release_count == 0 {
+            return Err("Insufficient sweep or flick data — sweep around the 45° diagonal ring or flick before finishing.".to_string());
+        }
+        let (idle_rms, drift_span) = self.idle_metrics();
+        let diag_err = self.diag_error_pct();
+        let rebound_avg = if self.release_count > 0 {
+            self.rebound_sum_pct / self.release_count as f64
+        } else {
+            6.5
+        };
+        let vel_max = if self.release_count > 0 {
+            self.return_vel_max
+        } else {
+            18.0
+        };
+        let (recommended_kind, confidence_pct, reason) =
+            classify_module_signature(idle_rms, diag_err, rebound_avg, vel_max);
+        let custom_config =
+            build_custom_from_probe(idle_rms, diag_err, rebound_avg, drift_span, recommended_kind);
+        Ok(ModuleProbeResult {
+            side: self.side,
+            recommended_kind,
+            confidence_pct,
+            reason,
+            idle_rms_lsb: idle_rms,
+            drift_span_lsb: drift_span,
+            diag_err_pct: diag_err,
+            rebound_pct: rebound_avg,
+            return_vel_max: vel_max,
+            custom_config,
+        })
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TelemetryFrame {
     pub connected: bool,
@@ -477,6 +968,16 @@ pub struct TelemetryFrame {
     pub raw_buttons: u16,
     #[serde(default)]
     pub raw_special: u8,
+    #[serde(default)]
+    pub left_hw_drift_lsb: [f64; 2],
+    #[serde(default)]
+    pub right_hw_drift_lsb: [f64; 2],
+    #[serde(default)]
+    pub effective_phase_lead_ms: f64,
+    #[serde(default)]
+    pub virtual_16bit_active: bool,
+    #[serde(default)]
+    pub module_probe: ModuleProbeSnapshot,
     pub last_error: Option<String>,
 }
 
@@ -503,6 +1004,7 @@ struct UiEmitSig {
     lightbar: [u8; 3],
     connected: bool,
     polling_hz: u32,
+    probe_state_sig: u32,
 }
 
 #[inline]
@@ -520,6 +1022,7 @@ fn ui_significant_change(prev: Option<&UiEmitSig>, next: &UiEmitSig) -> bool {
         || p.out_ry != next.out_ry
         || p.out_l2 != next.out_l2
         || p.out_r2 != next.out_r2
+        || p.probe_state_sig != next.probe_state_sig
         || p.l2.abs_diff(next.l2) >= 2
         || p.r2.abs_diff(next.r2) >= 2
     {
@@ -777,6 +1280,7 @@ pub struct RouterState {
     pub recent_raw_samples: VecDeque<(u8, u8, u8, u8)>,
     pub calibration_session: Option<CalibrationSession>,
     pub gyro_calibration_session: Option<GyroCalibrationSession>,
+    pub module_probe: Option<ModuleProbeSession>,
     pub suspend_hid_until: Option<Instant>,
     pub latest_telemetry: TelemetryFrame,
 }
@@ -828,6 +1332,11 @@ impl RouterState {
                 lightbar_rgb,
                 raw_buttons: 0x0008,
                 raw_special: 0,
+                left_hw_drift_lsb: [0.0, 0.0],
+                right_hw_drift_lsb: [0.0, 0.0],
+                effective_phase_lead_ms: 0.0,
+                virtual_16bit_active: active_low_latency_init(&store),
+                module_probe: ModuleProbeSnapshot::default(),
                 last_error: None,
             },
             store,
@@ -850,6 +1359,7 @@ impl RouterState {
             recent_raw_samples: VecDeque::with_capacity(256),
             calibration_session: None,
             gyro_calibration_session: None,
+            module_probe: None,
             suspend_hid_until: None,
         }
     }
@@ -861,6 +1371,10 @@ impl RouterState {
     pub fn persist_store(&self) -> Result<(), String> {
         save_to_path(&self.store_path, &self.store)
     }
+}
+
+fn active_low_latency_init(store: &ProfileStore) -> bool {
+    store.hardware_modules.low_latency_8k_16bit
 }
 
 pub fn check_hidhide_installed() -> bool {
@@ -1195,12 +1709,11 @@ pub fn is_duplicate_mcu_sample(prev: Option<&DualSenseInput>, next: &DualSenseIn
         && p.ds4_special == next.ds4_special
 }
 
-/// Submits digital button/trigger edges with zero delay while pacing analog-only updates to >=350 us (~2850 Hz ceiling)
-/// so 1000 Hz USB SOF jitter never drops frames while 4000-8000 Hz overclock never floods ViGEmBus kernel IOCTLs.
-pub fn should_submit_vigem_report(
+pub fn should_submit_vigem_report_with_gap(
     prev: Option<&DS4Report>,
     next: &DS4Report,
     elapsed_since_submit: Duration,
+    min_analog_gap: Duration,
 ) -> bool {
     match prev {
         None => true,
@@ -1213,8 +1726,17 @@ pub fn should_submit_vigem_report(
         {
             true
         }
-        Some(_) => elapsed_since_submit >= Duration::from_micros(350),
+        Some(_) => elapsed_since_submit >= min_analog_gap,
     }
+}
+
+/// Submits digital button/trigger edges with zero delay while pacing analog-only updates cleanly.
+pub fn should_submit_vigem_report(
+    prev: Option<&DS4Report>,
+    next: &DS4Report,
+    elapsed_since_submit: Duration,
+) -> bool {
+    should_submit_vigem_report_with_gap(prev, next, elapsed_since_submit, Duration::from_micros(350))
 }
 
 /// Applies triggers strictly to DS4 L2/R2 bits (0x0400/0x0800) & analog bytes.
@@ -1234,11 +1756,13 @@ pub fn apply_triggers(
 }
 
 /// Fuses gyro stick deflection into post-DSP Right Stick output & updates quantized DS4 u8 bytes.
-pub fn apply_right_gyro_fusion(
+pub fn apply_right_gyro_fusion_with_mode(
     right_cfg: &StickConfig,
     gyro_cfg: &GyroConfig,
     right_out: &mut StickOutput,
     gyro_out: &GyroOutput,
+    low_latency: bool,
+    filter: &mut StickFilterState,
 ) {
     if !gyro_out.active || gyro_out.route_mode != GyroOutputMode::StickFusion {
         return;
@@ -1251,13 +1775,51 @@ pub fn apply_right_gyro_fusion(
         gyro_cfg.stick_blend_mode,
         gyro_cfg.stick_anti_deadzone,
     );
-    let qx = quantize_norm(fx, right_cfg.quantization_bits);
-    let qy = quantize_norm(fy, right_cfg.quantization_bits);
+    let (qx, qy) = if low_latency && right_cfg.quantization_bits.is_some_and(|b| b < 16) {
+        (fx.clamp(-1.0, 1.0), fy.clamp(-1.0, 1.0))
+    } else {
+        (
+            quantize_norm(fx, right_cfg.quantization_bits),
+            quantize_norm(fy, right_cfg.quantization_bits),
+        )
+    };
     right_out.out_norm_x = qx;
     right_out.out_norm_y = qy;
     right_out.r_final = qx.hypot(qy).min(1.0);
-    right_out.out_u8_x = denormalize_u8(qx);
-    right_out.out_u8_y = denormalize_u8(qy);
+
+    if low_latency {
+        let gyro_mag = gyro_out.rate_x_dps.hypot(gyro_out.rate_y_dps);
+        let gyro_active_x = gyro_out.stick_dx.abs() >= 0.0020 && gyro_mag >= 0.8;
+        let gyro_active_y = gyro_out.stick_dy.abs() >= 0.0020 && gyro_mag >= 0.8;
+        let stick_active_x = right_out.filtered_norm_x.abs() >= 0.0020 && right_out.stick_velocity >= 0.25;
+        let stick_active_y = right_out.filtered_norm_y.abs() >= 0.0020 && right_out.stick_velocity >= 0.25;
+
+        right_out.out_u8_x = if qx.abs() >= 1e-6 && (stick_active_x || gyro_active_x) {
+            denormalize_u8_sub_lsb(qx, &mut filter.sub_lsb_rem_x)
+        } else {
+            filter.sub_lsb_rem_x = 0.0;
+            denormalize_u8(qx)
+        };
+        right_out.out_u8_y = if qy.abs() >= 1e-6 && (stick_active_y || gyro_active_y) {
+            denormalize_u8_sub_lsb(qy, &mut filter.sub_lsb_rem_y)
+        } else {
+            filter.sub_lsb_rem_y = 0.0;
+            denormalize_u8(qy)
+        };
+    } else {
+        right_out.out_u8_x = denormalize_u8(qx);
+        right_out.out_u8_y = denormalize_u8(qy);
+    }
+}
+
+pub fn apply_right_gyro_fusion(
+    right_cfg: &StickConfig,
+    gyro_cfg: &GyroConfig,
+    right_out: &mut StickOutput,
+    gyro_out: &GyroOutput,
+) {
+    let mut dummy = StickFilterState::default();
+    apply_right_gyro_fusion_with_mode(right_cfg, gyro_cfg, right_out, gyro_out, false, &mut dummy);
 }
 
 /// Guards Win32 SendInput mouse deltas strictly to connected physical DualSense IMU frames.
@@ -1431,12 +1993,10 @@ pub fn spawn_engine_thread(app: AppHandle, state: Arc<Mutex<RouterState>>) {
             let mut buf = [0u8; 128];
             let mut pkt_batch: Vec<DualSenseInput> = Vec::with_capacity(64);
             let mut cached_rev: u64 = 0;
-            let mut cached_profile: ProfileState = state
-                .lock()
-                .unwrap_or_else(|p| p.into_inner())
-                .store
-                .active()
-                .clone();
+            let (mut cached_profile, mut cached_hw_mods) = {
+                let g = state.lock().unwrap_or_else(|p| p.into_inner());
+                (g.store.active().clone(), g.store.hardware_modules.clone())
+            };
 
             let mut was_usb_suspended = false;
             loop {
@@ -1455,6 +2015,7 @@ pub fn spawn_engine_thread(app: AppHandle, state: Arc<Mutex<RouterState>>) {
                     let mut guard = state.lock().unwrap_or_else(|p| p.into_inner());
                     if guard.config_revision != cached_rev {
                         cached_profile = guard.store.active().clone();
+                        cached_hw_mods = guard.store.hardware_modules.clone();
                         cached_rev = guard.config_revision;
                     }
                     let reset_req = guard.reset_filter_req;
@@ -1619,10 +2180,13 @@ pub fn spawn_engine_thread(app: AppHandle, state: Arc<Mutex<RouterState>>) {
 
                 let mut cal_or_gcal_active = gcal_active;
                 if let Ok(g) = state.try_lock() {
-                    if g.calibration_session.is_some() {
+                    if g.calibration_session.is_some() || g.module_probe.is_some() {
                         cal_or_gcal_active = true;
                     }
                 }
+                let low_latency_cfg = LowLatencyConfig {
+                    enabled: cached_hw_mods.low_latency_8k_16bit,
+                };
                 let passthrough_eco_idle = matches!(desired_mode, OutputMode::NativePassThrough)
                     && !ui_active
                     && !cal_or_gcal_active
@@ -1845,6 +2409,13 @@ pub fn spawn_engine_thread(app: AppHandle, state: Arc<Mutex<RouterState>>) {
                                             };
                                             sess.push_sample(cx, cy);
                                         }
+                                        if let Some(ref mut mprobe) = guard.module_probe {
+                                            let (px, py) = match mprobe.side {
+                                                StickSide::Left => (pkt.lx, pkt.ly),
+                                                StickSide::Right => (pkt.rx, pkt.ry),
+                                            };
+                                            mprobe.push_sample(px, py, sample_dt);
+                                        }
                                         if pkt.has_imu && gcal_active {
                                             let raw_gyro_dps = imu_cal.calibrated_gyro_dps(pkt.raw_gyro);
                                             if let Some(ref mut gcal) = guard.gyro_calibration_session {
@@ -1861,19 +2432,25 @@ pub fn spawn_engine_thread(app: AppHandle, state: Arc<Mutex<RouterState>>) {
                                     }
                                 }
 
-                                last_left_out = left_cfg.process_with_filter(
+                                last_left_out = left_cfg.process_with_hardware(
                                     pkt.lx,
                                     pkt.ly,
                                     Some(&mut left_filter),
                                     sample_dt,
+                                    false,
+                                    false,
+                                    &cached_hw_mods.left,
+                                    &low_latency_cfg,
                                 );
-                                last_right_out = right_cfg.process_with_context(
+                                last_right_out = right_cfg.process_with_hardware(
                                     pkt.rx,
                                     pkt.ry,
                                     Some(&mut right_filter),
                                     sample_dt,
                                     ads_active,
                                     fire_active,
+                                    &cached_hw_mods.right,
+                                    &low_latency_cfg,
                                 );
                                 if pkt.has_imu && gyro_cfg.enabled {
                                     if let Some(c) = finished_gyro_cal {
@@ -1889,11 +2466,13 @@ pub fn spawn_engine_thread(app: AppHandle, state: Arc<Mutex<RouterState>>) {
                                             fire_active,
                                             touchpad_held,
                                         );
-                                        apply_right_gyro_fusion(
+                                        apply_right_gyro_fusion_with_mode(
                                             right_cfg,
                                             &next,
                                             &mut last_right_out,
                                             &last_gyro_out,
+                                            cached_hw_mods.low_latency_8k_16bit,
+                                            &mut right_filter,
                                         );
                                     } else {
                                         last_gyro_out = gyro_proc.process(
@@ -1906,11 +2485,13 @@ pub fn spawn_engine_thread(app: AppHandle, state: Arc<Mutex<RouterState>>) {
                                             fire_active,
                                             touchpad_held,
                                         );
-                                        apply_right_gyro_fusion(
+                                        apply_right_gyro_fusion_with_mode(
                                             right_cfg,
                                             gyro_cfg,
                                             &mut last_right_out,
                                             &last_gyro_out,
+                                            cached_hw_mods.low_latency_8k_16bit,
+                                            &mut right_filter,
                                         );
                                     }
                                     batch_mouse_dx += last_gyro_out.mouse_dx;
@@ -1985,6 +2566,13 @@ pub fn spawn_engine_thread(app: AppHandle, state: Arc<Mutex<RouterState>>) {
                                 };
                                 sess.push_sample(cx, cy);
                             }
+                            if let Some(ref mut mprobe) = guard.module_probe {
+                                let (px, py) = match mprobe.side {
+                                    StickSide::Left => (input.lx, input.ly),
+                                    StickSide::Right => (input.rx, input.ry),
+                                };
+                                mprobe.push_sample(px, py, sim_dt_secs);
+                            }
                             let mut finished_sim_cal: Option<GyroCalibration> = None;
                             if gcal_active {
                                 if let Some(ref mut gcal) = guard.gyro_calibration_session {
@@ -2008,19 +2596,25 @@ pub fn spawn_engine_thread(app: AppHandle, state: Arc<Mutex<RouterState>>) {
                         last_r2_out = right_trig_cfg.process_dt(input.r2, &mut r2_state, sim_dt_ms);
                         let ads_active = last_l1_out.held_pressed || last_l2_out.held_actuated;
                         let fire_active = last_r1_out.held_pressed || last_r2_out.held_actuated;
-                        last_left_out = left_cfg.process_with_filter(
+                        last_left_out = left_cfg.process_with_hardware(
                             input.lx,
                             input.ly,
                             Some(&mut left_filter),
                             sim_dt_secs,
+                            false,
+                            false,
+                            &cached_hw_mods.left,
+                            &low_latency_cfg,
                         );
-                        last_right_out = right_cfg.process_with_context(
+                        last_right_out = right_cfg.process_with_hardware(
                             input.rx,
                             input.ry,
                             Some(&mut right_filter),
                             sim_dt_secs,
                             ads_active,
                             fire_active,
+                            &cached_hw_mods.right,
+                            &low_latency_cfg,
                         );
                         if gyro_cfg.enabled {
                             last_gyro_out = gyro_proc.process_dps(
@@ -2032,7 +2626,14 @@ pub fn spawn_engine_thread(app: AppHandle, state: Arc<Mutex<RouterState>>) {
                                 fire_active,
                                 false,
                             );
-                            apply_right_gyro_fusion(right_cfg, gyro_cfg, &mut last_right_out, &last_gyro_out);
+                            apply_right_gyro_fusion_with_mode(
+                                right_cfg,
+                                gyro_cfg,
+                                &mut last_right_out,
+                                &last_gyro_out,
+                                cached_hw_mods.low_latency_8k_16bit,
+                                &mut right_filter,
+                            );
                         } else if last_gyro_out.active {
                             last_gyro_out = GyroOutput::default();
                         }
@@ -2067,10 +2668,16 @@ pub fn spawn_engine_thread(app: AppHandle, state: Arc<Mutex<RouterState>>) {
                             trigger_l: out_l2,
                             trigger_r: out_r2,
                         };
-                        if should_submit_vigem_report(
+                        let min_vigem_gap = if cached_hw_mods.low_latency_8k_16bit {
+                            Duration::from_micros(125)
+                        } else {
+                            Duration::from_micros(350)
+                        };
+                        if should_submit_vigem_report_with_gap(
                             last_sent_report.as_ref(),
                             &report,
                             last_vigem_submit.elapsed(),
+                            min_vigem_gap,
                         ) {
                             if let Err(e) = target.update(&report) {
                                 last_error = Some(format!("DS4 submit error: {e:?}"));
@@ -2150,6 +2757,23 @@ pub fn spawn_engine_thread(app: AppHandle, state: Arc<Mutex<RouterState>>) {
 
                 let ui_special =
                     (input.ds4_special & 0x03) | if input.mute_pressed { 0x04 } else { 0x00 };
+                let (cal_snap, gcal_snap, mprobe_snap, probe_sig) = state
+                    .try_lock()
+                    .ok()
+                    .map(|g| {
+                        let msnap = g.module_probe.as_ref().map(|m| m.snapshot()).unwrap_or_default();
+                        let psig = ((msnap.phase as u32) << 24)
+                            | (((msnap.idle_progress * 100.0) as u32) << 12)
+                            | ((msnap.release_count as u32) << 8)
+                            | ((msnap.sweep_coverage_pct as u32) & 0xFF);
+                        (
+                            g.calibration_session.as_ref().map(|s| s.snapshot()).unwrap_or_default(),
+                            g.gyro_calibration_session.as_ref().map(|s| s.snapshot()).unwrap_or_default(),
+                            msnap,
+                            psig,
+                        )
+                    })
+                    .unwrap_or_default();
                 let ui_sig = UiEmitSig {
                     lx: input.lx,
                     ly: input.ly,
@@ -2168,6 +2792,7 @@ pub fn spawn_engine_thread(app: AppHandle, state: Arc<Mutex<RouterState>>) {
                     lightbar: lightbar_rgb,
                     connected,
                     polling_hz: measured_hz,
+                    probe_state_sig: probe_sig,
                 };
                 let has_waves = !left_wave_buf.is_empty() || !right_wave_buf.is_empty();
                 let ui_changed =
@@ -2182,16 +2807,6 @@ pub fn spawn_engine_thread(app: AppHandle, state: Arc<Mutex<RouterState>>) {
                 ) {
                     last_ui_emit = Instant::now();
                     last_ui_sig = Some(ui_sig);
-                    let (cal_snap, gcal_snap) = state
-                        .lock()
-                        .ok()
-                        .map(|g| {
-                            (
-                                g.calibration_session.as_ref().map(|s| s.snapshot()).unwrap_or_default(),
-                                g.gyro_calibration_session.as_ref().map(|s| s.snapshot()).unwrap_or_default(),
-                            )
-                        })
-                        .unwrap_or_default();
                     let final_dev_name = if connected {
                         active_dev
                             .as_ref()
@@ -2200,6 +2815,8 @@ pub fn spawn_engine_thread(app: AppHandle, state: Arc<Mutex<RouterState>>) {
                     } else {
                         "Interactive Preview"
                     };
+                    let l_drift = left_filter.hardware.drift_lsb();
+                    let r_drift = right_filter.hardware.drift_lsb();
                     let frame = TelemetryFrame {
                         connected,
                         transport: transport_label,
@@ -2232,6 +2849,11 @@ pub fn spawn_engine_thread(app: AppHandle, state: Arc<Mutex<RouterState>>) {
                         lightbar_rgb,
                         raw_buttons: input.ds4_buttons,
                         raw_special: ui_special,
+                        left_hw_drift_lsb: [l_drift.0, l_drift.1],
+                        right_hw_drift_lsb: [r_drift.0, r_drift.1],
+                        effective_phase_lead_ms: right_filter.hardware.last_phase_lead_ms(),
+                        virtual_16bit_active: cached_hw_mods.low_latency_8k_16bit,
+                        module_probe: mprobe_snap,
                         last_error,
                     };
                     if let Ok(mut guard) = state.try_lock() {
@@ -2265,6 +2887,7 @@ mod tests {
             lx: 128, ly: 128, rx: 128, ry: 128, l2: 0, r2: 0,
             out_lx: 128, out_ly: 128, out_rx: 128, out_ry: 128, out_l2: 0, out_r2: 0,
             buttons: 0x0008, special: 0, lightbar: [0; 3], connected: true, polling_hz: 1000,
+            probe_state_sig: 0,
         };
         let idle_noise = UiEmitSig { rx: 127, ..a };
         let active_move = UiEmitSig { rx: 130, out_rx: 130, ..a };
@@ -2505,5 +3128,201 @@ mod tests {
             }
         }
         assert!(opened, "Expected live DualSense to open after HidHide whitelist; detected={detected_name:?}");
+    }
+
+    #[test]
+    fn vigem_report_pacing_honors_125us_low_latency_floor_and_skips_identical() {
+        let base = DS4Report {
+            thumb_lx: 128,
+            thumb_ly: 128,
+            thumb_rx: 128,
+            thumb_ry: 128,
+            buttons: 0x0008,
+            special: 0,
+            trigger_l: 0,
+            trigger_r: 0,
+        };
+        let step = DS4Report { thumb_rx: 129, ..base.clone() };
+        let btn = DS4Report { buttons: 0x0108, ..base.clone() };
+
+        assert!(!should_submit_vigem_report_with_gap(
+            Some(&base),
+            &step,
+            Duration::from_micros(100),
+            Duration::from_micros(125)
+        ));
+        assert!(should_submit_vigem_report_with_gap(
+            Some(&base),
+            &step,
+            Duration::from_micros(125),
+            Duration::from_micros(125)
+        ));
+        assert!(!should_submit_vigem_report_with_gap(
+            Some(&base),
+            &base,
+            Duration::from_micros(500),
+            Duration::from_micros(125)
+        ));
+        assert!(should_submit_vigem_report_with_gap(
+            Some(&base),
+            &btn,
+            Duration::from_micros(10),
+            Duration::from_micros(125)
+        ));
+    }
+
+    #[test]
+    fn gyro_stick_fusion_uses_sub_lsb_in_low_latency_without_idle_tremor_dither() {
+        let stick_cfg = StickConfig::default();
+        let gyro_cfg = crate::gyro::GyroConfig {
+            enabled: true,
+            output_mode: crate::gyro::GyroOutputMode::StickFusion,
+            stick_anti_deadzone: 0.0,
+            stick_blend_mode: crate::gyro::GyroStickBlend::Additive,
+            ..Default::default()
+        };
+
+        // Tremor below 0.8 deg/s & < 0.002 stick delta must stay strictly locked at 128
+        let mut tremor_filter = StickFilterState::default();
+        let mut tremor_stick = stick_cfg.process(128, 128);
+        let tremor_gyro = crate::gyro::GyroOutput {
+            active: true,
+            route_mode: crate::gyro::GyroOutputMode::StickFusion,
+            rate_x_dps: 0.3,
+            rate_y_dps: 0.4,
+            stick_dx: 0.001,
+            stick_dy: 0.0,
+            ..Default::default()
+        };
+        apply_right_gyro_fusion_with_mode(
+            &stick_cfg,
+            &gyro_cfg,
+            &mut tremor_stick,
+            &tremor_gyro,
+            true,
+            &mut tremor_filter,
+        );
+        assert_eq!(tremor_stick.out_u8_x, 128);
+        assert_eq!(tremor_filter.sub_lsb_rem_x, 0.0);
+
+        // Genuine micro-gyro motion (2.5 deg/s, stick_dx = 0.003) triggers fractional sub-LSB steps in low_latency
+        let mut active_filter = StickFilterState::default();
+        let active_gyro = crate::gyro::GyroOutput {
+            active: true,
+            route_mode: crate::gyro::GyroOutputMode::StickFusion,
+            rate_x_dps: 0.0,
+            rate_y_dps: 2.5,
+            stick_dx: 0.003,
+            stick_dy: 0.0,
+            ..Default::default()
+        };
+        let mut outputs = Vec::new();
+        for _ in 0..4 {
+            let mut st = stick_cfg.process(128, 128);
+            apply_right_gyro_fusion_with_mode(
+                &stick_cfg,
+                &gyro_cfg,
+                &mut st,
+                &active_gyro,
+                true,
+                &mut active_filter,
+            );
+            outputs.push(st.out_u8_x);
+        }
+        assert!(outputs.contains(&129), "expected fractional 128->129 accumulation, got {outputs:?}");
+    }
+
+    #[test]
+    fn module_probe_classifies_alps_pot_rs13_js13pro_and_synthesizes_custom() {
+        assert_eq!(
+            classify_module_signature(0.65, 0.5, 5.0, 14.0).0,
+            crate::dsp::AnalogModuleKind::AlpsPotOri
+        );
+        assert_eq!(
+            classify_module_signature(0.45, 3.1, 6.0, 14.0).0,
+            crate::dsp::AnalogModuleKind::StandardHall
+        );
+        assert_eq!(
+            classify_module_signature(0.12, 1.8, 14.0, 30.0).0,
+            crate::dsp::AnalogModuleKind::GinfullRs13Tmr
+        );
+        assert_eq!(
+            classify_module_signature(0.08, 0.4, 5.0, 18.0).0,
+            crate::dsp::AnalogModuleKind::GulikitLinearTmr
+        );
+        assert_eq!(
+            classify_module_signature(0.10, -2.0, 5.0, 18.0).0,
+            crate::dsp::AnalogModuleKind::AknesHallPiV7
+        );
+        assert_eq!(
+            classify_module_signature(0.10, -2.2, 8.8, 22.0).0,
+            crate::dsp::AnalogModuleKind::KsilverJs13ProPlus
+        );
+
+        let custom = build_custom_from_probe(
+            0.55,
+            2.4,
+            12.0,
+            1.6,
+            crate::dsp::AnalogModuleKind::AlpsPotOri,
+        );
+        assert_eq!(custom.kind, crate::dsp::AnalogModuleKind::Custom);
+        assert!(custom.diagonal_balance >= -0.12 && custom.diagonal_balance <= 0.12);
+        assert!(custom.idle_noise_lsb > 0.5);
+        assert!(custom.spring_recoil_damping > 1.1);
+        assert!(custom.drift_track_lsb >= 0.6);
+    }
+
+    #[test]
+    fn module_probe_session_resets_idle_on_bump_and_advances_cleanly() {
+        let cal = StickCalibration::default();
+        let mut sess = ModuleProbeSession::start(StickSide::Right, cal);
+        assert_eq!(sess.phase, ModuleProbePhase::IdleNoise);
+
+        // Simulate accidental bump after initial clean samples -> resets counter
+        for _ in 0..30 {
+            sess.push_sample(128, 128, 0.002);
+        }
+        sess.push_sample(165, 128, 0.002);
+        assert_eq!(sess.snapshot().idle_progress, 0.0);
+
+        // Feed >= 400 clean idle frames across >= 800 ms with mild TMR noise (0.1 LSB)
+        for i in 0..420 {
+            let rx = if i % 20 == 0 { 129 } else { 128 };
+            sess.push_sample(rx, 128, 0.0022);
+        }
+        assert_eq!(sess.phase, ModuleProbePhase::DiagonalSweep);
+
+        // Cover >= 48 sectors around rim
+        for i in 0..72 {
+            let rad = ((i as f64 + 0.5) * 5.0).to_radians();
+            let r = 0.96;
+            let rx = (128.0 + r * 124.0 * rad.cos()).clamp(0.0, 255.0) as u8;
+            let ry = (128.0 + r * 124.0 * rad.sin()).clamp(0.0, 255.0) as u8;
+            sess.push_sample(rx, ry, 0.025);
+        }
+        assert_eq!(sess.phase, ModuleProbePhase::ReleaseSnapback);
+
+        // 2 flick-and-release cycles cleanly reaching edge (>=0.65) and releasing back <= 0.15
+        for _ in 0..2 {
+            for &rx in &[235_u8, 220, 180, 145, 126, 128, 128, 128, 128, 128] {
+                sess.push_sample(rx, 128, 0.004);
+            }
+        }
+        assert_eq!(sess.phase, ModuleProbePhase::Done);
+        let res = sess.finalize().expect("valid probe result");
+        assert!(res.idle_rms_lsb >= 0.0 && res.confidence_pct >= 55);
+    }
+
+    #[test]
+    fn module_probe_finalize_rejects_insufficient_samples() {
+        let mut sess = ModuleProbeSession::start(StickSide::Right, StickCalibration::default());
+        for _ in 0..5 {
+            sess.push_sample(128, 128, 0.001);
+        }
+        assert!(
+            sess.finalize().is_err(),
+            "empty/incomplete probe session must not report 80% fake GuliKit confidence"
+        );
     }
 }
