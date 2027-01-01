@@ -591,9 +591,9 @@ const recommendedPresetLabel = computed(() => {
           </span>
         </div>
         <div class="tel-cell">
-          <span class="tel-k">Phase Lead · ViGEm Pace</span>
+          <span class="tel-k">Phase Lead · ViGEm</span>
           <span class="tel-v" :style="{ color: config.low_latency_8k_16bit ? 'var(--ok)' : 'var(--muted)' }">
-            +{{ effPhaseLeadMs.toFixed(2) }} ms · {{ config.low_latency_8k_16bit ? "125 µs (8K)" : "350 µs" }}
+            +{{ effPhaseLeadMs.toFixed(2) }}ms · {{ config.low_latency_8k_16bit ? "8K (125µs)" : "Std" }}
           </span>
         </div>
       </div>
@@ -885,8 +885,8 @@ const recommendedPresetLabel = computed(() => {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 2px;
-  padding: 7px 9px;
+  gap: 1px;
+  padding: 5px 8px;
   border-radius: var(--radius-ctrl);
   background: var(--well);
   border: 1px solid var(--line);

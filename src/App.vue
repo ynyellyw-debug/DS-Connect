@@ -401,7 +401,7 @@ function moduleShortTagForSide(side: StickSide): string {
 
 const modulesNavTag = computed(() => {
   const r = moduleShortTagForSide("right");
-  return activeHardwareModules.value.low_latency_8k_16bit ? `${r} · 8K` : r;
+  return activeHardwareModules.value.low_latency_8k_16bit ? "16b · 8K" : r;
 });
 
 const lightbarNavTag = computed(() => {
