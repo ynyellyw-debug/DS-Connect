@@ -14,9 +14,11 @@ use tauri::State;
 
 use bumpers::BumperConfig;
 use dsp::{
-    builtin_presets, CurvePoint, CurvePreset, RcFilterConfig, SnapbackFilterConfig,
-    StickCalibration, StickConfig,
+    builtin_module_presets, builtin_presets, CurvePoint, CurvePreset, DualStickModuleConfig,
+    ModulePresetInfo, RcFilterConfig, SnapbackFilterConfig, StickCalibration, StickConfig,
 };
+#[cfg(test)]
+use dsp::AnalogModuleKind;
 use dualsense::LightbarConfig;
 use gyro::{
     builtin_gyro_presets, GyroCalibration, GyroCalibrationSession, GyroCalibrationSnapshot,
@@ -25,7 +27,8 @@ use gyro::{
 use profiles::RcFilterPreset;
 use router::{
     build_quick_profile, check_hidhide_installed, spawn_engine_thread, CalibrationSession,
-    CalibrationSnapshot, OutputMode, ProfileState, RouterState, StickSide, TelemetryFrame,
+    CalibrationSnapshot, ModuleProbeResult, ModuleProbeSession, ModuleProbeSnapshot, OutputMode,
+    ProfileState, RouterState, StickSide, TelemetryFrame,
 };
 use triggers::TriggerConfig;
 
@@ -40,6 +43,7 @@ struct StoreSnapshot {
     active_index: usize,
     profiles: Vec<ProfileState>,
     filter_presets: Vec<RcFilterPreset>,
+    hardware_modules: DualStickModuleConfig,
     storage_path: String,
 }
 
@@ -48,6 +52,7 @@ fn snapshot_from_guard(guard: &RouterState) -> StoreSnapshot {
         active_index: guard.store.active_index,
         profiles: guard.store.profiles.clone(),
         filter_presets: guard.store.filter_presets.clone(),
+        hardware_modules: guard.store.hardware_modules.clone(),
         storage_path: guard.store_path.to_string_lossy().into_owned(),
     }
 }
@@ -486,6 +491,7 @@ fn calibrate_center(state: State<AppState>, side: StickSide) -> Result<StickConf
         stick.calibration.neutral_trim_x = 0.0;
         stick.calibration.neutral_trim_y = 0.0;
         let updated = stick.clone();
+        guard.reset_filter_req = true;
         guard.bump_revision();
         (guard.store_path.clone(), guard.store.clone(), updated)
     };
@@ -525,6 +531,7 @@ fn finish_stick_calibration(state: State<AppState>) -> Result<StickConfig, Strin
         };
         stick.calibration = sess.apply_to(&stick.calibration);
         let updated = stick.clone();
+        guard.reset_filter_req = true;
         guard.bump_revision();
         (guard.store_path.clone(), guard.store.clone(), updated)
     };
@@ -549,11 +556,81 @@ fn reset_stick_calibration(state: State<AppState>, side: StickSide) -> Result<St
         };
         stick.calibration = StickCalibration::default();
         let updated = stick.clone();
+        guard.reset_filter_req = true;
         guard.bump_revision();
         (guard.store_path.clone(), guard.store.clone(), updated)
     };
     profiles::save_to_path(&path, &snapshot)?;
     Ok(updated)
+}
+
+#[tauri::command]
+fn list_analog_modules() -> Vec<ModulePresetInfo> {
+    builtin_module_presets()
+}
+
+#[tauri::command]
+fn update_hardware_modules(
+    state: State<AppState>,
+    mut config: DualStickModuleConfig,
+) -> Result<StoreSnapshot, String> {
+    config.sanitize_finite();
+    let (path, snapshot, ui_snap) = {
+        let mut guard = lock_state(&state.0);
+        guard.store.hardware_modules = config;
+        guard.force_ui_emit = true;
+        guard.reset_filter_req = true;
+        guard.bump_revision();
+        (
+            guard.store_path.clone(),
+            guard.store.clone(),
+            snapshot_from_guard(&guard),
+        )
+    };
+    profiles::save_to_path(&path, &snapshot)?;
+    Ok(ui_snap)
+}
+
+#[tauri::command]
+fn start_module_probe(state: State<AppState>, side: StickSide) -> ModuleProbeSnapshot {
+    let mut guard = lock_state(&state.0);
+    let cal = match side {
+        StickSide::Left => guard.store.active().left_stick.calibration.clone(),
+        StickSide::Right => guard.store.active().right_stick.calibration.clone(),
+    };
+    let sess = ModuleProbeSession::start(side, cal);
+    let snap = sess.snapshot();
+    guard.module_probe = Some(sess);
+    guard.force_ui_emit = true;
+    snap
+}
+
+#[tauri::command]
+fn advance_module_probe(state: State<AppState>) -> Option<ModuleProbeSnapshot> {
+    let mut guard = lock_state(&state.0);
+    let sess = guard.module_probe.as_mut()?;
+    sess.advance();
+    let snap = sess.snapshot();
+    guard.force_ui_emit = true;
+    Some(snap)
+}
+
+#[tauri::command]
+fn cancel_module_probe(state: State<AppState>) {
+    let mut guard = lock_state(&state.0);
+    guard.module_probe = None;
+    guard.force_ui_emit = true;
+}
+
+#[tauri::command]
+fn finish_module_probe(state: State<AppState>) -> Result<ModuleProbeResult, String> {
+    let mut guard = lock_state(&state.0);
+    let sess = guard
+        .module_probe
+        .take()
+        .ok_or_else(|| "No active module probe session".to_string())?;
+    guard.force_ui_emit = true;
+    sess.finalize()
 }
 
 #[tauri::command]
@@ -1015,6 +1092,12 @@ pub fn run() {
             finish_stick_calibration,
             cancel_stick_calibration,
             reset_stick_calibration,
+            list_analog_modules,
+            update_hardware_modules,
+            start_module_probe,
+            advance_module_probe,
+            cancel_module_probe,
+            finish_module_probe,
             set_simulated_stick,
             set_simulated_trigger,
             set_simulated_bumper,
@@ -1058,5 +1141,20 @@ mod tests {
         assert!(!is_allowed_navigation_url(&bad_ext));
         assert!(!is_allowed_navigation_url(&bad_file));
         assert!(!is_allowed_navigation_url(&bad_js));
+    }
+
+    #[test]
+    fn builtin_module_presets_cover_all_supported_hardware_modules() {
+        let presets = list_analog_modules();
+        assert_eq!(presets.len(), 6);
+        assert_eq!(presets[0].kind, AnalogModuleKind::GulikitLinearTmr);
+        assert!(presets.iter().any(|p| p.kind == AnalogModuleKind::AlpsPotOri));
+        assert!(presets.iter().any(|p| p.kind == AnalogModuleKind::KsilverJs13ProPlus));
+        assert!(presets.iter().any(|p| p.kind == AnalogModuleKind::AknesHallPiV7));
+        assert!(presets.iter().any(|p| p.kind == AnalogModuleKind::GinfullRs13Tmr));
+        assert!(presets.iter().any(|p| p.kind == AnalogModuleKind::StandardHall));
+
+        let snap = snapshot_from_guard(&RouterState::new(false, false));
+        assert!(snap.hardware_modules.low_latency_8k_16bit);
     }
 }
