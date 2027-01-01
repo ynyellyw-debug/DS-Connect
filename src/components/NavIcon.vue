@@ -7,6 +7,7 @@ defineProps<{
     | "bumpers"
     | "gyro"
     | "usb"
+    | "modules"
     | "lightbar"
     | "studio"
     | "check";
@@ -55,6 +56,11 @@ defineProps<{
     <template v-else-if="name === 'lightbar'">
       <path d="M4.5 9.5a3.5 3.5 0 1 1 7 0c0 1.4-.9 2.2-1.4 3H5.9c-.5-.8-1.4-1.6-1.4-3Z" />
       <path d="M6.2 14h3.6M8 1.5v1.3M2.8 4.2l1 .9M13.2 4.2l-1 .9" />
+    </template>
+    <template v-else-if="name === 'modules'">
+      <rect x="4" y="4" width="8" height="8" rx="1.5" />
+      <circle cx="8" cy="8" r="1.4" />
+      <path d="M6 2v2M10 2v2M6 12v2M10 12v2M2 6h2M2 10h2M12 6h2M12 10h2" />
     </template>
     <template v-else-if="name === 'studio'">
       <rect x="2.5" y="2.5" width="4.5" height="11" rx="1.2" />
