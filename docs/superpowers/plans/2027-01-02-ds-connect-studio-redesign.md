@@ -40,7 +40,7 @@
 - Modify: `ds5-connect/src/styles.css`
 - Modify: `ds5-connect/src/components/ValStepper.vue`
 - Modify: `ds5-connect/src/components/NavIcon.vue`
-- Test: `ds5-connect/tests/design-tokens.test.mjs`
+- Test: `ds5-connect/tests/design-tokens.test.ts`
 
 **Interfaces:**
 - Consumes: `DesignPreferences` (`ds5-connect/src/themes.ts`).
@@ -51,14 +51,14 @@
 
 - [ ] **Step 1: Write failing design-token & theme migration unit test**
 
-Create `ds5-connect/tests/design-tokens.test.mjs` importing compiled or stripped TypeScript from `src/themes.ts`:
+Create `ds5-connect/tests/design-tokens.test.ts` importing stripped TypeScript cleanly under Node v26:
 - Assert every `ThemeConcept` defines distinct `--text`, muted contrast helpers, and `recommend` values.
 - Assert migrating stored v2 JSON missing `typographyVoice` falls back cleanly to `"auto"`, and `TypographyVoiceMode` (`"auto" | "sans" | "mono"`) maps cleanly to `data-typo` (`concept.typoVoice` vs explicit override).
 - Assert `styles.css` defines `:root[data-lang="ja"]`, `"Noto Sans JP Variable"` inside both `--sans` and `--mono` Japanese overrides, `.ctrl-card`, and zero `!important` on glow/backdrop rules.
 
 - [ ] **Step 2: Run test to verify it fails**
 
-Run: `node --test 'd:\Web Project\Gamesir to DS5\ds5-connect\tests\design-tokens.test.mjs'`
+Run: `node --test 'd:\Web Project\Gamesir to DS5\ds5-connect\tests\design-tokens.test.ts'`
 Expected: FAIL (`typographyVoice` not on `DEFAULT_DESIGN_PREFS` / missing `:root[data-lang="ja"]`).
 
 - [ ] **Step 3: Install bundled font packages cleanly**
@@ -81,13 +81,13 @@ Verify all 3 resolve under `node_modules/@fontsource-variable/*`.
 - [ ] **Step 6: Verify unit test and TypeScript/Vite build pass**
 
 Run:
-- `node --test 'd:\Web Project\Gamesir to DS5\ds5-connect\tests\design-tokens.test.mjs'`
+- `node --test 'd:\Web Project\Gamesir to DS5\ds5-connect\tests\design-tokens.test.ts'`
 - `Push-Location 'd:\Web Project\Gamesir to DS5\ds5-connect'; npm.cmd run build; Pop-Location`
 Expected: PASS, WOFF2 font assets emitted in `dist/assets/`, zero TS errors.
 
 - [ ] **Step 7: Commit Task 1 files by path**
 
-Commit `package.json`, `package-lock.json`, `index.html`, `src/main.ts`, `src/themes.ts`, `src/styles.css`, `src/components/ValStepper.vue`, `src/components/NavIcon.vue`, `tests/design-tokens.test.mjs`.
+Commit `package.json`, `package-lock.json`, `index.html`, `src/main.ts`, `src/themes.ts`, `src/styles.css`, `src/components/ValStepper.vue`, `src/components/NavIcon.vue`, `tests/design-tokens.test.ts`.
 
 ---
 
@@ -98,7 +98,7 @@ Commit `package.json`, `package-lock.json`, `index.html`, `src/main.ts`, `src/th
 - Create: `ds5-connect/src/i18n/locales/en.ts`
 - Create: `ds5-connect/src/i18n/locales/id.ts`
 - Create: `ds5-connect/src/i18n/locales/ja.ts`
-- Test: `ds5-connect/tests/i18n.test.mjs`
+- Test: `ds5-connect/tests/i18n.test.ts`
 
 **Interfaces:**
 - Produces:
@@ -112,7 +112,7 @@ Commit `package.json`, `package-lock.json`, `index.html`, `src/main.ts`, `src/th
 
 - [ ] **Step 1: Write failing i18n parity and copy-hygiene unit test**
 
-Create `ds5-connect/tests/i18n.test.mjs`:
+Create `ds5-connect/tests/i18n.test.ts`:
 - Load `en.ts`, `id.ts`, `ja.ts` and assert 100% identical key sets across all three locales (zero missing keys, zero extra stale keys, zero empty values).
 - Assert identical `{placeholder}` parameter tokens in every translated string matching `en.ts`.
 - Assert zero exclamation marks (`!`) and zero emoji characters across all `en`/`id`/`ja` strings (`unslop` copy hygiene), and assert `tPresetDesc` returns localized summaries for built-in IDs while gracefully returning `fallback` for custom/unknown keys.
@@ -120,7 +120,7 @@ Create `ds5-connect/tests/i18n.test.mjs`:
 
 - [ ] **Step 2: Run test to verify it fails**
 
-Run: `node --test 'd:\Web Project\Gamesir to DS5\ds5-connect\tests\i18n.test.mjs'`
+Run: `node --test 'd:\Web Project\Gamesir to DS5\ds5-connect\tests\i18n.test.ts'`
 Expected: FAIL (`Cannot find module '../src/i18n/index.ts'`).
 
 - [ ] **Step 3: Implement `src/i18n/index.ts` and typed `en.ts`, `id.ts`, `ja.ts` dictionaries**
@@ -131,13 +131,13 @@ Expected: FAIL (`Cannot find module '../src/i18n/index.ts'`).
 - [ ] **Step 4: Run test + `vue-tsc` to verify parity passes**
 
 Run:
-- `node --test 'd:\Web Project\Gamesir to DS5\ds5-connect\tests\i18n.test.mjs'`
+- `node --test 'd:\Web Project\Gamesir to DS5\ds5-connect\tests\i18n.test.ts'`
 - `Push-Location 'd:\Web Project\Gamesir to DS5\ds5-connect'; npx vue-tsc --noEmit; Pop-Location`
 Expected: PASS (`0` missing keys, `0` TS errors).
 
 - [ ] **Step 5: Commit Task 2 files by path**
 
-Commit `src/i18n/**`, `tests/i18n.test.mjs`.
+Commit `src/i18n/**`, `tests/i18n.test.ts`.
 
 ---
 
@@ -145,29 +145,30 @@ Commit `src/i18n/**`, `tests/i18n.test.mjs`.
 
 **Files:**
 - Create: `ds5-connect/src/components/SettingsHubPanel.vue`
+- Create: `ds5-connect/src/utils/settingsRoute.ts`
 - Modify: `ds5-connect/src/components/ThemeStudioPanel.vue`
 - Modify: `ds5-connect/src/components/AnalogModulePanel.vue`
 - Modify: `ds5-connect/src/components/UsbPollingPanel.vue`
 - Modify: `ds5-connect/src/components/MiniDualSenseMonitor.vue`
 - Modify: `ds5-connect/src/App.vue`
-- Test: `ds5-connect/tests/settings-routing.test.mjs`
+- Test: `ds5-connect/tests/settings-routing.test.ts`
 
 **Interfaces:**
 - Consumes: `DesignPreferences`, `applyDesignPrefsToRoot`, `t` / `locale` / `setLocale`, existing `App.vue` profile/hardware callbacks and Tauri telemetry/store state.
 - Produces:
   - `SettingsHubPanel.vue` props: `initialSubTab: "general" | "appearance" | "hardware"`, `hardwareSubTab: "sticks" | "triggers" | "switches" | "usb"`, `prefs: DesignPreferences`, `store: StoreSnapshot`, `telemetry: TelemetryFrame | null`, `presets: ModulePresetInfo[]`, `triggerPresets`, `switchPresets`, `lastProbeResult`, `appliedFlashKey`.
   - `SettingsHubPanel.vue` emits: `update:subTab`, `update:hardwareSubTab`, `update:prefs`, `update:outputMode`, `create-profile`, `quick-setup`, `rename-profile`, `delete-profile`, `update-hardware-modules`, `update-hardware-triggers`, `update-hardware-switches`, `reset-switch-stats`, `start-probe`, `advance-probe`, `finish-probe`, `cancel-probe`, `usb-status-updated`, `inspect-zone`, `notify`.
-  - Exported pure navigation/routing helper (`SettingsRouteHelper` or `resolveSettingsEntry`) unit-tested cleanly.
+  - Exported pure navigation/routing helper (`resolveSettingsTarget` & `PRIMARY_RAIL_ITEMS` inside `src/utils/settingsRoute.ts`) unit-tested cleanly.
 
 - [ ] **Step 1: Write failing navigation/deep-link routing test**
 
-Create `ds5-connect/tests/settings-routing.test.mjs` verifying:
+Create `ds5-connect/tests/settings-routing.test.ts` verifying:
 - Primary sidebar contains strictly the 7 concise items (`Right Stick`, `Left Stick`, `Triggers`, `Bumpers`, `Gyro`, `Lightbar`, `Settings`) — `usb`, `modules`, and `design` no longer crowd the primary rail.
 - Clicking `USB Rate Hz` opens `Settings -> hardware -> usb`; clicking `Triggers HW →` opens `Settings -> hardware -> triggers`; clicking `Bumpers HW →` opens `Settings -> hardware -> switches`; clicking `Quick Theme` / `Appearance` opens `Settings -> appearance`.
 
 - [ ] **Step 2: Run test to verify it fails**
 
-Run: `node --test 'd:\Web Project\Gamesir to DS5\ds5-connect\tests\settings-routing.test.mjs'`
+Run: `node --test 'd:\Web Project\Gamesir to DS5\ds5-connect\tests\settings-routing.test.ts'`
 Expected: FAIL.
 
 - [ ] **Step 3: Build `SettingsHubPanel.vue` and update `ThemeStudioPanel.vue`, `AnalogModulePanel.vue`, `UsbPollingPanel.vue`**
@@ -182,7 +183,7 @@ Expected: FAIL.
 - [ ] **Step 4: Run routing test + `npm.cmd run build`**
 
 Run:
-- `node --test 'd:\Web Project\Gamesir to DS5\ds5-connect\tests\settings-routing.test.mjs'`
+- `node --test 'd:\Web Project\Gamesir to DS5\ds5-connect\tests\settings-routing.test.ts'`
 - `Push-Location 'd:\Web Project\Gamesir to DS5\ds5-connect'; npm.cmd run build; Pop-Location`
 Expected: PASS, zero TS/build warnings on interfaces.
 
@@ -195,25 +196,26 @@ Commit refactored shell & Settings files + routing test.
 ### Task 4: Upgrade Curves & Oscilloscopes (`StickCurveEditor.vue`, `StickFilterPanel.vue`, `AnalogModulePanel.vue` Charts)
 
 **Files:**
+- Create: `ds5-connect/src/utils/diagramGeometry.ts`
 - Modify: `ds5-connect/src/components/StickCurveEditor.vue`
 - Modify: `ds5-connect/src/components/StickFilterPanel.vue`
 - Modify: `ds5-connect/src/components/AnalogModulePanel.vue`
-- Test: `ds5-connect/tests/diagram-geometry.test.mjs`
+- Test: `ds5-connect/tests/diagram-geometry.test.ts`
 
 **Interfaces:**
 - Consumes: unchanged component props/emits + `t()`.
-- Produces: pure geometric SVG helpers (`buildAreaFillPath`, `buildDeadzoneBands`, `buildBipolarAreaPaths`, `computeLocalSlope`) testable via Node without DOM.
+- Produces: pure geometric SVG helpers (`buildAreaFillPath`, `buildDeadzoneBands`, `buildBipolarAreaPaths`, `computeLocalSlope`) inside `src/utils/diagramGeometry.ts`, testable via Node without DOM.
 
 - [ ] **Step 1: Write failing SVG area/slope geometry test**
 
-Create `ds5-connect/tests/diagram-geometry.test.mjs` asserting:
+Create `ds5-connect/tests/diagram-geometry.test.ts` asserting:
 - `buildAreaFillPath(samples, pad, plot)` produces closed valid SVG `M ... L ... L ... Z` polygons flush against the curve baseline (`0%`).
 - `buildBipolarAreaPaths` cleanly separates positive (`+RC Smooth`) and negative (`-RC Lead`) fill regions crossing the zero velocity line cleanly.
 - `computeLocalSlope` handles clamped zero/near-zero inputs safely without `NaN` / `Infinity`.
 
 - [ ] **Step 2: Run test to verify it fails**
 
-Run: `node --test 'd:\Web Project\Gamesir to DS5\ds5-connect\tests\diagram-geometry.test.mjs'`
+Run: `node --test 'd:\Web Project\Gamesir to DS5\ds5-connect\tests\diagram-geometry.test.ts'`
 Expected: FAIL.
 
 - [ ] **Step 3: Upgrade `StickCurveEditor.vue`, `StickFilterPanel.vue`, and `AnalogModulePanel.vue` Charts**
@@ -227,7 +229,7 @@ Expected: FAIL.
 - [ ] **Step 4: Run geometry test + `npm.cmd run build`**
 
 Run:
-- `node --test 'd:\Web Project\Gamesir to DS5\ds5-connect\tests\diagram-geometry.test.mjs'`
+- `node --test 'd:\Web Project\Gamesir to DS5\ds5-connect\tests\diagram-geometry.test.ts'`
 - `Push-Location 'd:\Web Project\Gamesir to DS5\ds5-connect'; npm.cmd run build; Pop-Location`
 Expected: PASS.
 
@@ -246,13 +248,13 @@ Commit curve & oscilloscope upgrades + geometry test.
 - Modify: `ds5-connect/src/components/StickAnglePanel.vue`
 - Modify: `ds5-connect/src/components/StickBitZonesPanel.vue`
 - Modify: `ds5-connect/src/components/StickCalibrationPanel.vue`
-- Extend: `ds5-connect/tests/diagram-geometry.test.mjs`
+- Extend: `ds5-connect/src/utils/diagramGeometry.ts` and `ds5-connect/tests/diagram-geometry.test.ts`
 
 **Interfaces:**
 - Consumes: existing telemetry/props + `t()`.
-- Produces: pure helper functions for `computeTickArcMarks(41 ticks, 260deg sweep)`, `appendTrailPoint(trail, x, y, maxLen=14)` (strictly capped array updated only on delta), and octant deadzone wedge paths.
+- Produces: pure helper functions inside `src/utils/diagramGeometry.ts` for `computeTickArcMarks(41 ticks, 260deg sweep)`, `appendTrailPoint(trail, x, y, maxLen=14)` (strictly capped array updated only on delta), and octant deadzone wedge paths.
 
-- [ ] **Step 1: Add failing tick-arc & trail buffer assertions to `tests/diagram-geometry.test.mjs`**
+- [ ] **Step 1: Add failing tick-arc & trail buffer assertions to `tests/diagram-geometry.test.ts`**
 
 Assert:
 - `computeTickArcMarks(41)` returns 41 finite tick endpoints across `[0..100%]` threshold transitions cleanly.
@@ -260,7 +262,7 @@ Assert:
 
 - [ ] **Step 2: Run test to verify failure**
 
-Run: `node --test 'd:\Web Project\Gamesir to DS5\ds5-connect\tests\diagram-geometry.test.mjs'`
+Run: `node --test 'd:\Web Project\Gamesir to DS5\ds5-connect\tests\diagram-geometry.test.ts'`
 Expected: FAIL.
 
 - [ ] **Step 3: Upgrade all 6 Polar / Radial / Gauge components (zero RAF idle loops)**
@@ -277,7 +279,7 @@ Expected: FAIL.
 - [ ] **Step 4: Run tests + `npm.cmd run build`**
 
 Run:
-- `node --test 'd:\Web Project\Gamesir to DS5\ds5-connect\tests\diagram-geometry.test.mjs'`
+- `node --test 'd:\Web Project\Gamesir to DS5\ds5-connect\tests\diagram-geometry.test.ts'`
 - `Push-Location 'd:\Web Project\Gamesir to DS5\ds5-connect'; npm.cmd run build; Pop-Location`
 Expected: PASS.
 
@@ -294,12 +296,12 @@ Commit all 6 upgraded polar/gauge panels + geometry test.
 
 - [ ] **Step 1: Complete `t(...)` wiring across remaining components**
 
-Wire `BumperPanel.vue`, `LightbarPanel.vue` (preset labels/mode buttons while keeping LED preview RAF intact), `TurboControlBlock.vue`, `DualRangeSlider.vue`, and `HairlineConsole.vue` zone chips cleanly to `src/i18n`, re-running `tests/i18n.test.mjs` and verifying zero raw hardcoded UI captions stay un-localized.
+Wire `BumperPanel.vue`, `LightbarPanel.vue` (preset labels/mode buttons while keeping LED preview RAF intact), `TurboControlBlock.vue`, `DualRangeSlider.vue`, and `HairlineConsole.vue` zone chips cleanly to `src/i18n`, re-running `tests/i18n.test.ts` and verifying zero raw hardcoded UI captions stay un-localized.
 
 - [ ] **Step 2: Run full Node test suite, `vue-tsc --noEmit`, `vite build`, and Rust `cargo test --lib`**
 
 Run:
-- `node --test 'd:\Web Project\Gamesir to DS5\ds5-connect\tests\*.test.mjs'`
+- `node --test 'd:\Web Project\Gamesir to DS5\ds5-connect\tests\*.test.ts'`
 - `Push-Location 'd:\Web Project\Gamesir to DS5\ds5-connect'; npm.cmd run build; Pop-Location`
 - `cargo test --manifest-path 'd:\Web Project\Gamesir to DS5\ds5-connect\src-tauri\Cargo.toml' --lib`
 Expected: 100% pass across all Node unit tests, `vue-tsc`, Vite build, and Rust unit tests (`115+ passed, 0 failed`).
