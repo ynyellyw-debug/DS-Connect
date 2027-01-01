@@ -22,6 +22,8 @@ Live inspection of `DS Connect` screenshots highlights five core UX/visual failu
 - **Preserve existing animations:** Keep `MiniDualSenseMonitor.vue`, `HairlineConsole.vue` (`ds5ThreeStage.ts` interactive 3D controller stage), `LightbarPanel.vue` live LED ring preview animation, `.just-applied` micro-flash feedback, and `apply-toast` notifications functionally intact.
 - **Zero continuous idle animation bloat:** New diagram trails, ticks, area envelopes, and gauges update reactively on telemetry/pointer events without adding idle `requestAnimationFrame` loops that burn GPU power when idle.
 - **Offline CSP compliance:** Strict `default-src 'self'` CSP in `tauri.conf.json` must remain intact; all fonts are bundled locally via npm (`@fontsource-variable/*`).
+- **Windowed-first layout target (`Design call`):** Optimize layout proportions, font legibility, card grouping, and vertical rhythm first for comfortable **non-maximized desktop windows (`1200×760` to `1340×840`)** while fitting cleanly down to `1020×700` without sidebar clipping or giant dead zones.
+- **Zero performance regression:** Pure lightweight reactive SVG + CSS only (`zero` continuous background `feGaussianBlur` filters, `zero` extra `requestAnimationFrame` loops when idle) so runtime CPU/GPU remains ultra-light.
 
 ---
 
