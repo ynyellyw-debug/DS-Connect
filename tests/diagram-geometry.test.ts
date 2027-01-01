@@ -1,11 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  appendTrailPoint,
   buildAreaFillPath,
   buildBipolarAreaPaths,
   buildDeadzoneBands,
+  buildDeadzoneWedgePath,
   buildDeviationBandPath,
   computeLocalSlope,
+  computeTickArcMarks,
 } from "../src/utils/diagramGeometry.ts";
 
 test("buildAreaFillPath returns closed baseline polygon for valid curve samples", () => {
@@ -84,3 +87,41 @@ test("buildDeviationBandPath creates closed envelope between reference and compe
   assert.ok(d.includes("L220.0,80.0 "));
   assert.ok(d.endsWith(" Z"));
 });
+
+test("computeTickArcMarks generates 41 finite ticks across normalized [0..1] sweep", () => {
+  const ticks = computeTickArcMarks(41);
+  assert.equal(ticks.length, 41);
+  assert.equal(ticks[0].pct, 0);
+  assert.equal(ticks[ticks.length - 1].pct, 1);
+  for (const tk of ticks) {
+    assert.ok(Number.isFinite(tk.x1) && Number.isFinite(tk.y1));
+    assert.ok(Number.isFinite(tk.x2) && Number.isFinite(tk.y2));
+  }
+  assert.deepEqual(computeTickArcMarks(0), []);
+});
+
+test("appendTrailPoint caps history at 14 and skips micro stationary jitter", () => {
+  let trail = appendTrailPoint([], 0, 0);
+  // Stationary jitter below 0.004 threshold should not mutate or extend trail
+  const unchanged = appendTrailPoint(trail, 0.001, 0.002);
+  assert.equal(unchanged, trail);
+  assert.equal(unchanged.length, 1);
+
+  for (let i = 1; i <= 20; i++) {
+    trail = appendTrailPoint(trail, i * 0.05, 0);
+  }
+  assert.equal(trail.length, 14);
+  assert.ok(Math.abs(trail[trail.length - 1].x - 1.0) < 1e-6);
+});
+
+test("buildDeadzoneWedgePath builds closed SVG wedge sector paths", () => {
+  const wedge = buildDeadzoneWedgePath(90, 90, 0, 72, 0, 10);
+  assert.ok(wedge.startsWith("M90.0,90.0 "));
+  assert.ok(wedge.includes(" A72.0,72.0 "));
+  assert.ok(wedge.endsWith(" Z"));
+
+  const annular = buildDeadzoneWedgePath(90, 90, 20, 72, 90, 15);
+  assert.ok(annular.includes("A72.0,72.0") && annular.includes("A20.0,20.0"));
+  assert.equal(buildDeadzoneWedgePath(90, 90, 20, 72, 90, 0), "");
+});
+

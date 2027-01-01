@@ -189,3 +189,124 @@ export function buildDeviationBandPath(
   cmds.push("Z");
   return cmds.join(" ");
 }
+
+export interface TickArcMark {
+  index: number;
+  pct: number;
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  angleDeg: number;
+}
+
+/**
+ * Computes radial gauge tick endpoints evenly spaced along an angular sweep
+ * (standard polar SVG degrees where `-90` is top 12-o'clock, increasing clockwise).
+ */
+export function computeTickArcMarks(
+  count: number,
+  opts: {
+    cx?: number;
+    cy?: number;
+    innerR?: number;
+    outerR?: number;
+    startDeg?: number;
+    sweepDeg?: number;
+  } = {},
+): TickArcMark[] {
+  if (!Number.isFinite(count) || count < 1) return [];
+  const total = Math.floor(count);
+  const cx = opts.cx ?? 105;
+  const cy = opts.cy ?? 105;
+  const innerR = opts.innerR ?? 68;
+  const outerR = opts.outerR ?? 80;
+  const startDeg = opts.startDeg ?? -220;
+  const sweepDeg = opts.sweepDeg ?? 260;
+
+  const marks: TickArcMark[] = [];
+  for (let i = 0; i < total; i++) {
+    const pct = total <= 1 ? 0 : i / (total - 1);
+    const angleDeg = startDeg + pct * sweepDeg;
+    const rad = (angleDeg * Math.PI) / 180;
+    const cos = Math.cos(rad);
+    const sin = Math.sin(rad);
+    marks.push({
+      index: i,
+      pct,
+      x1: cx + innerR * cos,
+      y1: cy + innerR * sin,
+      x2: cx + outerR * cos,
+      y2: cy + outerR * sin,
+      angleDeg,
+    });
+  }
+  return marks;
+}
+
+/**
+ * Appends a normalized coordinate to a capped fading motion trail, returning
+ * the existing trail reference unchanged when stationary jitter is below `minDelta`.
+ */
+export function appendTrailPoint(
+  trail: readonly Point2D[],
+  x: number,
+  y: number,
+  maxLen = 14,
+  minDelta = 0.004,
+): Point2D[] {
+  if (!Number.isFinite(x) || !Number.isFinite(y) || maxLen < 1) {
+    return trail as Point2D[];
+  }
+  const last = trail.length > 0 ? trail[trail.length - 1] : null;
+  if (last && Math.hypot(x - last.x, y - last.y) < minDelta) {
+    return trail as Point2D[];
+  }
+  const next = [...trail, { x, y }];
+  return next.length > maxLen ? next.slice(next.length - maxLen) : next;
+}
+
+/**
+ * Builds an SVG sector/annular wedge path around `compassDeg` (`0°` Up, `+90°` Right).
+ */
+export function buildDeadzoneWedgePath(
+  cx: number,
+  cy: number,
+  rInner: number,
+  rOuter: number,
+  compassDeg: number,
+  halfWidthDeg: number,
+): string {
+  if (
+    !Number.isFinite(halfWidthDeg) ||
+    halfWidthDeg <= 0.01 ||
+    !Number.isFinite(rOuter) ||
+    rOuter <= 0 ||
+    rOuter <= rInner
+  ) {
+    return "";
+  }
+  const half = Math.min(89.5, halfWidthDeg);
+  const a1 = ((compassDeg - half) * Math.PI) / 180;
+  const a2 = ((compassDeg + half) * Math.PI) / 180;
+  const ox1 = cx + rOuter * Math.sin(a1);
+  const oy1 = cy - rOuter * Math.cos(a1);
+  const ox2 = cx + rOuter * Math.sin(a2);
+  const oy2 = cy - rOuter * Math.cos(a2);
+  const large = half * 2 > 180 ? 1 : 0;
+
+  if (rInner <= 0.5) {
+    return `M${fmtPt(cx, cy)} L${fmtPt(ox1, oy1)} A${rOuter.toFixed(1)},${rOuter.toFixed(1)} 0 ${large} 1 ${fmtPt(ox2, oy2)} Z`;
+  }
+  const ix1 = cx + rInner * Math.sin(a1);
+  const iy1 = cy - rInner * Math.cos(a1);
+  const ix2 = cx + rInner * Math.sin(a2);
+  const iy2 = cy - rInner * Math.cos(a2);
+  return [
+    `M${fmtPt(ix1, iy1)}`,
+    `L${fmtPt(ox1, oy1)}`,
+    `A${rOuter.toFixed(1)},${rOuter.toFixed(1)} 0 ${large} 1 ${fmtPt(ox2, oy2)}`,
+    `L${fmtPt(ix2, iy2)}`,
+    `A${rInner.toFixed(1)},${rInner.toFixed(1)} 0 ${large} 0 ${fmtPt(ix1, iy1)} Z`,
+  ].join(" ");
+}

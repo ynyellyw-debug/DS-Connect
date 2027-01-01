@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, ref, useId, watch } from "vue";
+import { t } from "../i18n";
+import { buildBipolarAreaPaths, computeTickArcMarks } from "../utils/diagramGeometry";
 import ValStepper from "./ValStepper.vue";
 import type {
   GyroActivationMode,
@@ -10,6 +12,17 @@ import type {
   GyroPreset,
   GyroSpace,
 } from "../types";
+
+const horizonClipId = useId();
+const rateClipId = useId();
+const bankTicks = computeTickArcMarks(13, {
+  cx: 0,
+  cy: 0,
+  innerR: 52,
+  outerR: 57,
+  startDeg: -150,
+  sweepDeg: 120,
+});
 
 const props = defineProps<{
   gyroConfig: GyroConfig;
@@ -51,19 +64,31 @@ watch(
   }
 );
 
+function samplesToPts(samples: number[], colorMax = 180) {
+  return samples.map((v, i) => {
+    const x = (i / (samples.length - 1)) * 220;
+    const norm = Math.max(-1, Math.min(1, v / colorMax));
+    const y = 65 - norm * 52;
+    return { x, y };
+  });
+}
+
 function buildWavePath(samples: number[], colorMax = 180): string {
-  return samples
-    .map((v, i) => {
-      const x = (i / (samples.length - 1)) * 220;
-      const norm = Math.max(-1, Math.min(1, v / colorMax));
-      const y = 65 - norm * 52;
-      return `${i === 0 ? "M" : "L"}${x.toFixed(1)},${y.toFixed(1)}`;
-    })
+  return samplesToPts(samples, colorMax)
+    .map((pt, i) => `${i === 0 ? "M" : "L"}${pt.x.toFixed(1)},${pt.y.toFixed(1)}`)
     .join(" ");
 }
 
 const yawWavePath = computed(() => buildWavePath(yawTrace.value));
 const pitchWavePath = computed(() => buildWavePath(pitchTrace.value));
+const yawAreaPaths = computed(() => buildBipolarAreaPaths(samplesToPts(yawTrace.value), 65));
+const pitchAreaPaths = computed(() => buildBipolarAreaPaths(samplesToPts(pitchTrace.value), 65));
+const peakRateDps = computed(() =>
+  Math.max(
+    ...yawTrace.value.map((v) => Math.abs(v)),
+    ...pitchTrace.value.map((v) => Math.abs(v))
+  )
+);
 
 const showStickSection = computed(
   () => props.gyroConfig.output_mode === "stick_fusion" || props.gyroConfig.output_mode === "hybrid_ads_stick"
@@ -609,19 +634,41 @@ const routeLabel = computed(() => {
             </span>
           </div>
           <svg viewBox="-64 -64 128 128" width="248" height="248" class="gimbal-svg">
-            <circle cx="0" cy="0" r="56" fill="none" stroke="var(--scope-grid)" stroke-width="1" />
+            <defs>
+              <clipPath :id="horizonClipId">
+                <circle cx="0" cy="0" r="54" />
+              </clipPath>
+            </defs>
+
+            <circle cx="0" cy="0" r="56" fill="var(--scope-dish)" stroke="var(--scope-ring)" stroke-width="1.1" />
             <circle cx="0" cy="0" r="32" fill="none" stroke="var(--scope-grid)" stroke-dasharray="2,2" stroke-width="1" />
-            <line x1="-56" y1="0" x2="56" y2="0" stroke="var(--scope-dash)" stroke-width="0.8" />
-            <line x1="0" y1="-56" x2="0" y2="56" stroke="var(--scope-dash)" stroke-width="0.8" />
-            <!-- Horizon Bar driven by Accel Tilt -->
-            <g
-              :transform="`translate(0, ${Math.max(-28, Math.min(28, gyroOut.tilt_pitch_deg * 0.45))}) rotate(${Math.max(-45, Math.min(45, -gyroOut.tilt_roll_deg))})`"
-            >
-              <line x1="-42" y1="0" x2="42" y2="0" stroke="var(--ice)" stroke-width="1.4" stroke-opacity="0.7" />
-              <line x1="-10" y1="-4" x2="-10" y2="4" stroke="var(--ice)" stroke-width="1.2" stroke-opacity="0.7" />
-              <line x1="10" y1="-4" x2="10" y2="4" stroke="var(--ice)" stroke-width="1.2" stroke-opacity="0.7" />
+            <line
+              v-for="tk in bankTicks"
+              :key="'bk' + tk.index"
+              :x1="tk.x1"
+              :y1="tk.y1"
+              :x2="tk.x2"
+              :y2="tk.y2"
+              :stroke="tk.index === 6 ? 'var(--coral)' : 'var(--scope-dash)'"
+              :stroke-width="tk.index % 3 === 0 ? 1.4 : 0.9"
+            />
+            <line x1="-54" y1="0" x2="54" y2="0" stroke="var(--scope-dash)" stroke-width="0.8" />
+            <line x1="0" y1="-54" x2="0" y2="54" stroke="var(--scope-dash)" stroke-width="0.8" />
+
+            <!-- Clipped Accel Horizon Ladder -->
+            <g :clip-path="`url(#${horizonClipId})`">
+              <g
+                :transform="`translate(0, ${Math.max(-28, Math.min(28, gyroOut.tilt_pitch_deg * 0.45))}) rotate(${Math.max(-45, Math.min(45, -gyroOut.tilt_roll_deg))})`"
+              >
+                <line x1="-52" y1="0" x2="52" y2="0" stroke="var(--ice)" stroke-width="1.6" stroke-opacity="0.78" />
+                <line x1="-18" y1="-16" x2="18" y2="-16" stroke="var(--ice)" stroke-width="1" stroke-opacity="0.45" stroke-dasharray="3 3" />
+                <line x1="-18" y1="16" x2="18" y2="16" stroke="var(--ice)" stroke-width="1" stroke-opacity="0.45" stroke-dasharray="3 3" />
+                <line x1="-10" y1="-4" x2="-10" y2="4" stroke="var(--ice)" stroke-width="1.2" stroke-opacity="0.75" />
+                <line x1="10" y1="-4" x2="10" y2="4" stroke="var(--ice)" stroke-width="1.2" stroke-opacity="0.75" />
+              </g>
             </g>
-            <!-- Injected Aim Velocity Vector -->
+
+            <!-- Injected Aim Velocity Vector + Halo -->
             <line
               x1="0"
               y1="0"
@@ -633,8 +680,17 @@ const routeLabel = computed(() => {
             <circle
               :cx="gimbalReticle.x"
               :cy="gimbalReticle.y"
-              r="4.2"
+              r="7.5"
               :fill="gyroOut.active ? 'var(--coral)' : 'var(--muted)'"
+              fill-opacity="0.18"
+            />
+            <circle
+              :cx="gimbalReticle.x"
+              :cy="gimbalReticle.y"
+              r="3.8"
+              :fill="gyroOut.active ? 'var(--coral)' : 'var(--muted)'"
+              stroke="var(--scope-bg)"
+              stroke-width="1.1"
             />
           </svg>
         </div>
@@ -642,18 +698,39 @@ const routeLabel = computed(() => {
         <!-- LIVE ANGULAR RATE WAVEFORM + SIMULATOR -->
         <div class="scope-box">
           <div class="scope-head">
-            <span>Rate Trace (±180°/s)</span>
+            <span>{{ t("gyro.rateTraceTitle") }}</span>
             <span class="mono" style="font-size: 11px; white-space: nowrap">
               <span style="color: var(--coral)">● Yaw</span> ·
               <span style="color: var(--ice)">● Pitch</span>
             </span>
           </div>
           <svg viewBox="0 0 220 130" class="wave-svg">
-            <line x1="0" y1="65" x2="220" y2="65" stroke="var(--scope-dash)" stroke-width="0.9" />
-            <line x1="0" y1="30" x2="220" y2="30" stroke="var(--scope-grid)" stroke-width="0.8" />
-            <line x1="0" y1="100" x2="220" y2="100" stroke="var(--scope-grid)" stroke-width="0.8" />
-            <path :d="pitchWavePath" fill="none" stroke="var(--ice)" stroke-width="1.6" />
-            <path :d="yawWavePath" fill="none" stroke="var(--coral)" stroke-width="1.9" />
+            <defs>
+              <clipPath :id="rateClipId">
+                <rect x="0" y="0" width="220" height="130" rx="4" />
+              </clipPath>
+            </defs>
+            <g :clip-path="`url(#${rateClipId})`">
+              <line v-for="tFrac in [0.25, 0.5, 0.75]" :key="'gt' + tFrac" :x1="220 * tFrac" y1="0" :x2="220 * tFrac" y2="130" stroke="var(--scope-grid)" stroke-opacity="0.4" />
+              <line x1="0" y1="65" x2="220" y2="65" stroke="var(--scope-dash)" stroke-width="0.9" />
+              <line x1="0" y1="30" x2="220" y2="30" stroke="var(--scope-grid)" stroke-width="0.8" stroke-dasharray="2 3" />
+              <line x1="0" y1="100" x2="220" y2="100" stroke="var(--scope-grid)" stroke-width="0.8" stroke-dasharray="2 3" />
+
+              <path v-if="pitchAreaPaths.posPath" :d="pitchAreaPaths.posPath" fill="var(--ice)" fill-opacity="0.14" />
+              <path v-if="pitchAreaPaths.negPath" :d="pitchAreaPaths.negPath" fill="var(--ice)" fill-opacity="0.14" />
+              <path v-if="yawAreaPaths.posPath" :d="yawAreaPaths.posPath" fill="var(--coral)" fill-opacity="0.16" />
+              <path v-if="yawAreaPaths.negPath" :d="yawAreaPaths.negPath" fill="var(--coral)" fill-opacity="0.16" />
+
+              <path :d="pitchWavePath" fill="none" stroke="var(--ice)" stroke-width="1.6" stroke-linejoin="round" />
+              <path :d="yawWavePath" fill="none" stroke="var(--coral)" stroke-width="1.9" stroke-linejoin="round" />
+            </g>
+            <text x="5" y="33" fill="var(--muted)" font-size="7.5" class="mono">+90</text>
+            <text x="5" y="63" fill="var(--scope-ink)" font-size="7.5" class="mono">0°/s</text>
+            <text x="5" y="106" fill="var(--muted)" font-size="7.5" class="mono">-90</text>
+            <rect x="148" y="6" width="66" height="14" rx="3" fill="var(--scope-bg)" fill-opacity="0.88" stroke="var(--scope-grid)" />
+            <text x="181" y="15.5" fill="var(--scope-ink)" font-size="7.6" text-anchor="middle" class="mono">
+              PK {{ Math.round(peakRateDps) }}°/s
+            </text>
           </svg>
 
           <div v-if="!connected" class="sim-controls">

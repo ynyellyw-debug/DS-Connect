@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
+import { appendTrailPoint, computeTickArcMarks, type Point2D } from "../utils/diagramGeometry";
 import ValStepper from "./ValStepper.vue";
 import type {
   BitZoneActivationMode,
@@ -183,6 +184,7 @@ function makeDefaultLayer(): StickBitZoneLayer {
 
 type PresetKind =
   | "off"
+  | "treshold_13"
   | "vortex_combat"
   | "beam_lock"
   | "laser_full_10"
@@ -199,7 +201,38 @@ function applyPreset(kind: PresetKind) {
     return;
   }
   next.enabled = true;
-  if (kind === "vortex_combat") {
+  if (kind === "treshold_13") {
+    next.base = {
+      ...makeDefaultLayer(),
+      radial_enabled: true,
+      radial_count: 2,
+      radial_zones: [
+        { end_pct: 0.48, bits: null },
+        { end_pct: 1.0, bits: 10 },
+        { end_pct: 1.0, bits: 10 },
+        { end_pct: 1.0, bits: null },
+      ],
+      blend_width: 0.05,
+    };
+    next.combat_enabled = true;
+    next.combat_activation = "ads_or_firing";
+    next.combat_sources = { ads_l1: true, ads_l2: true, fire_r1: true, fire_r2: true };
+    next.combat_blend_ms = 16;
+    next.combat = {
+      ...makeDefaultLayer(),
+      radial_enabled: true,
+      radial_count: 3,
+      radial_zones: [
+        { end_pct: 0.56, bits: null },
+        { end_pct: 0.82, bits: 14 },
+        { end_pct: 1.0, bits: 12 },
+        { end_pct: 1.0, bits: null },
+      ],
+      blend_width: 0.04,
+    };
+    editingLayer.value = "combat";
+    emit("notify", "Applied Treshold 13 (1x–10x Combat 16/14/12 + Hipfire 16/10)", "bz:treshold_13");
+  } else if (kind === "vortex_combat") {
     next.base = {
       ...makeDefaultLayer(),
       radial_enabled: true,
@@ -244,6 +277,7 @@ function applyPreset(kind: PresetKind) {
     };
     next.combat_enabled = true;
     next.combat_activation = "ads_or_firing";
+    next.combat_sources = { ads_l1: true, ads_l2: true, fire_r1: true, fire_r2: true };
     next.combat_blend_ms = 16;
     next.combat = {
       ...makeDefaultLayer(),
@@ -385,6 +419,25 @@ const dirBadges = computed(() =>
   })
 );
 
+const bzRimTicks = computeTickArcMarks(24, {
+  cx: CX,
+  cy: CY,
+  innerR: R - 4,
+  outerR: R,
+  startDeg: -90,
+  sweepDeg: 345,
+});
+
+const bzTrail = ref<Point2D[]>([]);
+
+watch(
+  () => [props.output.out_norm_x, props.output.out_norm_y] as const,
+  ([ox, oy]) => {
+    const r = Math.hypot(ox, oy);
+    bzTrail.value = r < 0.015 ? [] : appendTrailPoint(bzTrail.value, ox, oy, 14, 0.008);
+  }
+);
+
 const combatActiveNow = computed(() => (props.output.combat_zone_blend ?? 0) > 0.05);
 const liveBitDepthLabel = computed(() => {
   if (!localBz.value.enabled) return props.lowLatencyEnabled ? "Virtual 16b (Bypass)" : "Profile Cap";
@@ -432,6 +485,9 @@ const liveBitDepthLabel = computed(() => {
         <div class="preset-chips" v-if="side === 'right'">
           <button type="button" class="btn" :class="{ 'btn-primary': !localBz.enabled, 'just-applied': activeFlash === 'preset:off' }" @click="applyPreset('off')">
             Off (16-Bit Pure)
+          </button>
+          <button type="button" class="btn" :class="{ 'just-applied': activeFlash === 'preset:treshold_13' }" @click="applyPreset('treshold_13')">
+            Treshold 13 (1x–10x + Hip)
           </button>
           <button type="button" class="btn" :class="{ 'just-applied': activeFlash === 'preset:vortex_combat' }" @click="applyPreset('vortex_combat')">
             Vortex 14/12/10 + ADS/Shoot
@@ -810,6 +866,29 @@ const liveBitDepthLabel = computed(() => {
         <svg viewBox="0 0 260 260" class="bz-svg" aria-label="Bit Zones Polar Diagram">
           <circle :cx="CX" :cy="CY" :r="R" fill="var(--scope-dish)" stroke="var(--scope-ring)" stroke-width="1.2" />
 
+          <!-- Graduated 15-Degree Perimeter Tick Ring -->
+          <line
+            v-for="tk in bzRimTicks"
+            :key="'bztk' + tk.index"
+            :x1="tk.x1"
+            :y1="tk.y1"
+            :x2="tk.x2"
+            :y2="tk.y2"
+            :stroke="tk.index % 6 === 0 ? 'var(--scope-dash)' : 'var(--scope-grid)'"
+            :stroke-width="tk.index % 3 === 0 ? 1.1 : 0.7"
+          />
+
+          <!-- Layered Bit Depth Concentric Fill Rings (Outer -> Inner so nested rings stay distinct) -->
+          <template v-for="(ring, ri) in [...visibleRings].reverse()" :key="'rf' + ri">
+            <circle
+              :cx="CX"
+              :cy="CY"
+              :r="ring.rPx"
+              :fill="ring.bits === null ? 'var(--ice)' : 'var(--coral)'"
+              :fill-opacity="ring.bits === null ? 0.045 : Math.min(0.16, 0.04 + (visibleRings.length - ri) * 0.025)"
+            />
+          </template>
+
           <!-- 8 Directional Straight Corridors -->
           <path
             v-for="c in straightCorridorPaths"
@@ -876,7 +955,27 @@ const liveBitDepthLabel = computed(() => {
             {{ b.text }}
           </text>
 
+          <!-- 14-point Fading Motion Trail -->
+          <circle
+            v-for="(tp, ti) in bzTrail"
+            :key="'bzt' + ti"
+            :cx="CX + tp.x * R"
+            :cy="CY + tp.y * R"
+            :r="(1.2 + (ti / Math.max(1, bzTrail.length)) * 1.9).toFixed(1)"
+            fill="var(--ice)"
+            :opacity="(((ti + 1) / Math.max(1, bzTrail.length)) * 0.5).toFixed(2)"
+          />
+
           <!-- Live Normalized Raw Vector vs Quantized Output Vector -->
+          <line
+            :x1="CX + output.raw_norm_x * R"
+            :y1="CY + output.raw_norm_y * R"
+            :x2="CX + output.out_norm_x * R"
+            :y2="CY + output.out_norm_y * R"
+            stroke="var(--warn)"
+            stroke-dasharray="2 2"
+            stroke-opacity="0.6"
+          />
           <circle
             :cx="CX + output.raw_norm_x * R"
             :cy="CY + output.raw_norm_y * R"
@@ -891,6 +990,13 @@ const liveBitDepthLabel = computed(() => {
             :y2="CY + output.out_norm_y * R"
             stroke="var(--coral)"
             stroke-width="1.8"
+          />
+          <circle
+            :cx="CX + output.out_norm_x * R"
+            :cy="CY + output.out_norm_y * R"
+            r="8.5"
+            fill="var(--coral)"
+            fill-opacity="0.16"
           />
           <circle
             :cx="CX + output.out_norm_x * R"

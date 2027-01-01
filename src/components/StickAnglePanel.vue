@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
+import { t } from "../i18n";
+import { buildDeadzoneWedgePath, computeTickArcMarks } from "../utils/diagramGeometry";
 import ValStepper from "./ValStepper.vue";
 import type { AngleCorrectionConfig, StickOutput } from "../types";
 
@@ -150,6 +152,36 @@ const rawDot = computed(() => ({
   y: C + Math.max(-1, Math.min(1, props.output.raw_norm_y)) * R,
 }));
 
+const compassRimTicks = computeTickArcMarks(24, {
+  cx: C,
+  cy: C,
+  innerR: R - 5,
+  outerR: R,
+  startDeg: -90,
+  sweepDeg: 345,
+});
+
+const snapWedgePaths = computed(() => {
+  if (!props.angleConfig.enabled || props.angleConfig.angle_snap === "off") return [];
+  const half = Math.max(0.5, Math.min(20, props.angleConfig.snap_width));
+  const axes =
+    props.angleConfig.angle_snap === "cardinal"
+      ? [0, 90, 180, 270]
+      : [0, 45, 90, 135, 180, 225, 270, 315];
+  return axes.map((deg) => ({
+    deg,
+    d: buildDeadzoneWedgePath(C, C, 10, R, deg, half),
+  }));
+});
+
+const offsetGuideEnd = computed(() => {
+  const rad = (props.angleConfig.angle_offset * Math.PI) / 180;
+  return {
+    x: C + R * Math.sin(rad),
+    y: C - R * Math.cos(rad),
+  };
+});
+
 function clampDeg(val: number, min = 0, max = 359.99): number {
   if (Number.isNaN(val)) return 0;
   return Math.max(min, Math.min(max, Number(val.toFixed(2))));
@@ -187,6 +219,31 @@ function clampDeg(val: number, min = 0, max = 359.99): number {
               @pointercancel="onCompassUp"
             >
               <circle :cx="C" :cy="C" :r="R" fill="var(--scope-bg)" stroke="var(--scope-ring)" stroke-width="1.2" />
+              <circle :cx="C" :cy="C" :r="R * 0.5" fill="none" stroke="var(--scope-grid)" stroke-dasharray="2 3" />
+
+              <!-- Snap Deadzone Wedge Petals -->
+              <path
+                v-for="w in snapWedgePaths"
+                :key="'sw' + w.deg"
+                :d="w.d"
+                fill="var(--ice)"
+                fill-opacity="0.16"
+                stroke="var(--ice-border)"
+                stroke-width="0.8"
+              />
+
+              <!-- 15-Degree Perimeter Tick Ring -->
+              <line
+                v-for="tk in compassRimTicks"
+                :key="'atk' + tk.index"
+                :x1="tk.x1"
+                :y1="tk.y1"
+                :x2="tk.x2"
+                :y2="tk.y2"
+                :stroke="tk.index % 6 === 0 ? 'var(--scope-dash)' : 'var(--scope-grid)'"
+                :stroke-width="tk.index % 3 === 0 ? 1.2 : 0.7"
+              />
+
               <line :x1="C - R" :y1="C" :x2="C + R" :y2="C" stroke="var(--scope-grid)" />
               <line :x1="C" :y1="C - R" :x2="C" :y2="C + R" stroke="var(--scope-grid)" />
               <line
@@ -206,6 +263,19 @@ function clampDeg(val: number, min = 0, max = 359.99): number {
                 stroke-dasharray="3 3"
               />
 
+              <!-- Global Rotation Offset Indicator -->
+              <line
+                v-if="angleConfig.enabled && Math.abs(angleConfig.angle_offset) > 0.1"
+                :x1="C"
+                :y1="C"
+                :x2="offsetGuideEnd.x"
+                :y2="offsetGuideEnd.y"
+                stroke="var(--warn)"
+                stroke-width="1.1"
+                stroke-dasharray="3 2"
+                stroke-opacity="0.75"
+              />
+
               <!-- Active Calibration Target Marker -->
               <circle
                 v-if="calStep !== null"
@@ -217,12 +287,14 @@ function clampDeg(val: number, min = 0, max = 359.99): number {
                 stroke-width="1.8"
               />
 
-              <!-- Raw vector -->
+              <!-- Raw-to-Corrected Chord + Vectors -->
+              <line :x1="rawDot.x" :y1="rawDot.y" :x2="outDot.x" :y2="outDot.y" stroke="var(--warn)" stroke-dasharray="2 2" stroke-opacity="0.65" />
               <line :x1="C" :y1="C" :x2="rawDot.x" :y2="rawDot.y" stroke="var(--muted)" stroke-width="1.2" />
               <circle :cx="rawDot.x" :cy="rawDot.y" r="3" fill="var(--muted)" />
 
-              <!-- Corrected vector -->
+              <!-- Corrected vector + Halo -->
               <line :x1="C" :y1="C" :x2="outDot.x" :y2="outDot.y" stroke="var(--ice)" stroke-width="1.8" />
+              <circle :cx="outDot.x" :cy="outDot.y" r="7.5" fill="var(--coral)" fill-opacity="0.18" />
               <circle :cx="outDot.x" :cy="outDot.y" r="4.5" fill="var(--scope-ink)" stroke="var(--coral)" stroke-width="1.5" />
             </svg>
 
@@ -254,7 +326,7 @@ function clampDeg(val: number, min = 0, max = 359.99): number {
           </div>
 
           <div v-if="calStep === null" style="display: flex; justify-content: center">
-            <button class="btn btn-primary" @click="startCalibration">Start Calibration</button>
+            <button class="btn btn-primary" @click="startCalibration">{{ t("cal.start") }}</button>
           </div>
           <div v-else class="cal-box">
             <div class="cal-title">

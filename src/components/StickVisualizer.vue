@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
+import { t } from "../i18n";
+import { appendTrailPoint, computeTickArcMarks, type Point2D } from "../utils/diagramGeometry";
 import type { DeadzoneConfig, ShapingMode, StickOutput } from "../types";
 
 const props = defineProps<{
@@ -23,11 +25,13 @@ const dragging = ref(false);
 // 72 angular buckets (every 5 degrees) to measure live rim circularity error
 const BUCKETS = 72;
 const rimMax = ref<number[]>(Array(BUCKETS).fill(0));
+const motionTrail = ref<Point2D[]>([]);
 
 watch(
   () => [props.output.out_norm_x, props.output.out_norm_y] as const,
   ([ox, oy]) => {
     const r = Math.hypot(ox, oy);
+    motionTrail.value = r < 0.015 ? [] : appendTrailPoint(motionTrail.value, ox, oy, 14, 0.006);
     if (r >= 0.78) {
       let deg = (Math.atan2(oy, ox) * 180) / Math.PI;
       if (deg < 0) deg += 360;
@@ -51,11 +55,28 @@ const circularityStats = computed(() => {
 
 function resetTrace() {
   rimMax.value = Array(BUCKETS).fill(0);
+  motionTrail.value = [];
 }
 
 const S = 260;
 const C = S / 2;
 const R = 100;
+
+const perimeterTicks = computeTickArcMarks(72, {
+  cx: C,
+  cy: C,
+  innerR: R + 6,
+  outerR: R + 12,
+  startDeg: -90,
+  sweepDeg: 355,
+});
+
+const compassLabels = [
+  { text: "0°", x: C, y: C - R - 14 },
+  { text: "90°", x: C + R + 16, y: C + 3 },
+  { text: "180°", x: C, y: C + R + 21 },
+  { text: "270°", x: C - R - 17, y: C + 3 },
+];
 
 const tracePoints = computed(() => {
   const pts: string[] = [];
@@ -107,11 +128,11 @@ function onUp() {
       <span class="vis-title">{{ title }}</span>
       <div class="vis-actions">
         <span class="mono err-badge">
-          Circ {{ circularityStats.avgErrorPct !== null ? `${circularityStats.avgErrorPct.toFixed(1)}%` : "--" }}
+          {{ t("stickVis.circError") }} {{ circularityStats.avgErrorPct !== null ? `${circularityStats.avgErrorPct.toFixed(1)}%` : "--" }}
           ({{ circularityStats.coverage }}%)
         </span>
-        <button class="btn" style="padding: 2px 8px; font-size: 10.5px" @click="resetTrace">
-          Reset
+        <button class="btn btn-sm" @click="resetTrace">
+          {{ t("stickVis.reset") }}
         </button>
       </div>
     </div>
@@ -127,8 +148,31 @@ function onUp() {
       @pointerup="onUp"
       @pointercancel="onUp"
     >
-      <!-- Clean architectural instrument dish (zero neon glow) -->
+      <!-- Graduated 360-degree architectural outer compass rim -->
       <circle :cx="C" :cy="C" :r="R + 18" fill="var(--scope-bg)" stroke="var(--scope-grid)" stroke-width="1" />
+      <line
+        v-for="tk in perimeterTicks"
+        :key="'ptk' + tk.index"
+        :x1="tk.x1"
+        :y1="tk.y1"
+        :x2="tk.x2"
+        :y2="tk.y2"
+        :stroke="tk.index % 9 === 0 ? 'var(--scope-dash)' : 'var(--scope-grid)'"
+        :stroke-width="tk.index % 18 === 0 ? 1.4 : tk.index % 3 === 0 ? 0.95 : 0.6"
+        :stroke-opacity="tk.index % 3 === 0 ? 0.85 : 0.45"
+      />
+      <text
+        v-for="lbl in compassLabels"
+        :key="lbl.text"
+        :x="lbl.x"
+        :y="lbl.y"
+        fill="var(--muted)"
+        font-size="7.5"
+        text-anchor="middle"
+        class="mono"
+      >
+        {{ lbl.text }}
+      </text>
 
       <!-- Trajectory shape: Circle vs Raw square -->
       <rect
@@ -164,6 +208,19 @@ function onUp() {
         stroke-dasharray="3 3"
       />
 
+      <!-- Anti-deadzone core halo ring -->
+      <circle
+        v-if="deadzone.anti_inner > 0.005"
+        :cx="C"
+        :cy="C"
+        :r="R * deadzone.anti_inner"
+        fill="none"
+        stroke="var(--ice)"
+        stroke-opacity="0.55"
+        stroke-width="1"
+        stroke-dasharray="2.5 2.5"
+      />
+
       <!-- Inner deadzone zone -->
       <circle
         v-if="deadzone.mode === 'radial'"
@@ -183,7 +240,9 @@ function onUp() {
         stroke="var(--coral-border)"
       />
 
-      <!-- Crosshairs -->
+      <!-- Crosshairs + 45-deg diagonals -->
+      <line :x1="C - R * 0.707" :y1="C - R * 0.707" :x2="C + R * 0.707" :y2="C + R * 0.707" stroke="var(--scope-grid)" stroke-opacity="0.4" stroke-dasharray="2 4" />
+      <line :x1="C - R * 0.707" :y1="C + R * 0.707" :x2="C + R * 0.707" :y2="C - R * 0.707" stroke="var(--scope-grid)" stroke-opacity="0.4" stroke-dasharray="2 4" />
       <line :x1="C - R" :y1="C" :x2="C + R" :y2="C" stroke="var(--scope-grid)" />
       <line :x1="C" :y1="C - R" :x2="C" :y2="C + R" stroke="var(--scope-grid)" />
 
@@ -193,29 +252,57 @@ function onUp() {
         :key="'tr' + i"
         :cx="pt.split(',')[0]"
         :cy="pt.split(',')[1]"
-        r="1.9"
+        r="2"
         fill="var(--ice)"
-        opacity="0.85"
+        opacity="0.88"
       />
 
-      <!-- Raw Input Marker -->
+      <!-- Capped 14-point fading stick motion trail -->
+      <circle
+        v-for="(tp, ti) in motionTrail"
+        :key="'mt' + ti"
+        :cx="C + tp.x * R"
+        :cy="C + tp.y * R"
+        :r="(1.3 + (ti / Math.max(1, motionTrail.length)) * 2.1).toFixed(1)"
+        fill="var(--ice)"
+        :opacity="(((ti + 1) / Math.max(1, motionTrail.length)) * 0.52).toFixed(2)"
+      />
+
+      <!-- Raw Input Marker + Raw-to-Output Chord -->
+      <line
+        :x1="C + output.raw_norm_x * R"
+        :y1="C + output.raw_norm_y * R"
+        :x2="C + output.out_norm_x * R"
+        :y2="C + output.out_norm_y * R"
+        stroke="var(--warn)"
+        stroke-opacity="0.55"
+        stroke-dasharray="2 2"
+        stroke-width="1.1"
+      />
       <circle
         :cx="C + output.raw_norm_x * R"
         :cy="C + output.raw_norm_y * R"
-        r="4"
+        r="3.8"
         fill="var(--muted)"
-        opacity="0.65"
+        opacity="0.72"
       />
 
-      <!-- Processed DS4 Output Marker -->
+      <!-- Processed DS4 Output Marker + Halo -->
       <line
         :x1="C"
         :y1="C"
         :x2="C + output.out_norm_x * R"
         :y2="C + output.out_norm_y * R"
         stroke="var(--scope-ink)"
-        stroke-opacity="0.55"
-        stroke-width="1.2"
+        stroke-opacity="0.6"
+        stroke-width="1.3"
+      />
+      <circle
+        :cx="C + output.out_norm_x * R"
+        :cy="C + output.out_norm_y * R"
+        r="9.5"
+        fill="var(--coral)"
+        fill-opacity="0.16"
       />
       <circle
         :cx="C + output.out_norm_x * R"
