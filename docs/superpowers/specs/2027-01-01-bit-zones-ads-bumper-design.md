@@ -96,7 +96,7 @@ pub struct StickBitZonesConfig {
   - `dir_bits: [None; 8]`
   - `straight_pct: 0.70` (`±15.75°` cardinal corridor width)
 - `StickBitZonesConfig::default()`:
-  - `enabled: false`, `base: StickBitZoneLayer::default()`, `combat_enabled: true`, `combat_activation: AdsOrFiring`, `combat_sources: BitZoneInputMask::default()`, `combat_blend_ms: 20.0`, `combat`: `{ radial_enabled: true, radial_count: 3, radial_zones: [ { end_pct: 0.60, bits: None }, { end_pct: 0.82, bits: Some(14) }, { end_pct: 1.00, bits: Some(12) }, { end_pct: 1.00, bits: None } ], blend_width: 0.04, ..default }`.
+  - `enabled: false`, `base: StickBitZoneLayer::default()`, **`combat_enabled: false`** (clean init; explicitly set `true` in Right Stick combat presets such as `Vortex 14/12/10 + ADS Smooth` and `Mid/Long Beam Lock`, and explicitly `false` in Left Stick directional strafe presets so holding `L1/L2/R1/R2` never overrides `2-bit` movement strafe), `combat_activation: AdsOrFiring`, `combat_sources: BitZoneInputMask::default()`, `combat_blend_ms: 20.0`, `combat`: `{ radial_enabled: true, radial_count: 3, radial_zones: [ { end_pct: 0.60, bits: None }, { end_pct: 0.82, bits: Some(14) }, { end_pct: 1.00, bits: Some(12) }, { end_pct: 1.00, bits: None } ], blend_width: 0.04, ..default }`.
 - `StickConfig::bit_zones: StickBitZonesConfig` added with `#[serde(default)]` and `.sanitize_finite()` clamping all bounds safely:
   - Ring `end_pct` finite clamped to `[0.05, 1.0]`, sorted ascending across active `0..radial_count`, with ring `radial_count - 1` forced to `1.0`. Adjacent rings with zero gap resolve cleanly without NaN (`min_gap.max(1e-4)`).
   - `bits`: each `Some(b)` clamped to `2..=16`; `None` means unquantized `FULL`.
@@ -125,11 +125,11 @@ Evaluated against `BitZoneInputMask` + `BitZoneActivationMode`:
   - `AdsOrFiring => ads_sig || fire_sig` *(Default: covers L1/L2 ADS and R1/R2 Bumper/Trigger Shoot!)*
   - `AdsAndFiring => ads_sig && fire_sig`
 
-*Backward compatibility:* Existing `StickConfig::process_with_hardware(..., ads_active, fire_active, ...)` builds `CombatInputSignals { l1: ads_active, l2: ads_active, r1: fire_active, r2: fire_active }` and delegates to `StickConfig::process_with_hardware_signals(..., signals, ...)` called directly by `router.rs`. Notice `held_pressed` / `held_actuated` come from `HardwareSwitchMatrix -> BumperState -> TriggerState` (post-`Anti-Drop` stabilizer, pre-`Turbo` oscillator), so Bumper Turbo (`20–30 Hz`) never toggles Bit Zones on and off rapidly mid-spray!
+*Backward compatibility & Left Stick isolation:* Existing `StickConfig::process_with_hardware(..., ads_active, fire_active, ...)` builds `CombatInputSignals { l1: ads_active, l2: ads_active, r1: fire_active, r2: fire_active }` and delegates to `StickConfig::process_with_hardware_signals(..., ads_active, fire_active, combat_signals, ...)` called directly by `router.rs`. Inside `router.rs`, `left_cfg` continues receiving `ads_active = false, fire_active = false` (preserving 100% existing Left Stick isolation from drift freeze, `aa_boost`, micro-center calm, and `point_adjustment`) while receiving live `combat_signals` strictly for `left_cfg.bit_zones`. Notice `held_pressed` / `held_actuated` come from `HardwareSwitchMatrix -> BumperState -> TriggerState` (post-`Anti-Drop` stabilizer, pre-`Turbo` oscillator), so Bumper Turbo (`20–30 Hz`) never toggles Bit Zones on and off rapidly mid-spray!
 
 ### 2.3 Extended `StickOutput` & State Telemetry
 - Add `#[serde(default)] pub active_bit_depth: f64` (`16.0` when `FULL`, or effective `2.0..=16.0` value) and `#[serde(default)] pub combat_zone_blend: f64` (`0.0..=1.0`) to `StickOutput` (`dsp.rs` & `src/types.ts`).
-- Inside `StickFilterState::hardware`: store `pub combat_zone_weight: f64` (`0.0..=1.0`) and `pub last_combat_bits_active: bool`.
+- Inside `StickFilterState::hardware`: store `pub combat_zone_weight: f64` (`0.0..=1.0`), `pub pre_bz_x: f64`, `pub pre_bz_y: f64`, and `pub pa_offset_x: f64`, `pub pa_offset_y: f64` (cached cleanly per tick so `Gyro StickFusion` fuses pre-BitZones stick coordinates once without double quantization or losing `point_adjustment` offset).
 
 ---
 
@@ -141,20 +141,26 @@ Inside `StickConfig::process_with_hardware_signals`:
 2. Snapback + RC + Anti-Jitter + Phase Lead (`Virtual 16-Bit`)
 3. Angle Correction (`AngleCorrectionConfig::apply_xy`)
 4. Deadzone (`Radial` / `Axial`) + Curve + Shaping (`Circular` / `RawSquare`) -> `(ox, oy)`
-5. `x_scale` / `y_scale` + Micro `aa_boost` calm + `point_adjustment` offset -> `(ox, oy)`
-6. **Quantization Stage (`!bit_zones.enabled` legacy path vs `bit_zones.enabled` Bit Zones path)**:
-   - **Legacy (`!bit_zones.enabled`):** `100%` unchanged! If `low_latency.enabled && quantization_bits < 16`, bypass quantization (`eff_qbits = None`) and run `denormalize_u8_sub_lsb`; otherwise run legacy `quantize_norm` + `denormalize_u8`.
+5. `x_scale` / `y_scale` + Micro `aa_boost` calm -> `(pre_bz_x, pre_bz_y)` (pre-BitZones vector cached in `filter.hardware`).
+6. **Quantization Stage (`!bit_zones.enabled` legacy path vs `bit_zones.enabled` Bit Zones path) — executes BEFORE `point_adjustment`:**
+   - Running **before `point_adjustment`** guarantees active anti-recoil (`y_offset = +0.025..+0.065` while firing) and Rotational AA offsets (`+0.008`) are **never erased** by cardinal straight corridors (`Straight part`) and idle offsets at stick rest never trigger `2..7 bit` minimum-step inflation!
+   - **Legacy (`!bit_zones.enabled`):** `100%` unchanged! Runs `point_adjustment` first, then `low_latency` bypass / `quantize_norm`, then `sub-LSB` / `denormalize_u8`.
    - **Bit Zones (`bit_zones.enabled == true`):**
      - Update temporal `combat_weight`:
        - Target `t_target = if bit_zones.combat_enabled && combat_active { 1.0 } else { 0.0 }`.
        - If `combat_blend_ms <= 0.1` or `filter.is_none()`: jump immediately `combat_weight = t_target`.
        - Else: slew linearly toward `t_target` at `step = dt_secs / (combat_blend_ms / 1000.0)` clamped within `[0.0, 1.0]`.
-     - If `ox.abs() < 1e-6 && oy.abs() < 1e-6`: return strictly centered `(0.0, 0.0)` and DS4 `(128, 128)` (`sub_lsb` cleared cleanly — zero center drift!).
-     - Evaluate layers:
-       - `w <= 1e-6`: evaluate `base` layer once.
-       - `w >= 1.0 - 1e-6`: evaluate `combat` layer once.
-       - `0 < w < 1`: evaluate both `base` and `combat`, linearly interpolate output `(ox, oy)`, active bit display `eff_bits`, and select `allow_sub_lsb` cleanly from weighted bit depth (`eff_bits >= 9.0`).
-     - Send `(ox, oy)` directly to `denormalize_u8_sub_lsb` iff `allow_sub_lsb && sub_lsb_axis_gate`, else `denormalize_u8` (`0..255` locked step without dither smear!).
+     - If `pre_bz_x.abs() < 1e-6 && pre_bz_y.abs() < 1e-6`: Bit Zones output stays `(0.0, 0.0)` (`allow_bz_sub_lsb = false`).
+     - Else evaluate layers:
+       - `w <= 1e-6`: evaluate `base` layer once (`allow_min_floor = true`).
+       - `w >= 1.0 - 1e-6`: evaluate `combat` layer once (`allow_min_floor = true`).
+       - `0 < w < 1`: evaluate both `base` and `combat`, linearly interpolate output `(bz_x, bz_y)`, active bit display `eff_bits`, and set `allow_bz_sub_lsb = eff_bits >= 9.0`.
+7. **Post-BitZones `point_adjustment` & Final Output Byte Encoder:**
+   - If `self.point_adjustment.is_active(ads_active, fire_active)`: add `(x_offset, y_offset)` after Bit Zones cleanly (`ox = (bz_x + x_off).clamp(-1.0, 1.0)`, `oy = (bz_y + y_off).clamp(-1.0, 1.0)`), caching `(pa_offset_x, pa_offset_y)`.
+   - **Strict `Virtual 16-Bit / 8K` Respect Guarantee (Executor Design Call):**
+     - `sub-LSB` temporal error-diffusion activates **only when `low_latency.enabled` (or `aa_boost > 1e-4` in legacy path)** AND `allow_bz_sub_lsb` is true (resolved zone bits `>= 9` or `FULL`).
+     - When `low_latency.enabled == false` (`Native Timing` mode explicitly selected by the user), `sub-LSB` remains `false` across all zones so ViGEm receives exact un-dithered `8-bit` integer bytes cleanly (and UI badge explicitly notes `"Native Timing · 8-bit DS4 Cap"`).
+     - When resolved zone bits `<= 8` (e.g., `2-bit` strafe or `8-bit` beam lock), `sub-LSB` is bypassed (`allow_bz_sub_lsb = false`, clearing `sub_lsb_rem_x/y`) even when `Virtual 16-Bit` is ON, keeping byte locks (`0 / 128 / 255`) crisp without temporal dithering smear.
 
 ### 3.2 Single-Layer Evaluation Math (`eval_bit_zone_layer(ox, oy, layer)`)
 Let $r = \text{hypot}(ox, oy).\min(1.0)$, and compass angle $\theta = \text{wrap\_deg\_360}(\text{atan2}(ox, -oy).\text{to\_degrees}())$ (`0° = Up`, `90° = Right`, `180° = Down`, `270° = Left`).
@@ -181,19 +187,30 @@ Let $r = \text{hypot}(ox, oy).\min(1.0)$, and compass angle $\theta = \text{wrap
      - If `hw_i > 1e-6` and $|r - b_i| < hw_i$: compute `t = smoothstep(b_i - hw_i, b_i + hw_i, r)`, returning `(ring_i.bits, Some(ring_{i+1}.bits), t)`!
      - Else pick enclosing ring $i$ cleanly with `(ring_i.bits, None, 0.0)`.
 
-3. **Bit Resolution Combining & Low-Bit Anti-Deadzone Quantizer:**
+3. **Bit Resolution Combining & Dominant-Axis Low-Bit Anti-Deadzone Quantizer:**
    - Helper `combine_bits(rad: Option<u8>, dir: Option<u8>) -> Option<u8>`: picks tighter numerical cap (`min(a, b)` when both `Some`, else whichever is `Some`, else `None` = `FULL`).
-   - Helper `quantize_zone_axis(v: f64, bits: Option<u8>) -> f64`:
-     - If `bits` is `None`: `v.clamp(-1.0, 1.0)`.
+   - Helper `quantize_zone_axis(v: f64, bits: Option<u8>, enforce_min_step: bool) -> f64`:
+     - If `bits` is `None`: return `v.clamp(-1.0, 1.0)`.
      - Else `b = bits.clamp(2, 16)`: if `v.abs() < 1e-6`, return `0.0`.
      - Compute `half_levels = ((1_u32 << (b - 1)) - 1) as f64`.
-     - For `b <= 7` (`half_levels <= 63`): `let lvl = (v.abs() * half_levels).round().max(1.0); v.signum() * (lvl / half_levels).min(1.0)` — guaranteeing `2-bit` (`half_levels = 1`) snaps immediately to `±1.0` upon exiting deadzone (`2.8% -> 100%` digital strafe) and `3..7 bit` never lose initial travel past inner deadzone!
-     - For `b >= 8`: `(v.clamp(-1.0, 1.0) * half_levels).round() / half_levels`.
+     - Standard signed quantize: `raw_lvl = (v.abs() * half_levels).round()`.
+     - Apply `.max(1.0)` **only when `enforce_min_step && b <= 7`**! Specifically, inside `quantize_zone_pair(wx, wy, bits, allow_min_floor)`:
+       - Dominant axis (`wx.abs() >= wy.abs()` for X; vice versa for Y) gets `enforce_min_step = allow_min_floor`.
+       - Minor (orthogonal) axis uses **`enforce_min_step = false`** (standard `.round()`), so:
+         1) A tiny `0.1°..15°` vertical wobble on `2-bit` East/West or a `Straight part` smoothstep ramp at `15.8°` stays **`0.0` until crossing `0.5 / half_levels`** (`~26.6°` at `2-bit`, `7.1%` at `4-bit`), **never** snapping pure horizontal strafe to a `45°` `(255, 255)` diagonal!
+         2) Deflections immediately past deadzone along the dominant axis **never collapse to `0.0`** (`2.8% -> 100%` digital strafe on Left Stick `2-bit`!).
+         3) Pure gyro micro-motion from idle stick (`allow_min_floor == false`) never snaps `0.003` into `100%`!
    - Evaluate `bits_a = combine_bits(rad_a, dir_bits)` and quantize `(wx, wy) -> q_a`. If blended (`t > 0.0`), evaluate `bits_b = combine_bits(rad_b, dir_bits)` -> `q_b`, and blend `lerp(q_a, q_b, t)`.
    - Determine `allow_sub_lsb`: active target bits (from closer side of `t` threshold `0.5`) is `None` (`16`) or `Some(b)` with `b >= 9`. (Crucially: `2..8 bit` locks cleanly onto discrete DS4 integers without temporal sub-LSB dithering, while `9..14 bit` / `FULL` flows cleanly through `sub-LSB` error diffusion at `125 µs` ViGEm cadence!).
 
-### 3.3 `Gyro StickFusion` Consistency ([router.rs](file:///d:/Web%20Project/Gamesir%20to%20DS5/ds5-connect/src-tauri/src/router.rs#L1807-L1855))
-- Inside `apply_right_gyro_fusion_with_mode`: after fusing `fx, fy = fuse_stick_with_gyro(...)`, if `right_cfg.bit_zones.enabled`, pass `(fx, fy)` through `eval_bit_zones_at_weight(fx, fy, &right_cfg.bit_zones, right_filter.hardware.combat_zone_weight)` to resolve `(qx, qy, gyro_bz_sub_lsb_ok)` so Gyro + Right Stick stays synchronized with active Bit Zones & ADS/Bumper state (`gyro_bz_sub_lsb_ok` governs whether `sub-LSB` emits fractional outputs).
+### 3.3 Single-Pass `Gyro StickFusion` Consistency ([router.rs](file:///d:/Web%20Project/Gamesir%20to%20DS5/ds5-connect/src-tauri/src/router.rs#L1807-L1855))
+- Inside `apply_right_gyro_fusion_with_mode`: when `right_cfg.bit_zones.enabled` and `gyro_out.active`:
+  - Read pre-BitZones stick vector `(pre_x, pre_y)` and cached `(pa_offset_x, pa_offset_y)` from `filter.hardware` (`(right_out.out_norm_x - pa_x, right_out.out_norm_y - pa_y)` fallback), avoiding **double quantization**!
+  - Fuse pre-BitZones stick with gyro: `fx, fy = fuse_stick_with_gyro(pre_x, pre_y, gyro_out.stick_dx, gyro_out.stick_dy, ...)`.
+  - Compute `stick_deflected = pre_x.hypot(pre_y) >= 1e-4`.
+  - Evaluate `eval_bit_zones_at_weight(fx, fy, &right_cfg.bit_zones, filter.hardware.combat_zone_weight, stick_deflected)` **once**, re-applying cached `(pa_offset_x, pa_offset_y)` afterwards cleanly:
+    - When stick is centered (`stick_deflected == false`) and micro Gyro moves (`0.003` at `2.5 deg/s`), `allow_min_floor = false` guarantees `b <= 7` zones never blow up gyro into `100%`; additionally, when `stick_deflected == false` and gyro moves slightly, gyro micro-aim remains smooth via `sub-LSB` when `low_latency` is enabled!
+    - When stick + gyro is actively aiming under `>= 9 bit` (`14/12/10` or `FULL`), fused signal runs through `bit_zones` once + `low_latency` `sub-LSB` cleanly, staying `100%` synced with Combat Layer state (`combat_zone_weight`).
 
 ---
 
@@ -204,7 +221,7 @@ Fits cleanly into the existing `Sticks` tab bar alongside `Response Curve | RC &
 ### `StickBitZonesPanel.vue` Layout (Theme-Aware across Obsidian / Braun / Swiss / Arctic / Velvet)
 1. **Quick Preset Bar & Master Switch:**
    - Enable/Disable toggle (`bit_zones.enabled`) + Copy R -> L / Reset buttons.
-   - Curated `Right Stick` presets (`Off`, `Vortex 14/12/10 + ADS Smooth`, `Mid/Long Beam Lock 14/10/8`, `Laser Aim FULL->10`) & `Left Stick` presets (`Off`, `2-Bit Instant Strafe 70%`, `4-Bit Tactical Strafe`).
+   - Curated `Right Stick` presets (`Off`, `Vortex 14/12/10 + ADS Smooth` with `combat_enabled: true`, `Mid/Long Beam Lock 14/10/8` with `combat_enabled: true`, `Laser Aim FULL->10`) & `Left Stick` presets (`Off`, `2-Bit Instant Strafe 70%` with explicit `combat_enabled: false`, `4-Bit Tactical Strafe` with explicit `combat_enabled: false`).
 2. **ADS & Bumper/Trigger Combat Selector Card:**
    - Toggle `ADS / Shoot Bumper & Trigger Override` (`combat_enabled`).
    - Quick Layout Chips: **`L1 Scope + R1 Shoot`**, **`L2 Scope + R1 Shoot`**, **`L2 Scope + R2 Shoot`**, **`All (L1/L2 & R1/R2)`**, plus individual source checkboxes **`[L1] [L2] [R1] [R2]`** and mode selector (`ADS Only` | `Shooting Only` | **`ADS or Shooting`** | `ADS & Shooting`) + `Combat Transition` slider (`0..60 ms`, `1 ms` step via `ValStepper`).
