@@ -1009,6 +1009,7 @@ struct UiEmitSig {
     buttons: u16,
     conditioned_buttons: u16,
     switch_counters: (u64, u64, u64, u64),
+    bit_zone_sig: (u16, u16, u8, u8),
     special: u8,
     lightbar: [u8; 3],
     connected: bool,
@@ -1025,6 +1026,7 @@ fn ui_significant_change(prev: Option<&UiEmitSig>, next: &UiEmitSig) -> bool {
         || p.buttons != next.buttons
         || p.conditioned_buttons != next.conditioned_buttons
         || p.switch_counters != next.switch_counters
+        || p.bit_zone_sig != next.bit_zone_sig
         || p.special != next.special
         || p.lightbar != next.lightbar
         || p.out_lx != next.out_lx
@@ -1854,7 +1856,7 @@ pub fn apply_right_gyro_fusion_with_mode(
             stick_deflected,
         );
         let (pa_x, pa_y) = filter.hardware.pa_offset();
-        if !stick_deflected && eff_b <= 8.0 {
+        if !stick_deflected && !bz_sub {
             right_out.active_bit_depth = 16.0;
             (
                 (fx + pa_x).clamp(-1.0, 1.0),
@@ -2976,6 +2978,12 @@ pub fn spawn_engine_thread(app: AppHandle, state: Arc<Mutex<RouterState>>) {
                         last_switch_stats.dpad_diagonals_blocked,
                         last_switch_stats.stick_clicks_blocked,
                     ),
+                    bit_zone_sig: (
+                        (last_left_out.active_bit_depth * 10.0).round() as u16,
+                        (last_right_out.active_bit_depth * 10.0).round() as u16,
+                        (last_left_out.combat_zone_blend * 100.0).round() as u8,
+                        (last_right_out.combat_zone_blend * 100.0).round() as u8,
+                    ),
                     special: ui_special,
                     lightbar: lightbar_rgb,
                     connected,
@@ -3077,7 +3085,7 @@ mod tests {
         let a = UiEmitSig {
             lx: 128, ly: 128, rx: 128, ry: 128, l2: 0, r2: 0,
             out_lx: 128, out_ly: 128, out_rx: 128, out_ry: 128, out_l2: 0, out_r2: 0,
-            buttons: 0x0008, conditioned_buttons: 0x0008, switch_counters: (0, 0, 0, 0), special: 0, lightbar: [0; 3], connected: true, polling_hz: 1000,
+            buttons: 0x0008, conditioned_buttons: 0x0008, switch_counters: (0, 0, 0, 0), bit_zone_sig: (160, 160, 0, 0), special: 0, lightbar: [0; 3], connected: true, polling_hz: 1000,
             probe_state_sig: 0,
         };
         let idle_noise = UiEmitSig { rx: 127, ..a };
@@ -3595,6 +3603,7 @@ mod tests {
             buttons: 0x0008,
             conditioned_buttons: 0x0008,
             switch_counters: (0, 0, 0, 0),
+            bit_zone_sig: (160, 160, 0, 0),
             special: 0,
             lightbar: [0, 0, 0],
             connected: true,
@@ -3620,6 +3629,12 @@ mod tests {
             ..base
         };
         assert!(ui_significant_change(Some(&base), &counter_changed));
+
+        let bz_slew_changed = UiEmitSig {
+            bit_zone_sig: (160, 130, 0, 50),
+            ..base
+        };
+        assert!(ui_significant_change(Some(&base), &bz_slew_changed));
     }
 
     #[test]
@@ -3815,5 +3830,36 @@ mod tests {
         apply_right_gyro_fusion_with_mode(&right_cfg, &gyro_cfg, &mut r_def, &gyro_micro, true, &mut rf2);
         assert!((r_def.active_bit_depth - 14.0).abs() < 0.05);
         assert!(r_def.out_norm_x > 0.29 && r_def.out_norm_x < 0.35);
+
+        // 3) Idle stick + gyro during 8-bit -> 10-bit combat blend slew (eff_b in 8.0..9.0 gap) must not attenuate micro-gyro
+        let mut blend_cfg = StickConfig::default();
+        blend_cfg.deadzone.inner = 0.0;
+        blend_cfg.bit_zones.enabled = true;
+        blend_cfg.bit_zones.combat_enabled = true;
+        blend_cfg.bit_zones.combat_blend_ms = 20.0;
+        blend_cfg.bit_zones.base.radial_enabled = true;
+        blend_cfg.bit_zones.base.radial_count = 1;
+        blend_cfg.bit_zones.base.radial_zones[0] = crate::dsp::RadialBitZone { end_pct: 1.0, bits: Some(8) };
+        blend_cfg.bit_zones.combat.radial_enabled = true;
+        blend_cfg.bit_zones.combat.radial_count = 1;
+        blend_cfg.bit_zones.combat.radial_zones[0] = crate::dsp::RadialBitZone { end_pct: 1.0, bits: Some(10) };
+        let mut bf = StickFilterState::default();
+        let mut b_out = blend_cfg.process_with_hardware_signals(
+            128,
+            128,
+            Some(&mut bf),
+            0.009, // weight = 0.45 -> eff_b = 8.9 (strictly in old 8.0..9.0 gap!)
+            true,
+            false,
+            CombatInputSignals { l1: true, l2: false, r1: false, r2: false },
+            &hw_mod,
+            &ll,
+        );
+        apply_right_gyro_fusion_with_mode(&blend_cfg, &gyro_cfg, &mut b_out, &gyro_micro, true, &mut bf);
+        assert!(
+            b_out.out_norm_x >= 0.0029,
+            "8-bit->10-bit blend gap attenuated resting micro-gyro to {}",
+            b_out.out_norm_x
+        );
     }
 }
