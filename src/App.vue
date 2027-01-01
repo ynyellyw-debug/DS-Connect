@@ -35,10 +35,12 @@ import type {
   CurvePoint,
   CurvePreset,
   DualStickModuleConfig,
+  DualTriggerHardwareConfig,
   GyroCalibrationSnapshot,
   GyroConfig,
   GyroOutput,
   GyroPreset,
+  HardwareSwitchConfig,
   LightbarConfig,
   ModulePresetInfo,
   ModuleProbeResult,
@@ -47,8 +49,12 @@ import type {
   ProfileStoreSnapshot,
   StickConfig,
   StickSide,
+  SwitchModuleKind,
+  SwitchPresetInfo,
   TelemetryFrame,
   TriggerConfig,
+  TriggerModuleKind,
+  TriggerPresetInfo,
   UsbPollingStatus,
 } from "./types";
 
@@ -56,7 +62,10 @@ const store = ref<ProfileStoreSnapshot | null>(null);
 const presets = ref<CurvePreset[]>([]);
 const gyroPresets = ref<GyroPreset[]>([]);
 const modulePresets = ref<ModulePresetInfo[]>([]);
+const triggerPresets = ref<TriggerPresetInfo[]>([]);
+const switchPresets = ref<SwitchPresetInfo[]>([]);
 const lastModuleProbeResult = ref<ModuleProbeResult | null>(null);
+const modulesSubTab = ref<"sticks" | "triggers" | "switches">("sticks");
 const activeTab = ref<"sticks" | "triggers" | "bumpers" | "gyro" | "usb" | "modules" | "lightbar" | "design">("sticks");
 type RailSection = "inputs" | "hardware" | "interface";
 const RAIL_SECTIONS_KEY = "ds5_connect_rail_sections_v1";
@@ -219,7 +228,14 @@ function isSameVisualTelemetry(a: TelemetryFrame | null, b: TelemetryFrame): boo
       Math.round(adl[0] * 100) !== Math.round(bdl[0] * 100) ||
       Math.round(adl[1] * 100) !== Math.round(bdl[1] * 100) ||
       Math.round(adr[0] * 100) !== Math.round(bdr[0] * 100) ||
-      Math.round(adr[1] * 100) !== Math.round(bdr[1] * 100)
+      Math.round(adr[1] * 100) !== Math.round(bdr[1] * 100) ||
+      a.hardware_switch_stats?.conditioned_buttons !== b.hardware_switch_stats?.conditioned_buttons ||
+      a.hardware_switch_stats?.dropouts_bridged !== b.hardware_switch_stats?.dropouts_bridged ||
+      a.hardware_switch_stats?.chatter_blocked !== b.hardware_switch_stats?.chatter_blocked ||
+      a.hardware_switch_stats?.dpad_diagonals_blocked !== b.hardware_switch_stats?.dpad_diagonals_blocked ||
+      a.hardware_switch_stats?.stick_clicks_blocked !== b.hardware_switch_stats?.stick_clicks_blocked ||
+      Math.round((a.left_trigger_phase_lead_ms ?? 0) * 100) !== Math.round((b.left_trigger_phase_lead_ms ?? 0) * 100) ||
+      Math.round((a.right_trigger_phase_lead_ms ?? 0) * 100) !== Math.round((b.right_trigger_phase_lead_ms ?? 0) * 100)
     ) {
       return false;
     }
@@ -377,12 +393,78 @@ const DEFAULT_HARDWARE_MODULES: DualStickModuleConfig = {
     phase_lag_comp_ms: 0,
     drift_track_lsb: 0,
   },
-  low_latency_8k_16bit: false,
+  low_latency_8k_16bit: true,
+};
+
+const DEFAULT_HARDWARE_TRIGGERS: DualTriggerHardwareConfig = {
+  left: {
+    kind: "oem_pot_trigger",
+    snap_binary: false,
+    linearity_bias: 0,
+    micro_stiction_comp: 0.03,
+    idle_noise_lsb: 0.45,
+    phase_lag_comp_ms: 0.35,
+    spray_hold_ms: 4,
+    post_release_chatter_ms: 2,
+  },
+  right: {
+    kind: "oem_pot_trigger",
+    snap_binary: false,
+    linearity_bias: 0,
+    micro_stiction_comp: 0.03,
+    idle_noise_lsb: 0.45,
+    phase_lag_comp_ms: 0.35,
+    spray_hold_ms: 4,
+    post_release_chatter_ms: 2,
+  },
+};
+
+const DEFAULT_HARDWARE_SWITCHES: HardwareSwitchConfig = {
+  bumpers: { kind: "oem_silicone_membrane", release_hold_ms: 3, chatter_guard_ms: 4 },
+  face: { kind: "oem_silicone_membrane", release_hold_ms: 3, chatter_guard_ms: 4 },
+  dpad: { kind: "oem_silicone_membrane", release_hold_ms: 3, chatter_guard_ms: 4 },
+  stick_clicks: { kind: "oem_silicone_membrane", release_hold_ms: 3, chatter_guard_ms: 4 },
+  dpad_strict_4way: false,
+  l3_press_guard_ms: 0,
+  r3_press_guard_ms: 0,
 };
 
 const activeHardwareModules = computed<DualStickModuleConfig>(
   () => store.value?.hardware_modules ?? DEFAULT_HARDWARE_MODULES
 );
+
+const activeHardwareTriggers = computed<DualTriggerHardwareConfig>(
+  () => store.value?.hardware_triggers ?? DEFAULT_HARDWARE_TRIGGERS
+);
+
+const activeHardwareSwitches = computed<HardwareSwitchConfig>(
+  () => store.value?.hardware_switches ?? DEFAULT_HARDWARE_SWITCHES
+);
+
+const TRIG_SHORT_TAGS: Record<TriggerModuleKind, string> = {
+  oem_pot_trigger: "OEM Pot",
+  hall_trigger: "Hall",
+  mouse_click_trigger: "Clicky",
+  raw_bypass: "Raw 1:1",
+  custom: "Custom",
+};
+
+const SW_SHORT_TAGS: Record<SwitchModuleKind, string> = {
+  oem_silicone_membrane: "OEM Silicone",
+  microswitch_clicky: "Clicky Mod",
+  worn_chatter_guard: "Worn Fix",
+  raw_bypass: "Raw 1:1",
+  custom: "Custom",
+};
+
+function trigShortTagForSide(side: StickSide): string {
+  const m = side === "left" ? activeHardwareTriggers.value.left : activeHardwareTriggers.value.right;
+  return TRIG_SHORT_TAGS[m.kind] ?? "Custom";
+}
+
+function switchGroupTag(key: "bumpers" | "face" | "dpad" | "stick_clicks"): string {
+  return SW_SHORT_TAGS[activeHardwareSwitches.value[key].kind] ?? "Custom";
+}
 
 const MODULE_SHORT_TAGS: Record<AnalogModuleKind, string> = {
   gulikit_linear_tmr: "GuliKit",
@@ -575,6 +657,16 @@ async function flushDiskSave() {
     window.clearTimeout(hwThrottleTimer);
     hwThrottleTimer = null;
     await syncHardwareModules(store.value.hardware_modules, true);
+  }
+  if (hwTrigThrottleTimer !== null && store.value?.hardware_triggers) {
+    window.clearTimeout(hwTrigThrottleTimer);
+    hwTrigThrottleTimer = null;
+    await syncHardwareTriggers(store.value.hardware_triggers, true);
+  }
+  if (hwSwThrottleTimer !== null && store.value?.hardware_switches) {
+    window.clearTimeout(hwSwThrottleTimer);
+    hwSwThrottleTimer = null;
+    await syncHardwareSwitches(store.value.hardware_switches, true);
   }
   if (saveTimer !== null) {
     window.clearTimeout(saveTimer);
@@ -1209,6 +1301,10 @@ async function resetCalibration(side: StickSide) {
 
 let hwSyncSeq = 0;
 let hwThrottleTimer: number | null = null;
+let hwTrigSeq = 0;
+let hwTrigThrottleTimer: number | null = null;
+let hwSwSeq = 0;
+let hwSwThrottleTimer: number | null = null;
 let finishingModuleProbe = false;
 
 async function syncHardwareModules(next: DualStickModuleConfig, immediate = false) {
@@ -1220,8 +1316,8 @@ async function syncHardwareModules(next: DualStickModuleConfig, immediate = fals
     saveStatus.value = "saving";
     try {
       const snap = await invoke<ProfileStoreSnapshot>("update_hardware_modules", { config: next });
-      if (seq === hwSyncSeq) {
-        store.value = snap;
+      if (seq === hwSyncSeq && store.value) {
+        store.value.hardware_modules = snap.hardware_modules ?? next;
         saveStatus.value = "saved";
       }
     } catch (err) {
@@ -1241,6 +1337,74 @@ async function syncHardwareModules(next: DualStickModuleConfig, immediate = fals
       void run();
     }, 45);
   }
+}
+
+async function syncHardwareTriggers(next: DualTriggerHardwareConfig, immediate = false) {
+  if (store.value) {
+    store.value = { ...store.value, hardware_triggers: next };
+  }
+  const seq = ++hwTrigSeq;
+  const run = async () => {
+    saveStatus.value = "saving";
+    try {
+      const snap = await invoke<ProfileStoreSnapshot>("update_hardware_triggers", { config: next });
+      if (seq === hwTrigSeq && store.value) {
+        store.value.hardware_triggers = snap.hardware_triggers ?? next;
+        saveStatus.value = "saved";
+      }
+    } catch (err) {
+      saveStatus.value = "saved";
+      notifyApplied(`Trigger Hardware Save Error: ${String(err)}`);
+    }
+  };
+  if (hwTrigThrottleTimer !== null) {
+    window.clearTimeout(hwTrigThrottleTimer);
+    hwTrigThrottleTimer = null;
+  }
+  if (immediate) {
+    await run();
+  } else {
+    hwTrigThrottleTimer = window.setTimeout(() => {
+      hwTrigThrottleTimer = null;
+      void run();
+    }, 45);
+  }
+}
+
+async function syncHardwareSwitches(next: HardwareSwitchConfig, immediate = false) {
+  if (store.value) {
+    store.value = { ...store.value, hardware_switches: next };
+  }
+  const seq = ++hwSwSeq;
+  const run = async () => {
+    saveStatus.value = "saving";
+    try {
+      const snap = await invoke<ProfileStoreSnapshot>("update_hardware_switches", { config: next });
+      if (seq === hwSwSeq && store.value) {
+        store.value.hardware_switches = snap.hardware_switches ?? next;
+        saveStatus.value = "saved";
+      }
+    } catch (err) {
+      saveStatus.value = "saved";
+      notifyApplied(`Switch Hardware Save Error: ${String(err)}`);
+    }
+  };
+  if (hwSwThrottleTimer !== null) {
+    window.clearTimeout(hwSwThrottleTimer);
+    hwSwThrottleTimer = null;
+  }
+  if (immediate) {
+    await run();
+  } else {
+    hwSwThrottleTimer = window.setTimeout(() => {
+      hwSwThrottleTimer = null;
+      void run();
+    }, 45);
+  }
+}
+
+async function resetHardwareSwitchStats() {
+  await invoke("reset_hardware_switch_stats");
 }
 
 async function startModuleProbe(side: StickSide) {
@@ -1796,6 +1960,16 @@ onMounted(async () => {
   } catch {
     modulePresets.value = [];
   }
+  try {
+    triggerPresets.value = await invoke<TriggerPresetInfo[]>("list_trigger_modules");
+  } catch {
+    triggerPresets.value = [];
+  }
+  try {
+    switchPresets.value = await invoke<SwitchPresetInfo[]>("list_switch_modules");
+  } catch {
+    switchPresets.value = [];
+  }
   telemetry.value = await invoke<TelemetryFrame>("get_telemetry_snapshot");
   try {
     usbStatus.value = await invoke<UsbPollingStatus>("get_usb_polling_status");
@@ -2190,6 +2364,8 @@ onUnmounted(() => {
           </div>
           <div class="bench-meta" v-else-if="activeTab === 'modules'">
             <span>R/L <strong>{{ moduleShortTagForSide('right') }} / {{ moduleShortTagForSide('left') }}</strong></span>
+            <span>Trig <strong>{{ trigShortTagForSide('right') }}</strong></span>
+            <span>D-Pad <strong :style="{ color: activeHardwareSwitches.dpad_strict_4way ? 'var(--ok)' : 'var(--muted)' }">{{ activeHardwareSwitches.dpad_strict_4way ? '4-Way' : '8-Way' }}</strong></span>
             <span>Pipeline <strong :style="{ color: activeHardwareModules.low_latency_8k_16bit ? 'var(--ok)' : 'var(--muted)' }">{{ activeHardwareModules.low_latency_8k_16bit ? '16-Bit / 8K ON' : 'Standard' }}</strong></span>
           </div>
           <div class="bench-meta" v-else-if="activeTab === 'lightbar'">
@@ -2964,7 +3140,7 @@ onUnmounted(() => {
               type="button"
               class="pill info"
               style="cursor: pointer"
-              @click="activeTab = 'modules'"
+              @click="modulesSubTab = 'sticks'; activeTab = 'modules'"
             >
               Configure Analog Module ({{ modulesNavTag }}) →
             </button>
@@ -3319,12 +3495,23 @@ onUnmounted(() => {
         <section class="oled-stage">
           <div class="card-title">
             <span>{{ activeSide === "left" ? "L2 Trigger" : "R2 Trigger" }} Firing Analyzer</span>
-            <span class="brand-sub" v-if="activeTrigger.turbo_enabled">
-              Turbo {{ Math.round(activeTrigger.turbo_rate_hz ?? 20) }} Hz{{ activeTrigger.continuous_trigger ? " · 1-Tap Continuous" : "" }} aktif
-            </span>
-            <span class="brand-sub" v-else-if="activeTrigger.hair_mode !== 'off'">
-              {{ activeTrigger.hair_mode === "fixed" ? "Fixed 0→255 / Short-Stroke aktif" : "Adaptive Rapid Trigger aktif" }}
-            </span>
+            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap">
+              <button
+                type="button"
+                class="pill info"
+                style="cursor: pointer"
+                title="Open upstream Trigger hardware sensor & phase lead settings"
+                @click="modulesSubTab = 'triggers'; activeTab = 'modules'"
+              >
+                HW: {{ trigShortTagForSide(activeSide) }}{{ activeHardwareModules.low_latency_8k_16bit && activeHardwareTriggers[activeSide].kind !== 'raw_bypass' ? ' · 16b/8K' : '' }} →
+              </button>
+              <span class="brand-sub" v-if="activeTrigger.turbo_enabled">
+                Turbo {{ Math.round(activeTrigger.turbo_rate_hz ?? 20) }} Hz{{ activeTrigger.continuous_trigger ? " · 1-Tap Continuous" : "" }} aktif
+              </span>
+              <span class="brand-sub" v-else-if="activeTrigger.hair_mode !== 'off'">
+                {{ activeTrigger.hair_mode === "fixed" ? "Fixed 0→255 / Short-Stroke aktif" : "Adaptive Rapid Trigger aktif" }}
+              </span>
+            </div>
           </div>
 
           <div class="dual-scopes">
@@ -3379,6 +3566,15 @@ onUnmounted(() => {
         <section class="oled-stage">
           <div class="preset-bar" style="padding-top: 0; border-top: none; padding-bottom: 8px; border-bottom: 1px solid var(--line)">
             <span class="field-label" style="font-weight: 600">Bumper Firing Presets</span>
+            <button
+              type="button"
+              class="pill info"
+              style="cursor: pointer; margin-left: auto"
+              title="Open upstream Switch & 4-Way D-Pad hardware settings"
+              @click="modulesSubTab = 'switches'; activeTab = 'modules'"
+            >
+              HW Switch: {{ switchGroupTag('bumpers') }}{{ activeHardwareSwitches.dpad_strict_4way ? ' · 4-Way D-Pad' : '' }} →
+            </button>
             <div class="preset-chips">
               <button
                 class="btn"
@@ -3494,11 +3690,19 @@ onUnmounted(() => {
         v-else-if="activeTab === 'modules'"
         key="modules"
         :config="activeHardwareModules"
+        :trigger-config="activeHardwareTriggers"
+        :switch-config="activeHardwareSwitches"
         :presets="modulePresets"
+        :trigger-presets="triggerPresets"
+        :switch-presets="switchPresets"
         :telemetry="telemetry"
         :last-probe-result="lastModuleProbeResult"
         :applied-flash-key="appliedFlashKey"
+        :initial-sub-tab="modulesSubTab"
         @update-config="syncHardwareModules"
+        @update-triggers="syncHardwareTriggers"
+        @update-switches="syncHardwareSwitches"
+        @reset-switch-stats="resetHardwareSwitchStats"
         @start-probe="startModuleProbe"
         @advance-probe="advanceModuleProbe"
         @finish-probe="finishModuleProbe"
