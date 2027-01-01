@@ -123,6 +123,574 @@ impl Default for BumperConfig {
     }
 }
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum SwitchModuleKind {
+    OemSiliconeMembrane,
+    MicroswitchClicky,
+    WornChatterGuard,
+    RawBypass,
+    Custom,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct SwitchGroupConfig {
+    pub kind: SwitchModuleKind,
+    /// [0.0, 20.0] Minimum hold bridge across mid-press contact dropouts.
+    pub release_hold_ms: f64,
+    /// [0.0, 25.0] Post-release mechanical contact bounce blocker.
+    pub chatter_guard_ms: f64,
+}
+
+impl SwitchGroupConfig {
+    pub fn raw_bypass() -> Self {
+        Self {
+            kind: SwitchModuleKind::RawBypass,
+            release_hold_ms: 0.0,
+            chatter_guard_ms: 0.0,
+        }
+    }
+
+    pub fn from_preset(kind: SwitchModuleKind) -> Self {
+        match kind {
+            SwitchModuleKind::OemSiliconeMembrane => Self {
+                kind,
+                release_hold_ms: 3.0,
+                chatter_guard_ms: 4.0,
+            },
+            SwitchModuleKind::MicroswitchClicky => Self {
+                kind,
+                release_hold_ms: 0.0,
+                chatter_guard_ms: 3.5,
+            },
+            SwitchModuleKind::WornChatterGuard => Self {
+                kind,
+                release_hold_ms: 8.0,
+                chatter_guard_ms: 12.0,
+            },
+            SwitchModuleKind::RawBypass => Self::raw_bypass(),
+            SwitchModuleKind::Custom => Self {
+                kind: SwitchModuleKind::Custom,
+                ..Self::from_preset(SwitchModuleKind::OemSiliconeMembrane)
+            },
+        }
+    }
+
+    pub fn sanitize_finite(&mut self) {
+        let def = match self.kind {
+            SwitchModuleKind::Custom => Self::from_preset(SwitchModuleKind::OemSiliconeMembrane),
+            other => Self::from_preset(other),
+        };
+        self.release_hold_ms = finite_or(self.release_hold_ms, def.release_hold_ms).clamp(0.0, 20.0);
+        self.chatter_guard_ms =
+            finite_or(self.chatter_guard_ms, def.chatter_guard_ms).clamp(0.0, 25.0);
+    }
+}
+
+impl Default for SwitchGroupConfig {
+    fn default() -> Self {
+        Self::from_preset(SwitchModuleKind::OemSiliconeMembrane)
+    }
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct HardwareSwitchConfig {
+    pub bumpers: SwitchGroupConfig,
+    pub face: SwitchGroupConfig,
+    pub dpad: SwitchGroupConfig,
+    pub stick_clicks: SwitchGroupConfig,
+    /// Single-pivot DualSense D-Pad Strict 4-Way Cardinal Priority Lock.
+    pub dpad_strict_4way: bool,
+    /// [0.0, 30.0] Optional accidental press guard exclusively for L3 & R3 thumbstick clicks.
+    pub l3_press_guard_ms: f64,
+    pub r3_press_guard_ms: f64,
+}
+
+impl HardwareSwitchConfig {
+    pub fn raw_bypass() -> Self {
+        Self {
+            bumpers: SwitchGroupConfig::raw_bypass(),
+            face: SwitchGroupConfig::raw_bypass(),
+            dpad: SwitchGroupConfig::raw_bypass(),
+            stick_clicks: SwitchGroupConfig::raw_bypass(),
+            dpad_strict_4way: false,
+            l3_press_guard_ms: 0.0,
+            r3_press_guard_ms: 0.0,
+        }
+    }
+
+    pub fn sanitize_finite(&mut self) {
+        self.bumpers.sanitize_finite();
+        self.face.sanitize_finite();
+        self.dpad.sanitize_finite();
+        self.stick_clicks.sanitize_finite();
+        self.l3_press_guard_ms = finite_or(self.l3_press_guard_ms, 0.0).clamp(0.0, 30.0);
+        self.r3_press_guard_ms = finite_or(self.r3_press_guard_ms, 0.0).clamp(0.0, 30.0);
+    }
+}
+
+impl Default for HardwareSwitchConfig {
+    fn default() -> Self {
+        Self {
+            bumpers: SwitchGroupConfig::from_preset(SwitchModuleKind::OemSiliconeMembrane),
+            face: SwitchGroupConfig::from_preset(SwitchModuleKind::OemSiliconeMembrane),
+            dpad: SwitchGroupConfig::from_preset(SwitchModuleKind::OemSiliconeMembrane),
+            stick_clicks: SwitchGroupConfig::from_preset(SwitchModuleKind::OemSiliconeMembrane),
+            dpad_strict_4way: false,
+            l3_press_guard_ms: 0.0,
+            r3_press_guard_ms: 0.0,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SwitchPresetInfo {
+    pub kind: SwitchModuleKind,
+    pub name: &'static str,
+    pub architecture: &'static str,
+    pub summary: &'static str,
+    pub config: SwitchGroupConfig,
+}
+
+pub fn builtin_switch_presets() -> Vec<SwitchPresetInfo> {
+    vec![
+        SwitchPresetInfo {
+            kind: SwitchModuleKind::OemSiliconeMembrane,
+            name: "DS5 OEM Silicone Dome",
+            architecture: "Conductive Silicone Rubber Pad",
+            summary: "Strict 0ms press edge + 3ms mid-hold anti-drop + 4ms post-release chatter blocker.",
+            config: SwitchGroupConfig::from_preset(SwitchModuleKind::OemSiliconeMembrane),
+        },
+        SwitchPresetInfo {
+            kind: SwitchModuleKind::MicroswitchClicky,
+            name: "Mouse-Click / Omron Mod",
+            architecture: "Tactile Microswitch Dome",
+            summary: "Crisp 0ms press & 0ms hold release with 3.5ms mechanical spring-bounce guard.",
+            config: SwitchGroupConfig::from_preset(SwitchModuleKind::MicroswitchClicky),
+        },
+        SwitchPresetInfo {
+            kind: SwitchModuleKind::WornChatterGuard,
+            name: "Worn Pad / Double-Click Fix",
+            architecture: "Heavy Bounce Stabilization",
+            summary: "8ms anti-drop hold + 12ms post-release guard for aging or oxidizing switch contacts.",
+            config: SwitchGroupConfig::from_preset(SwitchModuleKind::WornChatterGuard),
+        },
+        SwitchPresetInfo {
+            kind: SwitchModuleKind::RawBypass,
+            name: "Raw Bypass (1:1)",
+            architecture: "Direct Unfiltered Bit Pass-Through",
+            summary: "Bypasses all hold bridges and bounce blockers cleanly at 0ms.",
+            config: SwitchGroupConfig::from_preset(SwitchModuleKind::RawBypass),
+        },
+    ]
+}
+
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct HardwareSwitchStats {
+    pub dropouts_bridged: u64,
+    pub chatter_blocked: u64,
+    pub dpad_diagonals_blocked: u64,
+    pub stick_clicks_blocked: u64,
+    pub conditioned_buttons: u16,
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct DigitalSwitchState {
+    output: bool,
+    prev_raw: bool,
+    press_elapsed_ms: f64,
+    release_elapsed_ms: f64,
+    post_release_ms: f64,
+    in_guard: bool,
+    had_short_spike: bool,
+}
+
+struct SwitchStepResult {
+    output: bool,
+    dropout_bridged: bool,
+    chatter_blocked: bool,
+    stick_click_blocked: bool,
+}
+
+impl DigitalSwitchState {
+    fn cancel_release_hold(&mut self) {
+        if self.output {
+            self.output = false;
+            self.release_elapsed_ms = 0.0;
+            self.press_elapsed_ms = 0.0;
+        }
+    }
+
+    fn bypass(&mut self, raw: bool) -> SwitchStepResult {
+        self.output = raw;
+        self.prev_raw = raw;
+        self.press_elapsed_ms = 0.0;
+        self.release_elapsed_ms = 0.0;
+        self.post_release_ms = 0.0;
+        self.in_guard = false;
+        self.had_short_spike = false;
+        SwitchStepResult {
+            output: raw,
+            dropout_bridged: false,
+            chatter_blocked: false,
+            stick_click_blocked: false,
+        }
+    }
+
+    fn step(
+        &mut self,
+        raw: bool,
+        press_guard_ms: f64,
+        release_hold_ms: f64,
+        chatter_guard_ms: f64,
+        dt_ms: f64,
+    ) -> SwitchStepResult {
+        let dt = dt_ms.clamp(0.05, 50.0);
+        let p_guard = press_guard_ms.clamp(0.0, 30.0);
+        let r_hold = release_hold_ms.clamp(0.0, 20.0);
+        let c_guard = chatter_guard_ms.clamp(0.0, 25.0);
+
+        if self.in_guard {
+            self.post_release_ms += dt;
+            if self.post_release_ms >= c_guard {
+                self.in_guard = false;
+                self.post_release_ms = 0.0;
+            }
+        }
+
+        let raw_rising = raw && !self.prev_raw;
+        self.prev_raw = raw;
+        let mut dropout_bridged = false;
+        let mut chatter_blocked = false;
+        let mut stick_click_blocked = false;
+
+        if self.output {
+            if raw {
+                if self.release_elapsed_ms > 0.0 {
+                    dropout_bridged = true;
+                    self.release_elapsed_ms = 0.0;
+                }
+            } else if r_hold <= 1e-6 {
+                self.output = false;
+                self.release_elapsed_ms = 0.0;
+                self.post_release_ms = 0.0;
+                self.in_guard = c_guard > 0.0;
+            } else {
+                self.release_elapsed_ms += dt;
+                if self.release_elapsed_ms >= r_hold {
+                    self.output = false;
+                    self.release_elapsed_ms = 0.0;
+                    self.press_elapsed_ms = 0.0;
+                    self.post_release_ms = 0.0;
+                    self.in_guard = c_guard > 0.0;
+                }
+            }
+        } else if self.in_guard {
+            if raw_rising {
+                chatter_blocked = true;
+            }
+            self.press_elapsed_ms = 0.0;
+        } else if raw {
+            if p_guard <= 1e-6 {
+                self.output = true;
+                self.press_elapsed_ms = 0.0;
+                self.release_elapsed_ms = 0.0;
+            } else {
+                self.had_short_spike = true;
+                self.press_elapsed_ms += dt;
+                if self.press_elapsed_ms >= p_guard {
+                    self.output = true;
+                    self.had_short_spike = false;
+                    self.press_elapsed_ms = 0.0;
+                    self.release_elapsed_ms = 0.0;
+                }
+            }
+        } else {
+            if self.had_short_spike {
+                stick_click_blocked = true;
+                self.had_short_spike = false;
+            }
+            self.press_elapsed_ms = 0.0;
+        }
+
+        SwitchStepResult {
+            output: self.output,
+            dropout_bridged,
+            chatter_blocked,
+            stick_click_blocked,
+        }
+    }
+}
+
+/// Shared 12-channel digital hardware switch matrix:
+/// L1/R1 (2) + Square/Cross/Circle/Triangle (4) + D-Pad Up/Right/Down/Left (4) + L3/R3 (2).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct HardwareSwitchMatrix {
+    bumpers: [DigitalSwitchState; 2],
+    face: [DigitalSwitchState; 4],
+    dpad: [DigitalSwitchState; 4],
+    stick_clicks: [DigitalSwitchState; 2],
+    latched_dpad: Option<usize>,
+    prev_diag_suppressed: bool,
+    prev_dpad_in: [bool; 4],
+    stats: HardwareSwitchStats,
+}
+
+#[inline]
+fn decode_dpad_cardinals(hat: u16) -> [bool; 4] {
+    [
+        matches!(hat, 0 | 1 | 7), // Up
+        matches!(hat, 1 | 2 | 3), // Right
+        matches!(hat, 3 | 4 | 5), // Down
+        matches!(hat, 5 | 6 | 7), // Left
+    ]
+}
+
+#[inline]
+fn encode_dpad_hat(dirs: [bool; 4]) -> u16 {
+    match dirs {
+        [true, false, false, false] => 0,
+        [true, true, false, false] => 1,
+        [false, true, false, false] => 2,
+        [false, true, true, false] => 3,
+        [false, false, true, false] => 4,
+        [false, false, true, true] => 5,
+        [false, false, false, true] => 6,
+        [true, false, false, true] => 7,
+        _ => 8,
+    }
+}
+
+impl HardwareSwitchMatrix {
+    pub fn reset_stats(&mut self) {
+        let cur_btns = self.stats.conditioned_buttons;
+        self.stats = HardwareSwitchStats {
+            conditioned_buttons: cur_btns,
+            ..HardwareSwitchStats::default()
+        };
+    }
+
+    pub fn reset_all(&mut self) {
+        *self = Self::default();
+    }
+
+    fn accum(&mut self, res: &SwitchStepResult) {
+        if res.dropout_bridged {
+            self.stats.dropouts_bridged += 1;
+        }
+        if res.chatter_blocked {
+            self.stats.chatter_blocked += 1;
+        }
+        if res.stick_click_blocked {
+            self.stats.stick_clicks_blocked += 1;
+        }
+    }
+
+    /// Processes the 12 switch channels while leaving Create (0x1000), Options (0x2000),
+    /// and L2/R2 trigger flags (0x0400/0x0800) untouched.
+    pub fn process_buttons(
+        &mut self,
+        raw_buttons: u16,
+        cfg: &HardwareSwitchConfig,
+        l1_bypass: bool,
+        r1_bypass: bool,
+        dt_ms: f64,
+    ) -> (u16, HardwareSwitchStats) {
+        // 1. Bumpers L1 (0x0100) / R1 (0x0200): strictly 0ms press guard, honoring Pure Raw (0ms).
+        let l1_raw = (raw_buttons & 0x0100) != 0;
+        let r1_raw = (raw_buttons & 0x0200) != 0;
+        let l1_res = if l1_bypass || cfg.bumpers.kind == SwitchModuleKind::RawBypass {
+            self.bumpers[0].bypass(l1_raw)
+        } else {
+            self.bumpers[0].step(
+                l1_raw,
+                0.0,
+                cfg.bumpers.release_hold_ms,
+                cfg.bumpers.chatter_guard_ms,
+                dt_ms,
+            )
+        };
+        let r1_res = if r1_bypass || cfg.bumpers.kind == SwitchModuleKind::RawBypass {
+            self.bumpers[1].bypass(r1_raw)
+        } else {
+            self.bumpers[1].step(
+                r1_raw,
+                0.0,
+                cfg.bumpers.release_hold_ms,
+                cfg.bumpers.chatter_guard_ms,
+                dt_ms,
+            )
+        };
+        self.accum(&l1_res);
+        self.accum(&r1_res);
+
+        // 2. Face buttons: Square (0x0010), Cross (0x0020), Circle (0x0040), Triangle (0x0080).
+        const FACE_MASKS: [u16; 4] = [0x0010, 0x0020, 0x0040, 0x0080];
+        let mut face_out_bits = 0u16;
+        for (idx, &mask) in FACE_MASKS.iter().enumerate() {
+            let pressed = (raw_buttons & mask) != 0;
+            let res = if cfg.face.kind == SwitchModuleKind::RawBypass {
+                self.face[idx].bypass(pressed)
+            } else {
+                self.face[idx].step(
+                    pressed,
+                    0.0,
+                    cfg.face.release_hold_ms,
+                    cfg.face.chatter_guard_ms,
+                    dt_ms,
+                )
+            };
+            self.accum(&res);
+            if res.output {
+                face_out_bits |= mask;
+            }
+        }
+
+        // 3. D-Pad (0x000F): optional Strict 4-Way Cardinal Priority Lock + instant tail cancellation.
+        let raw_card = decode_dpad_cardinals(raw_buttons & 0x000F);
+        let active_cnt = raw_card.iter().filter(|&&b| b).count();
+        let cond_in = if cfg.dpad_strict_4way {
+            if active_cnt == 0 {
+                self.latched_dpad = None;
+                self.prev_diag_suppressed = false;
+                [false; 4]
+            } else if active_cnt == 1 {
+                let d = raw_card.iter().position(|&b| b).unwrap_or(0);
+                self.latched_dpad = Some(d);
+                self.prev_diag_suppressed = false;
+                raw_card
+            } else {
+                let keep = match self.latched_dpad {
+                    Some(d) if raw_card[d] => d,
+                    _ => [3usize, 1, 0, 2]
+                        .into_iter()
+                        .find(|&idx| raw_card[idx])
+                        .unwrap_or(0),
+                };
+                self.latched_dpad = Some(keep);
+                if !self.prev_diag_suppressed {
+                    self.stats.dpad_diagonals_blocked += 1;
+                    self.prev_diag_suppressed = true;
+                }
+                let mut only = [false; 4];
+                only[keep] = true;
+                only
+            }
+        } else {
+            self.latched_dpad = None;
+            self.prev_diag_suppressed = false;
+            raw_card
+        };
+
+        let newly_active_any = (0..4).any(|i| cond_in[i] && !self.prev_dpad_in[i]);
+        self.prev_dpad_in = cond_in;
+        if newly_active_any {
+            for i in 0..4 {
+                if !cond_in[i] {
+                    self.dpad[i].cancel_release_hold();
+                }
+            }
+        }
+
+        let mut dpad_out = [false; 4];
+        for i in 0..4 {
+            let res = if cfg.dpad.kind == SwitchModuleKind::RawBypass {
+                self.dpad[i].bypass(cond_in[i])
+            } else {
+                self.dpad[i].step(
+                    cond_in[i],
+                    0.0,
+                    cfg.dpad.release_hold_ms,
+                    cfg.dpad.chatter_guard_ms,
+                    dt_ms,
+                )
+            };
+            self.accum(&res);
+            dpad_out[i] = res.output;
+        }
+        // Defensively clear opposing cardinals if simultaneous release tails ever coincided.
+        if dpad_out[1] && dpad_out[3] {
+            if cond_in[1] && !cond_in[3] {
+                dpad_out[3] = false;
+            } else if cond_in[3] && !cond_in[1] {
+                dpad_out[1] = false;
+            } else {
+                dpad_out[1] = false;
+                dpad_out[3] = false;
+            }
+        }
+        if dpad_out[0] && dpad_out[2] {
+            if cond_in[0] && !cond_in[2] {
+                dpad_out[2] = false;
+            } else if cond_in[2] && !cond_in[0] {
+                dpad_out[0] = false;
+            } else {
+                dpad_out[0] = false;
+                dpad_out[2] = false;
+            }
+        }
+        let dpad_hat = encode_dpad_hat(dpad_out);
+
+        // 4. Stick clicks: L3 (0x4000) & R3 (0x8000) with dedicated accidental press guard.
+        let l3_raw = (raw_buttons & 0x4000) != 0;
+        let r3_raw = (raw_buttons & 0x8000) != 0;
+        let l3_res = if cfg.stick_clicks.kind == SwitchModuleKind::RawBypass
+            && cfg.l3_press_guard_ms <= 1e-6
+        {
+            self.stick_clicks[0].bypass(l3_raw)
+        } else {
+            let (rh, cg) = if cfg.stick_clicks.kind == SwitchModuleKind::RawBypass {
+                (0.0, 0.0)
+            } else {
+                (
+                    cfg.stick_clicks.release_hold_ms,
+                    cfg.stick_clicks.chatter_guard_ms,
+                )
+            };
+            self.stick_clicks[0].step(l3_raw, cfg.l3_press_guard_ms, rh, cg, dt_ms)
+        };
+        let r3_res = if cfg.stick_clicks.kind == SwitchModuleKind::RawBypass
+            && cfg.r3_press_guard_ms <= 1e-6
+        {
+            self.stick_clicks[1].bypass(r3_raw)
+        } else {
+            let (rh, cg) = if cfg.stick_clicks.kind == SwitchModuleKind::RawBypass {
+                (0.0, 0.0)
+            } else {
+                (
+                    cfg.stick_clicks.release_hold_ms,
+                    cfg.stick_clicks.chatter_guard_ms,
+                )
+            };
+            self.stick_clicks[1].step(r3_raw, cfg.r3_press_guard_ms, rh, cg, dt_ms)
+        };
+        self.accum(&l3_res);
+        self.accum(&r3_res);
+
+        // Preserve untouched Create (0x1000), Options (0x2000), and raw L2/R2 bits (0x0400/0x0800).
+        let passthrough = raw_buttons & (0x1000 | 0x2000 | 0x0400 | 0x0800);
+        let mut out_buttons = passthrough | dpad_hat | face_out_bits;
+        if l1_res.output {
+            out_buttons |= 0x0100;
+        }
+        if r1_res.output {
+            out_buttons |= 0x0200;
+        }
+        if l3_res.output {
+            out_buttons |= 0x4000;
+        }
+        if r3_res.output {
+            out_buttons |= 0x8000;
+        }
+
+        self.stats.conditioned_buttons = out_buttons;
+        (out_buttons, self.stats)
+    }
+}
+
 #[derive(Debug, Clone, Copy, Default)]
 pub struct BumperState {
     pub output_pressed: bool,
@@ -417,5 +985,101 @@ mod tests {
         cfg.turbo_enabled = false;
         let killed = st.process(false, &cfg, 1.0);
         assert!(!killed.held_pressed && !killed.out_pressed && !killed.turbo_active);
+    }
+
+    #[test]
+    fn switch_matrix_zero_delay_press_chords_and_chatter_lockout() {
+        let mut matrix = HardwareSwitchMatrix::default();
+        let cfg = HardwareSwitchConfig::default(); // OemSiliconeMembrane (3ms hold, 4ms chatter, 0ms press)
+
+        // Triangle + Circle + Square + Options all register on frame 1 (0 ms press delay)
+        let chord = 0x0008 | 0x0080 | 0x0040 | 0x0010 | 0x2000;
+        let (out1, _) = matrix.process_buttons(chord, &cfg, false, false, 1.0);
+        assert_eq!(out1, chord);
+
+        // 2.5 ms dropout on Square bridges cleanly via 3 ms release_hold_ms
+        let (held, _) = matrix.process_buttons(0x0008 | 0x0080 | 0x0040 | 0x2000, &cfg, false, false, 2.5);
+        assert_ne!(held & 0x0010, 0);
+        let (rec, st_rec) = matrix.process_buttons(chord, &cfg, false, false, 0.5);
+        assert_ne!(rec & 0x0010, 0);
+        assert_eq!(st_rec.dropouts_bridged, 1);
+
+        // Genuine release past 3 ms drops Square, then 1 ms bounce pulse is blocked once
+        let _ = matrix.process_buttons(0x0008, &cfg, false, false, 3.2);
+        let (bounce, st_b) = matrix.process_buttons(0x0008 | 0x0010, &cfg, false, false, 1.0);
+        assert_eq!(bounce & 0x0010, 0);
+        assert_eq!(st_b.chatter_blocked, 1);
+        let _ = matrix.process_buttons(0x0008, &cfg, false, false, 0.5);
+
+        // Holding cleanly past chatter window re-engages Square
+        let _ = matrix.process_buttons(0x0008 | 0x0010, &cfg, false, false, 2.8);
+        let (re_press, _) = matrix.process_buttons(0x0008 | 0x0010, &cfg, false, false, 1.0);
+        assert_ne!(re_press & 0x0010, 0);
+    }
+
+    #[test]
+    fn dpad_fast_direction_switch_cancels_release_hold_with_zero_overlap() {
+        let mut matrix = HardwareSwitchMatrix::default();
+        let mut cfg = HardwareSwitchConfig::default();
+        cfg.dpad.release_hold_ms = 8.0;
+        cfg.dpad.chatter_guard_ms = 0.0;
+        cfg.dpad_strict_4way = false;
+
+        // Press Left (6) -> release (0.5ms < 8ms hold keeps 6 alive) -> fast snap to Right (2)
+        assert_eq!(matrix.process_buttons(0x0006, &cfg, false, false, 1.0).0 & 0x000F, 6);
+        assert_eq!(matrix.process_buttons(0x0008, &cfg, false, false, 1.0).0 & 0x000F, 6);
+        assert_eq!(
+            matrix.process_buttons(0x0002, &cfg, false, false, 1.0).0 & 0x000F,
+            2,
+            "fast opposite switch must immediately cancel left release hold"
+        );
+
+        // Reset to neutral past 8ms then enable Strict 4-Way D-Pad lock
+        let _ = matrix.process_buttons(0x0008, &cfg, false, false, 10.0);
+        cfg.dpad_strict_4way = true;
+
+        assert_eq!(matrix.process_buttons(0x0006, &cfg, false, false, 1.0).0 & 0x000F, 6);
+        // Thumb rocker slips onto Down+Left (5): stays strictly locked on 6 across frames, counting 1 slip event
+        let (lock1, s1) = matrix.process_buttons(0x0005, &cfg, false, false, 1.0);
+        let (lock2, s2) = matrix.process_buttons(0x0005, &cfg, false, false, 1.0);
+        assert_eq!(lock1 & 0x000F, 6);
+        assert_eq!(lock2 & 0x000F, 6);
+        assert_eq!(s1.dpad_diagonals_blocked, 1);
+        assert_eq!(s2.dpad_diagonals_blocked, 1);
+
+        // Intentionally releasing Left into Down (4) transitions immediately on tick 1
+        assert_eq!(matrix.process_buttons(0x0004, &cfg, false, false, 1.0).0 & 0x000F, 4);
+    }
+
+    #[test]
+    fn stick_click_r3_press_guard_and_bumper_pure_raw_override() {
+        let mut matrix = HardwareSwitchMatrix::default();
+        let mut cfg = HardwareSwitchConfig::default();
+        cfg.r3_press_guard_ms = 12.0;
+
+        // 8ms accidental R3 spike (4 x 2ms) is suppressed while Square still fires at 0ms
+        for _ in 0..4 {
+            let (out, _) = matrix.process_buttons(0x8000 | 0x0010 | 0x0008, &cfg, false, false, 2.0);
+            assert_eq!(out & 0x8000, 0);
+            assert_ne!(out & 0x0010, 0);
+        }
+        let (rel, st) = matrix.process_buttons(0x0008, &cfg, false, false, 1.0);
+        assert_eq!(rel & 0x8000, 0);
+        assert_eq!(st.stick_clicks_blocked, 1);
+
+        // Sustained >= 12ms R3 press triggers cleanly
+        let mut activated = false;
+        for _ in 0..7 {
+            let (out, _) = matrix.process_buttons(0x8000 | 0x0008, &cfg, false, false, 2.0);
+            if (out & 0x8000) != 0 {
+                activated = true;
+            }
+        }
+        assert!(activated, "intentional >= 12ms R3 click must pass");
+
+        // l1_bypass skips upstream 3ms release hold on L1 for Pure Raw (0ms)
+        let _ = matrix.process_buttons(0x0100 | 0x0008, &cfg, true, false, 1.0);
+        let (l1_drop, _) = matrix.process_buttons(0x0008, &cfg, true, false, 1.0);
+        assert_eq!(l1_drop & 0x0100, 0, "l1_bypass must drop L1 with 0ms hold");
     }
 }
