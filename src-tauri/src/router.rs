@@ -13,9 +13,10 @@ use crate::bumpers::{
     BumperConfig, BumperOutput, BumperState, HardwareSwitchMatrix, HardwareSwitchStats,
 };
 use crate::dsp::{
-    compute_rim_gains, denormalize_u8, denormalize_u8_sub_lsb, normalize_axis, quantize_norm,
-    AnalogModuleConfig, AnalogModuleKind, LowLatencyConfig, StickCalibration, StickConfig,
-    StickFilterState, StickOutput, RIM_CAL_SECTORS,
+    compute_rim_gains, denormalize_u8, denormalize_u8_sub_lsb, eval_bit_zones_at_weight,
+    normalize_axis, quantize_norm, AnalogModuleConfig, AnalogModuleKind, CombatInputSignals,
+    LowLatencyConfig, StickCalibration, StickConfig, StickFilterState, StickOutput,
+    RIM_CAL_SECTORS,
 };
 use crate::dualsense::{
     build_led_output_report, build_motor_quiesce_report, build_trigger_stop_report,
@@ -1803,6 +1804,21 @@ pub fn apply_triggers(
     (buttons, left.out_u8, right.out_u8)
 }
 
+#[inline]
+fn combat_signals_from_outputs(
+    l1: &BumperOutput,
+    l2: &TriggerOutput,
+    r1: &BumperOutput,
+    r2: &TriggerOutput,
+) -> CombatInputSignals {
+    CombatInputSignals {
+        l1: l1.held_pressed,
+        l2: l2.held_actuated,
+        r1: r1.held_pressed,
+        r2: r2.held_actuated,
+    }
+}
+
 /// Fuses gyro stick deflection into post-DSP Right Stick output & updates quantized DS4 u8 bytes.
 pub fn apply_right_gyro_fusion_with_mode(
     right_cfg: &StickConfig,
@@ -1815,27 +1831,58 @@ pub fn apply_right_gyro_fusion_with_mode(
     if !gyro_out.active || gyro_out.route_mode != GyroOutputMode::StickFusion {
         return;
     }
+    let (base_x, base_y) = if right_cfg.bit_zones.enabled {
+        filter.hardware.pre_bz()
+    } else {
+        (right_out.out_norm_x, right_out.out_norm_y)
+    };
     let (fx, fy) = fuse_stick_with_gyro(
-        right_out.out_norm_x,
-        right_out.out_norm_y,
+        base_x,
+        base_y,
         gyro_out.stick_dx,
         gyro_out.stick_dy,
         gyro_cfg.stick_blend_mode,
         gyro_cfg.stick_anti_deadzone,
     );
-    let (qx, qy) = if low_latency && right_cfg.quantization_bits.is_some_and(|b| b < 16) {
-        (fx.clamp(-1.0, 1.0), fy.clamp(-1.0, 1.0))
+    let (qx, qy, sub_lsb_ok) = if right_cfg.bit_zones.enabled {
+        let stick_deflected = base_x.hypot(base_y) >= 1e-4;
+        let (bz_x, bz_y, bz_sub, eff_b) = eval_bit_zones_at_weight(
+            fx,
+            fy,
+            &right_cfg.bit_zones,
+            filter.hardware.combat_zone_weight(),
+            stick_deflected,
+        );
+        let (pa_x, pa_y) = filter.hardware.pa_offset();
+        if !stick_deflected && eff_b <= 8.0 {
+            right_out.active_bit_depth = 16.0;
+            (
+                (fx + pa_x).clamp(-1.0, 1.0),
+                (fy + pa_y).clamp(-1.0, 1.0),
+                low_latency,
+            )
+        } else {
+            right_out.active_bit_depth = eff_b;
+            (
+                (bz_x + pa_x).clamp(-1.0, 1.0),
+                (bz_y + pa_y).clamp(-1.0, 1.0),
+                low_latency && bz_sub,
+            )
+        }
+    } else if low_latency && right_cfg.quantization_bits.is_some_and(|b| b < 16) {
+        (fx.clamp(-1.0, 1.0), fy.clamp(-1.0, 1.0), true)
     } else {
         (
             quantize_norm(fx, right_cfg.quantization_bits),
             quantize_norm(fy, right_cfg.quantization_bits),
+            low_latency,
         )
     };
     right_out.out_norm_x = qx;
     right_out.out_norm_y = qy;
     right_out.r_final = qx.hypot(qy).min(1.0);
 
-    if low_latency {
+    if sub_lsb_ok {
         let gyro_mag = gyro_out.rate_x_dps.hypot(gyro_out.rate_y_dps);
         let gyro_active_x = gyro_out.stick_dx.abs() >= 0.0020 && gyro_mag >= 0.8;
         let gyro_active_y = gyro_out.stick_dy.abs() >= 0.0020 && gyro_mag >= 0.8;
@@ -1855,6 +1902,8 @@ pub fn apply_right_gyro_fusion_with_mode(
             denormalize_u8(qy)
         };
     } else {
+        filter.sub_lsb_rem_x = 0.0;
+        filter.sub_lsb_rem_y = 0.0;
         right_out.out_u8_x = denormalize_u8(qx);
         right_out.out_u8_y = denormalize_u8(qy);
     }
@@ -2526,23 +2575,31 @@ pub fn spawn_engine_thread(app: AppHandle, state: Arc<Mutex<RouterState>>) {
                                     }
                                 }
 
-                                last_left_out = left_cfg.process_with_hardware(
+                                let combat_sigs = combat_signals_from_outputs(
+                                    &last_l1_out,
+                                    &last_l2_out,
+                                    &last_r1_out,
+                                    &last_r2_out,
+                                );
+                                last_left_out = left_cfg.process_with_hardware_signals(
                                     pkt.lx,
                                     pkt.ly,
                                     Some(&mut left_filter),
                                     sample_dt,
                                     false,
                                     false,
+                                    combat_sigs,
                                     &cached_hw_mods.left,
                                     &low_latency_cfg,
                                 );
-                                last_right_out = right_cfg.process_with_hardware(
+                                last_right_out = right_cfg.process_with_hardware_signals(
                                     pkt.rx,
                                     pkt.ry,
                                     Some(&mut right_filter),
                                     sample_dt,
                                     ads_active,
                                     fire_active,
+                                    combat_sigs,
                                     &cached_hw_mods.right,
                                     &low_latency_cfg,
                                 );
@@ -2712,23 +2769,31 @@ pub fn spawn_engine_thread(app: AppHandle, state: Arc<Mutex<RouterState>>) {
                         );
                         let ads_active = last_l1_out.held_pressed || last_l2_out.held_actuated;
                         let fire_active = last_r1_out.held_pressed || last_r2_out.held_actuated;
-                        last_left_out = left_cfg.process_with_hardware(
+                        let combat_sigs = combat_signals_from_outputs(
+                            &last_l1_out,
+                            &last_l2_out,
+                            &last_r1_out,
+                            &last_r2_out,
+                        );
+                        last_left_out = left_cfg.process_with_hardware_signals(
                             input.lx,
                             input.ly,
                             Some(&mut left_filter),
                             sim_dt_secs,
                             false,
                             false,
+                            combat_sigs,
                             &cached_hw_mods.left,
                             &low_latency_cfg,
                         );
-                        last_right_out = right_cfg.process_with_hardware(
+                        last_right_out = right_cfg.process_with_hardware_signals(
                             input.rx,
                             input.ry,
                             Some(&mut right_filter),
                             sim_dt_secs,
                             ads_active,
                             fire_active,
+                            combat_sigs,
                             &cached_hw_mods.right,
                             &low_latency_cfg,
                         );
@@ -3555,5 +3620,200 @@ mod tests {
             ..base
         };
         assert!(ui_significant_change(Some(&base), &counter_changed));
+    }
+
+    #[test]
+    fn combat_signals_route_bumper_turbo_steadily_and_isolate_left_stick() {
+        let mut matrix = crate::bumpers::HardwareSwitchMatrix::default();
+        let hw_sw = crate::bumpers::HardwareSwitchConfig::default();
+        let mut r1_st = BumperState::default();
+        let mut l1_st = BumperState::default();
+        let r1_turbo_cfg = BumperConfig {
+            stabilizer_enabled: true,
+            press_deadzone_ms: 0.0,
+            anti_deadzone_ms: 0.0,
+            release_hold_ms: 3.0,
+            chatter_guard_ms: 0.0,
+            turbo_enabled: true,
+            turbo_rate_hz: 30.0,
+            turbo_duty_pct: 50.0,
+            continuous_trigger: false,
+        };
+        let l1_raw_cfg = BumperConfig {
+            stabilizer_enabled: false,
+            ..Default::default()
+        };
+
+        let mut right_cfg = StickConfig::default();
+        right_cfg.deadzone.inner = 0.0;
+        right_cfg.bit_zones.enabled = true;
+        right_cfg.bit_zones.combat_enabled = true;
+        right_cfg.bit_zones.combat_activation = crate::dsp::BitZoneActivationMode::AdsOrFiring;
+        right_cfg.bit_zones.combat_sources = crate::dsp::BitZoneInputMask {
+            ads_l1: false, // L1 used for Tactical
+            ads_l2: true,
+            fire_r1: true,
+            fire_r2: true,
+        };
+        right_cfg.bit_zones.combat_blend_ms = 0.0;
+
+        let mut left_cfg = StickConfig::default();
+        left_cfg.point_adjustment = crate::dsp::PointAdjustmentConfig {
+            enabled: true,
+            x_offset: 0.0,
+            y_offset: 0.05,
+            mode: crate::dsp::PointAdjMode::WhileFiring,
+        };
+
+        let hw_mod = AnalogModuleConfig::from_preset(AnalogModuleKind::GulikitLinearTmr);
+        let ll = LowLatencyConfig { enabled: true };
+        let mut right_filter = StickFilterState::default();
+        let mut left_filter = StickFilterState::default();
+        let l2_out = TriggerOutput::default();
+        let r2_out = TriggerOutput::default();
+
+        // Step L1 Tactical only -> stays on base layer cleanly
+        let (_, _, l1_tac, r1_idle) = step_switches_and_bumpers(
+            0x0108,
+            &hw_sw,
+            &l1_raw_cfg,
+            &r1_turbo_cfg,
+            2.0,
+            &mut matrix,
+            &mut l1_st,
+            &mut r1_st,
+        );
+        let sig_tac = combat_signals_from_outputs(&l1_tac, &l2_out, &r1_idle, &r2_out);
+        let right_tac = right_cfg.process_with_hardware_signals(
+            180,
+            128,
+            Some(&mut right_filter),
+            0.002,
+            l1_tac.held_pressed,
+            r1_idle.held_pressed,
+            sig_tac,
+            &hw_mod,
+            &ll,
+        );
+        assert_eq!(right_tac.combat_zone_blend, 0.0);
+
+        // Hold R1 under 30 Hz Turbo across 30 ticks (60 ms covering ON & OFF turbo half-cycles):
+        // combat_zone_blend stays locked at 1.0, and Left Stick never triggers Point Adjustment
+        let mut saw_turbo_off_pulse = false;
+        for _ in 0..30 {
+            let (_, _, l1_o, r1_o) = step_switches_and_bumpers(
+                0x0208,
+                &hw_sw,
+                &l1_raw_cfg,
+                &r1_turbo_cfg,
+                2.0,
+                &mut matrix,
+                &mut l1_st,
+                &mut r1_st,
+            );
+            if !r1_o.out_pressed {
+                saw_turbo_off_pulse = true;
+            }
+            let sig = combat_signals_from_outputs(&l1_o, &l2_out, &r1_o, &r2_out);
+            let r_out = right_cfg.process_with_hardware_signals(
+                180,
+                128,
+                Some(&mut right_filter),
+                0.002,
+                l1_o.held_pressed,
+                r1_o.held_pressed,
+                sig,
+                &hw_mod,
+                &ll,
+            );
+            assert_eq!(r_out.combat_zone_blend, 1.0, "30Hz Turbo off-cycle must NOT flicker Bit Zones");
+
+            let l_out = left_cfg.process_with_hardware_signals(
+                128,
+                128,
+                Some(&mut left_filter),
+                0.002,
+                false,
+                false,
+                sig,
+                &hw_mod,
+                &ll,
+            );
+            assert!((l_out.out_norm_y).abs() < 1e-9, "Left Stick must stay isolated from WhileFiring PA");
+        }
+        assert!(saw_turbo_off_pulse, "expected 30 Hz Turbo to pulse low while held_pressed stays high");
+    }
+
+    #[test]
+    fn gyro_stick_fusion_uses_single_pass_bit_zones_without_micro_snap() {
+        let mut right_cfg = StickConfig::default();
+        right_cfg.deadzone.inner = 0.0;
+        right_cfg.bit_zones.enabled = true;
+        right_cfg.bit_zones.base.radial_enabled = true;
+        right_cfg.bit_zones.base.radial_count = 1;
+        right_cfg.bit_zones.base.radial_zones[0] =
+            crate::dsp::RadialBitZone { end_pct: 1.0, bits: Some(2) };
+
+        let gyro_cfg = crate::gyro::GyroConfig {
+            enabled: true,
+            output_mode: crate::gyro::GyroOutputMode::StickFusion,
+            stick_anti_deadzone: 0.0,
+            stick_blend_mode: crate::gyro::GyroStickBlend::Additive,
+            ..Default::default()
+        };
+        let hw_mod = AnalogModuleConfig::from_preset(AnalogModuleKind::GulikitLinearTmr);
+        let ll = LowLatencyConfig { enabled: true };
+        let mut right_filter = StickFilterState::default();
+
+        // 1) Resting Right Stick (128, 128) + subtle 2.5 deg/s Gyro (stick_dx=0.003) under 2-bit zone:
+        // must NOT explode to 1.0 (+100%)
+        let gyro_micro = crate::gyro::GyroOutput {
+            active: true,
+            route_mode: crate::gyro::GyroOutputMode::StickFusion,
+            rate_x_dps: 0.0,
+            rate_y_dps: 2.5,
+            stick_dx: 0.003,
+            stick_dy: 0.0,
+            ..Default::default()
+        };
+        let mut r_out = right_cfg.process_with_hardware_signals(
+            128,
+            128,
+            Some(&mut right_filter),
+            0.001,
+            true,
+            false,
+            CombatInputSignals::default(),
+            &hw_mod,
+            &ll,
+        );
+        apply_right_gyro_fusion_with_mode(&right_cfg, &gyro_cfg, &mut r_out, &gyro_micro, true, &mut right_filter);
+        assert!(
+            r_out.out_norm_x > 0.001 && r_out.out_norm_x < 0.05,
+            "resting stick + fine gyro must stay gentle, got {}",
+            r_out.out_norm_x
+        );
+
+        // 2) Deflected stick (14/12/10 rings) + Gyro runs a single Bit Zones pass cleanly
+        right_cfg.bit_zones.base.radial_count = 3;
+        right_cfg.bit_zones.base.radial_zones[0] = crate::dsp::RadialBitZone { end_pct: 0.50, bits: Some(14) };
+        right_cfg.bit_zones.base.radial_zones[1] = crate::dsp::RadialBitZone { end_pct: 0.75, bits: Some(12) };
+        right_cfg.bit_zones.base.radial_zones[2] = crate::dsp::RadialBitZone { end_pct: 1.00, bits: Some(10) };
+        right_cfg.bit_zones.base.blend_width = 0.0;
+        let mut rf2 = StickFilterState::default();
+        let mut r_def = right_cfg.process_with_hardware_signals(
+            166,
+            128,
+            Some(&mut rf2),
+            0.001,
+            true,
+            false,
+            CombatInputSignals::default(),
+            &hw_mod,
+            &ll,
+        );
+        apply_right_gyro_fusion_with_mode(&right_cfg, &gyro_cfg, &mut r_def, &gyro_micro, true, &mut rf2);
+        assert!((r_def.active_bit_depth - 14.0).abs() < 0.05);
+        assert!(r_def.out_norm_x > 0.29 && r_def.out_norm_x < 0.35);
     }
 }
