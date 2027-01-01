@@ -39,6 +39,7 @@ CSS family rules (`src/styles.css`):
   - `--mono: "JetBrains Mono Variable", "Cascadia Mono", ui-monospace, monospace;`
 - Japanese (`:root[data-lang="ja"]` + `document.documentElement.lang = "ja"`):
   - `--sans: "Noto Sans JP Variable", "Geist Variable", "Hiragino Sans", "Yu Gothic UI", sans-serif;`
+  - `--mono: "JetBrains Mono Variable", "Noto Sans JP Variable", "Cascadia Mono", ui-monospace, monospace;` *(Design call: ensures Japanese glyphs inside Mono voice never fall back to jagged legacy Windows CJK fonts while numbers stay JetBrains Mono.)*
   - Line height `1.55` for body copy, `letter-spacing: 0` on small/body labels, headings/card titles allowed `font-weight: 600`, zero faux `italic`, `line-break: strict`, and `text-wrap: balance` on headings.
 
 ---
@@ -52,6 +53,7 @@ Create standalone frontend localization module:
 
 ### Coverage Rules
 - Translate **100%** of UI chrome, navigation labels, sub-tabs, card headers, slider/stepper labels, preset hints, cautions, Settings pages, toast confirmations, and diagram axis/legend labels cleanly across all three languages (`en`, `id`, `ja`).
+- **Rust preset metadata & runtime diagnostics (`Design call`):** Built-in static preset descriptions (`curvePreset`, `gyroPreset`, `modulePreset` / `triggerPreset` / `switchPreset` summary fields) translate smoothly via frontend lookup keyed by preset `id` / `kind` (falling back to the Rust string when custom/unknown). User-defined profile names, backend `preset.name`, device names, and dynamically formatted backend errors/reasons (`telemetry.last_error`, `lastProbeResult.reason`, `usbStatus.message`) stay verbatim English without altering `src-tauri/`.
 - Follow `unslop` copy discipline:
   - No exclamation marks (`!` / `!!`), no emoji icons inside UI labels, no trailing periods on short headings/buttons/labels.
   - Japanese uses full-width punctuation (`、。「」`) cleanly in multi-sentence descriptions and keeps technical symbols (`Hz`, `LSB`, `ViGEm`, `HidHide`, `DS4`, `TMR`, `ADS`, `PCHIP`) untranslated where natural.
@@ -75,7 +77,8 @@ Refactor left rail in `src/App.vue` (`252px` docked / `240px` compact) to elimin
    - *Subtle `1px` separator*
    - `Settings` (unified icon + current theme/language badge; navigates to the 3-tab `Settings` workspace)
 4. **`MiniDualSenseMonitor.vue`:** Compact balanced height cleanly stacked above Profile Dock (existing live button/stick/trigger/LED animations untouched).
-5. **`Profile Dock`:** `Active profile` header + saved state dot, profile `<select>` (with quick setup entries), **New / Rename / Del** tactile buttons, and `Virtual DS4 | Pass-Thru` sliding segmented switch. Guaranteed fully visible without scrolling inside `1020×700`.
+5. **`Profile Dock`:** `Active profile` header + saved state dot, profile `<select>` (with quick setup entries), **New / Rename / Del** tactile buttons, and `Virtual DS4 | Pass-Thru` sliding segmented switch. Guaranteed visible without rail clipping inside `1020×700` and `1340×840`:
+   - **Minimum-window responsive rules (`Design call`):** Keep `.console-frame` 2-column even down to `minWidth: 1020` (shrinking rail width to `228px` under `1120px`, while stacking `.bench-workspace` cleanly to `1fr` inside `.bench` with inner vertical scroll rather than unpinning the rail). Below `760px` viewport height (`@media (max-height: 760px)`), compact rail gaps (`6px`), nav row height (`30px`), and cap `MiniDualSenseMonitor.vue` height (`max-height: 108px`, with a quiet collapsible header toggle if height `< 640px`) so the Profile Dock never clips.
 
 *Note on `topbar` layout mode (`LayoutMode = "topbar"`):* When user selects `topbar` in Appearance, the top rail renders `Brand + compact telemetry + 7 primary nav icons/labels (incl. Settings) + compact Profile selector`, keeping all 4 layout presets (`Docked / Floating / Compact / Topbar`) functional.
 
@@ -83,12 +86,12 @@ Refactor left rail in `src/App.vue` (`252px` docked / `240px` compact) to elimin
 Active topbar segmented sub-tabs inside `Settings` (Linear / Obvious pattern):
 1. **Tab 1 — `General & Language` (`general`)**:
    - **Language Switch Card (`English` / `Bahasa Indonesia` / `日本語`)**: 3 crisp interactive locale cards/segments with script preview and instant switch (no restart needed).
-   - **Routing & Output Preferences (`Preferences Card` / `Switch List Card` styling):** Default Virtual Output mode (`Virtual DS4` vs `Native Pass-Thru`), quick profile tools (`New / Rename / Clone / Duplicate`), active storage path display (`store.storage_path`) with copy-path button & backup hint.
+   - **Active Profile & Output Mode (`Design call`):** Mirrors existing Rust commands cleanly with zero backend changes — `Active Profile Output Mode` (`Virtual DS4` vs `Native Pass-Thru`, bound directly to `set_output_mode` so it remains accessible in `Topbar` mode), profile actions (`Clone Active` via `create_profile`, `Quick Setup`, `Rename`, `Delete`), plus active storage path display (`store.storage_path`) with copy-path button & backup hint.
    - **System Diagnostics Strip:** Real-time ViGEmBus, HidHide, USB Host Hz, MCU Hz, Monitor VBlank Hz, DualSense Firmware version (`telemetry.firmware_info`) clearly grouped in aligned tabular rows.
 2. **Tab 2 — `Appearance` (`appearance`)**:
-   - Hosts `ThemeStudioPanel.vue` (5 curated theme concepts, Docked/Floating/Compact/Topbar layout, Matte/Tactile/Frost surface, 4/8/12px radius, Smooth/Snappy/Reduced motion, Accent swatches + custom picker, Typography Voice `Sans / Mono`, and `HairlineConsole` 3D DualSense interactive showcase completely preserved).
+   - Hosts `ThemeStudioPanel.vue` (5 curated theme concepts, Docked/Floating/Compact/Topbar layout, Matte/Tactile/Frost surface, 4/8/12px radius, Smooth/Snappy/Reduced motion, Accent swatches + custom picker, new optional **Typography Voice** override `Auto | Sans | Mono` added cleanly to `DesignPreferences` with default `"auto"`, and `HairlineConsole` 3D DualSense interactive showcase completely preserved).
 3. **Tab 3 — `Hardware & USB` (`hardware`)**:
-   - Consolidates **`Analog Modules` (`AnalogModulePanel.vue` — Sticks 16-bit/8K, Triggers HW, Digital Switches Matrix & D-Pad/L3/R3 guards, 3-Step Auto-Detector)** and **`USB Polling (HIDUSBF)` (`UsbPollingPanel.vue`)** under clean in-page sub-tabs (`Stick Modules & 8K | Triggers & Switches | USB Polling Rate`), preserving 100% of telemetry, auto-detector, and HIDUSBF controls with zero empty vertical voids.
+   - Consolidates **`AnalogModulePanel.vue`** and **`UsbPollingPanel.vue`** into **4 flat sub-tabs (`Design call`):** **`Stick Modules & 8K | Triggers HW | Digital Switches | USB Polling Rate`**, preserving every existing control, 3-step Auto-Detector, and direct deep-links (`StickCalibrationPanel`, `Triggers`, `Bumpers` -> `Settings -> Hardware & USB`) without nested tab-in-tab clutter.
 
 ---
 
