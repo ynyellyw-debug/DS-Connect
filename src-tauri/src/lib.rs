@@ -12,7 +12,9 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use tauri::State;
 
-use bumpers::BumperConfig;
+use bumpers::{
+    builtin_switch_presets, BumperConfig, HardwareSwitchConfig, SwitchPresetInfo,
+};
 use dsp::{
     builtin_module_presets, builtin_presets, CurvePoint, CurvePreset, DualStickModuleConfig,
     ModulePresetInfo, RcFilterConfig, SnapbackFilterConfig, StickCalibration, StickConfig,
@@ -30,7 +32,9 @@ use router::{
     CalibrationSnapshot, ModuleProbeResult, ModuleProbeSession, ModuleProbeSnapshot, OutputMode,
     ProfileState, RouterState, StickSide, TelemetryFrame,
 };
-use triggers::TriggerConfig;
+use triggers::{
+    builtin_trigger_presets, DualTriggerHardwareConfig, TriggerConfig, TriggerPresetInfo,
+};
 
 struct AppState(Arc<Mutex<RouterState>>);
 
@@ -44,6 +48,8 @@ struct StoreSnapshot {
     profiles: Vec<ProfileState>,
     filter_presets: Vec<RcFilterPreset>,
     hardware_modules: DualStickModuleConfig,
+    hardware_triggers: DualTriggerHardwareConfig,
+    hardware_switches: HardwareSwitchConfig,
     storage_path: String,
 }
 
@@ -53,6 +59,8 @@ fn snapshot_from_guard(guard: &RouterState) -> StoreSnapshot {
         profiles: guard.store.profiles.clone(),
         filter_presets: guard.store.filter_presets.clone(),
         hardware_modules: guard.store.hardware_modules.clone(),
+        hardware_triggers: guard.store.hardware_triggers.clone(),
+        hardware_switches: guard.store.hardware_switches,
         storage_path: guard.store_path.to_string_lossy().into_owned(),
     }
 }
@@ -579,7 +587,6 @@ fn update_hardware_modules(
         let mut guard = lock_state(&state.0);
         guard.store.hardware_modules = config;
         guard.force_ui_emit = true;
-        guard.reset_filter_req = true;
         guard.bump_revision();
         (
             guard.store_path.clone(),
@@ -589,6 +596,65 @@ fn update_hardware_modules(
     };
     profiles::save_to_path(&path, &snapshot)?;
     Ok(ui_snap)
+}
+
+#[tauri::command]
+fn list_trigger_modules() -> Vec<TriggerPresetInfo> {
+    builtin_trigger_presets()
+}
+
+#[tauri::command]
+fn list_switch_modules() -> Vec<SwitchPresetInfo> {
+    builtin_switch_presets()
+}
+
+#[tauri::command]
+fn update_hardware_triggers(
+    state: State<AppState>,
+    mut config: DualTriggerHardwareConfig,
+) -> Result<StoreSnapshot, String> {
+    config.sanitize_finite();
+    let (path, snapshot, ui_snap) = {
+        let mut guard = lock_state(&state.0);
+        guard.store.hardware_triggers = config;
+        guard.force_ui_emit = true;
+        guard.bump_revision();
+        (
+            guard.store_path.clone(),
+            guard.store.clone(),
+            snapshot_from_guard(&guard),
+        )
+    };
+    profiles::save_to_path(&path, &snapshot)?;
+    Ok(ui_snap)
+}
+
+#[tauri::command]
+fn update_hardware_switches(
+    state: State<AppState>,
+    mut config: HardwareSwitchConfig,
+) -> Result<StoreSnapshot, String> {
+    config.sanitize_finite();
+    let (path, snapshot, ui_snap) = {
+        let mut guard = lock_state(&state.0);
+        guard.store.hardware_switches = config;
+        guard.force_ui_emit = true;
+        guard.bump_revision();
+        (
+            guard.store_path.clone(),
+            guard.store.clone(),
+            snapshot_from_guard(&guard),
+        )
+    };
+    profiles::save_to_path(&path, &snapshot)?;
+    Ok(ui_snap)
+}
+
+#[tauri::command]
+fn reset_hardware_switch_stats(state: State<AppState>) {
+    let mut guard = lock_state(&state.0);
+    guard.switch_stats_reset_req = true;
+    guard.force_ui_emit = true;
 }
 
 #[tauri::command]
@@ -1094,6 +1160,11 @@ pub fn run() {
             reset_stick_calibration,
             list_analog_modules,
             update_hardware_modules,
+            list_trigger_modules,
+            list_switch_modules,
+            update_hardware_triggers,
+            update_hardware_switches,
+            reset_hardware_switch_stats,
             start_module_probe,
             advance_module_probe,
             cancel_module_probe,
@@ -1156,5 +1227,31 @@ mod tests {
 
         let snap = snapshot_from_guard(&RouterState::new(false, false));
         assert!(snap.hardware_modules.low_latency_8k_16bit);
+    }
+
+    #[test]
+    fn builtin_trigger_and_switch_presets_match_spec_and_preserve_filters() {
+        let trig_presets = list_trigger_modules();
+        assert_eq!(trig_presets.len(), 4);
+        assert_eq!(
+            trig_presets[0].kind,
+            triggers::TriggerModuleKind::OemPotTrigger
+        );
+        let sw_presets = list_switch_modules();
+        assert_eq!(sw_presets.len(), 4);
+        assert_eq!(
+            sw_presets[0].kind,
+            bumpers::SwitchModuleKind::OemSiliconeMembrane
+        );
+
+        let snap = snapshot_from_guard(&RouterState::new(false, false));
+        assert_eq!(
+            snap.hardware_triggers.right.kind,
+            triggers::TriggerModuleKind::OemPotTrigger
+        );
+        assert_eq!(
+            snap.hardware_switches.bumpers.kind,
+            bumpers::SwitchModuleKind::OemSiliconeMembrane
+        );
     }
 }

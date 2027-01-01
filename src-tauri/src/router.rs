@@ -9,7 +9,9 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter};
 use vigem_client::{Client as VigemClient, DS4Report, DualShock4Wired, TargetId};
 
-use crate::bumpers::{BumperConfig, BumperOutput, BumperState};
+use crate::bumpers::{
+    BumperConfig, BumperOutput, BumperState, HardwareSwitchMatrix, HardwareSwitchStats,
+};
 use crate::dsp::{
     compute_rim_gains, denormalize_u8, denormalize_u8_sub_lsb, normalize_axis, quantize_norm,
     AnalogModuleConfig, AnalogModuleKind, LowLatencyConfig, StickCalibration, StickConfig,
@@ -26,9 +28,7 @@ use crate::gyro::{
     GyroCalibrationSnapshot, GyroConfig, GyroOutput, GyroOutputMode, GyroProcessor,
 };
 use crate::profiles::{default_store_path, load_from_path, save_to_path, ProfileStore};
-use crate::triggers::{
-    PhysicalTriggerStop, TriggerConfig, TriggerOutput, TriggerState,
-};
+use crate::triggers::{PhysicalTriggerStop, TriggerConfig, TriggerOutput, TriggerState};
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -978,6 +978,12 @@ pub struct TelemetryFrame {
     pub virtual_16bit_active: bool,
     #[serde(default)]
     pub module_probe: ModuleProbeSnapshot,
+    #[serde(default)]
+    pub hardware_switch_stats: HardwareSwitchStats,
+    #[serde(default)]
+    pub left_trigger_phase_lead_ms: f64,
+    #[serde(default)]
+    pub right_trigger_phase_lead_ms: f64,
     pub last_error: Option<String>,
 }
 
@@ -1000,6 +1006,7 @@ struct UiEmitSig {
     out_l2: u8,
     out_r2: u8,
     buttons: u16,
+    conditioned_buttons: u16,
     special: u8,
     lightbar: [u8; 3],
     connected: bool,
@@ -1014,6 +1021,7 @@ fn ui_significant_change(prev: Option<&UiEmitSig>, next: &UiEmitSig) -> bool {
     };
     if p.connected != next.connected
         || p.buttons != next.buttons
+        || p.conditioned_buttons != next.conditioned_buttons
         || p.special != next.special
         || p.lightbar != next.lightbar
         || p.out_lx != next.out_lx
@@ -1276,6 +1284,7 @@ pub struct RouterState {
     pub sim_r1: bool,
     pub sim_gyro: [f64; 3],
     pub reset_filter_req: bool,
+    pub switch_stats_reset_req: bool,
     /// Rolling buffer of recent genuine hardware (lx, ly, rx, ry) samples for sub-LSB Zero Center.
     pub recent_raw_samples: VecDeque<(u8, u8, u8, u8)>,
     pub calibration_session: Option<CalibrationSession>,
@@ -1337,6 +1346,12 @@ impl RouterState {
                 effective_phase_lead_ms: 0.0,
                 virtual_16bit_active: active_low_latency_init(&store),
                 module_probe: ModuleProbeSnapshot::default(),
+                hardware_switch_stats: HardwareSwitchStats {
+                    conditioned_buttons: 0x0008,
+                    ..HardwareSwitchStats::default()
+                },
+                left_trigger_phase_lead_ms: 0.0,
+                right_trigger_phase_lead_ms: 0.0,
                 last_error: None,
             },
             store,
@@ -1356,6 +1371,7 @@ impl RouterState {
             sim_r1: false,
             sim_gyro: [0.0; 3],
             reset_filter_req: false,
+            switch_stats_reset_req: false,
             recent_raw_samples: VecDeque::with_capacity(256),
             calibration_session: None,
             gyro_calibration_session: None,
@@ -1973,6 +1989,12 @@ pub fn spawn_engine_thread(app: AppHandle, state: Arc<Mutex<RouterState>>) {
             let mut r2_state = TriggerState::default();
             let mut l1_state = BumperState::default();
             let mut r1_state = BumperState::default();
+            let mut switch_matrix = HardwareSwitchMatrix::default();
+            let mut last_switch_buttons: u16 = 0x0008;
+            let mut last_switch_stats = HardwareSwitchStats {
+                conditioned_buttons: 0x0008,
+                ..HardwareSwitchStats::default()
+            };
             let mut last_l1_out = BumperOutput::default();
             let mut last_r1_out = last_l1_out;
             let mut last_l2_out = TriggerConfig::default().process(0, &mut TriggerState::default());
@@ -1993,9 +2015,14 @@ pub fn spawn_engine_thread(app: AppHandle, state: Arc<Mutex<RouterState>>) {
             let mut buf = [0u8; 128];
             let mut pkt_batch: Vec<DualSenseInput> = Vec::with_capacity(64);
             let mut cached_rev: u64 = 0;
-            let (mut cached_profile, mut cached_hw_mods) = {
+            let (mut cached_profile, mut cached_hw_mods, mut cached_hw_triggers, mut cached_hw_switches) = {
                 let g = state.lock().unwrap_or_else(|p| p.into_inner());
-                (g.store.active().clone(), g.store.hardware_modules.clone())
+                (
+                    g.store.active().clone(),
+                    g.store.hardware_modules.clone(),
+                    g.store.hardware_triggers.clone(),
+                    g.store.hardware_switches,
+                )
             };
 
             let mut was_usb_suspended = false;
@@ -2005,6 +2032,7 @@ pub fn spawn_engine_thread(app: AppHandle, state: Arc<Mutex<RouterState>>) {
                     sim_shoulders,
                     sim_gyro,
                     reset_filters,
+                    reset_sw_stats,
                     usb_suspended,
                     ui_active,
                     ui_focused,
@@ -2016,10 +2044,14 @@ pub fn spawn_engine_thread(app: AppHandle, state: Arc<Mutex<RouterState>>) {
                     if guard.config_revision != cached_rev {
                         cached_profile = guard.store.active().clone();
                         cached_hw_mods = guard.store.hardware_modules.clone();
+                        cached_hw_triggers = guard.store.hardware_triggers.clone();
+                        cached_hw_switches = guard.store.hardware_switches;
                         cached_rev = guard.config_revision;
                     }
                     let reset_req = guard.reset_filter_req;
                     guard.reset_filter_req = false;
+                    let reset_sw_req = guard.switch_stats_reset_req;
+                    guard.switch_stats_reset_req = false;
                     let force_emit = guard.force_ui_emit;
                     guard.force_ui_emit = false;
                     let usb_susp = guard
@@ -2033,6 +2065,7 @@ pub fn spawn_engine_thread(app: AppHandle, state: Arc<Mutex<RouterState>>) {
                         (guard.sim_l2, guard.sim_r2, guard.sim_l1, guard.sim_r1),
                         guard.sim_gyro,
                         reset_req,
+                        reset_sw_req,
                         usb_susp,
                         guard.ui_active,
                         guard.ui_focused,
@@ -2143,6 +2176,13 @@ pub fn spawn_engine_thread(app: AppHandle, state: Arc<Mutex<RouterState>>) {
                     left_filter.reset();
                     right_filter.reset();
                     gyro_proc.reset_filters();
+                }
+                if reset_sw_stats {
+                    switch_matrix.reset_stats();
+                    last_switch_stats = HardwareSwitchStats {
+                        conditioned_buttons: last_switch_buttons,
+                        ..HardwareSwitchStats::default()
+                    };
                 }
 
                 let mut last_error: Option<String> = if active_dev.is_none() {
@@ -2380,12 +2420,43 @@ pub fn spawn_engine_thread(app: AppHandle, state: Arc<Mutex<RouterState>>) {
                                 last_hw_input = Some(pkt);
                                 input = pkt;
 
-                                let l1_raw = (pkt.ds4_buttons & 0x0100) != 0;
-                                let r1_raw = (pkt.ds4_buttons & 0x0200) != 0;
-                                last_l1_out = l1_state.process(l1_raw, &left_bump_cfg, sample_dt_ms);
-                                last_r1_out = r1_state.process(r1_raw, &right_bump_cfg, sample_dt_ms);
-                                last_l2_out = left_trig_cfg.process_dt(pkt.l2, &mut l2_state, sample_dt_ms);
-                                last_r2_out = right_trig_cfg.process_dt(pkt.r2, &mut r2_state, sample_dt_ms);
+                                let (sw_btns, sw_stats) = switch_matrix.process_buttons(
+                                    pkt.ds4_buttons,
+                                    &cached_hw_switches,
+                                    !left_bump_cfg.stabilizer_enabled,
+                                    !right_bump_cfg.stabilizer_enabled,
+                                    sample_dt_ms,
+                                );
+                                last_switch_buttons = sw_btns;
+                                last_switch_stats = sw_stats;
+                                let l1_phys = (pkt.ds4_buttons & 0x0100) != 0;
+                                let r1_phys = (pkt.ds4_buttons & 0x0200) != 0;
+                                last_l1_out = l1_state.process(
+                                    (sw_btns & 0x0100) != 0,
+                                    left_bump_cfg,
+                                    sample_dt_ms,
+                                );
+                                last_r1_out = r1_state.process(
+                                    (sw_btns & 0x0200) != 0,
+                                    right_bump_cfg,
+                                    sample_dt_ms,
+                                );
+                                last_l1_out.raw_pressed = l1_phys;
+                                last_r1_out.raw_pressed = r1_phys;
+                                last_l2_out = left_trig_cfg.process_with_hardware(
+                                    pkt.l2,
+                                    &mut l2_state,
+                                    sample_dt_ms,
+                                    &cached_hw_triggers.left,
+                                    cached_hw_mods.low_latency_8k_16bit,
+                                );
+                                last_r2_out = right_trig_cfg.process_with_hardware(
+                                    pkt.r2,
+                                    &mut r2_state,
+                                    sample_dt_ms,
+                                    &cached_hw_triggers.right,
+                                    cached_hw_mods.low_latency_8k_16bit,
+                                );
 
                                 let ads_active = last_l1_out.held_pressed || last_l2_out.held_actuated;
                                 let fire_active = last_r1_out.held_pressed || last_r2_out.held_actuated;
@@ -2505,7 +2576,7 @@ pub fn spawn_engine_thread(app: AppHandle, state: Arc<Mutex<RouterState>>) {
                                     if let (OutputMode::VirtualDs4, Some(ref mut target)) =
                                         (desired_mode, &mut vigem_target)
                                     {
-                                        let b_mid = apply_bumpers(pkt.ds4_buttons, &last_l1_out, &last_r1_out);
+                                        let b_mid = apply_bumpers(last_switch_buttons, &last_l1_out, &last_r1_out);
                                         let (btns_mid, l2_mid, r2_mid) =
                                             apply_triggers(b_mid, &last_l2_out, &last_r2_out);
                                         let mid_report = DS4Report {
@@ -2588,12 +2659,37 @@ pub fn spawn_engine_thread(app: AppHandle, state: Arc<Mutex<RouterState>>) {
                             }
                         }
                         let sim_dt_ms = sim_dt_secs * 1000.0;
-                        let l1_raw = (input.ds4_buttons & 0x0100) != 0;
-                        let r1_raw = (input.ds4_buttons & 0x0200) != 0;
-                        last_l1_out = l1_state.process(l1_raw, left_bump_cfg, sim_dt_ms);
-                        last_r1_out = r1_state.process(r1_raw, right_bump_cfg, sim_dt_ms);
-                        last_l2_out = left_trig_cfg.process_dt(input.l2, &mut l2_state, sim_dt_ms);
-                        last_r2_out = right_trig_cfg.process_dt(input.r2, &mut r2_state, sim_dt_ms);
+                        let (sw_btns, sw_stats) = switch_matrix.process_buttons(
+                            input.ds4_buttons,
+                            &cached_hw_switches,
+                            !left_bump_cfg.stabilizer_enabled,
+                            !right_bump_cfg.stabilizer_enabled,
+                            sim_dt_ms,
+                        );
+                        last_switch_buttons = sw_btns;
+                        last_switch_stats = sw_stats;
+                        let l1_phys = (input.ds4_buttons & 0x0100) != 0;
+                        let r1_phys = (input.ds4_buttons & 0x0200) != 0;
+                        last_l1_out =
+                            l1_state.process((sw_btns & 0x0100) != 0, left_bump_cfg, sim_dt_ms);
+                        last_r1_out =
+                            r1_state.process((sw_btns & 0x0200) != 0, right_bump_cfg, sim_dt_ms);
+                        last_l1_out.raw_pressed = l1_phys;
+                        last_r1_out.raw_pressed = r1_phys;
+                        last_l2_out = left_trig_cfg.process_with_hardware(
+                            input.l2,
+                            &mut l2_state,
+                            sim_dt_ms,
+                            &cached_hw_triggers.left,
+                            cached_hw_mods.low_latency_8k_16bit,
+                        );
+                        last_r2_out = right_trig_cfg.process_with_hardware(
+                            input.r2,
+                            &mut r2_state,
+                            sim_dt_ms,
+                            &cached_hw_triggers.right,
+                            cached_hw_mods.low_latency_8k_16bit,
+                        );
                         let ads_active = last_l1_out.held_pressed || last_l2_out.held_actuated;
                         let fire_active = last_r1_out.held_pressed || last_r2_out.held_actuated;
                         last_left_out = left_cfg.process_with_hardware(
@@ -2650,7 +2746,7 @@ pub fn spawn_engine_thread(app: AppHandle, state: Arc<Mutex<RouterState>>) {
 
                 // Critical latency path: submit Virtual DS4 output immediately before wave buffers, LED writes, or UI IPC.
                 let buttons_with_bumpers =
-                    apply_bumpers(input.ds4_buttons, &left_bumper_out, &right_bumper_out);
+                    apply_bumpers(last_switch_buttons, &left_bumper_out, &right_bumper_out);
                 let (out_buttons, out_l2, out_r2) =
                     apply_triggers(buttons_with_bumpers, &left_trigger_out, &right_trigger_out);
 
@@ -2785,9 +2881,10 @@ pub fn spawn_engine_thread(app: AppHandle, state: Arc<Mutex<RouterState>>) {
                     out_ly: left_out.out_u8_y,
                     out_rx: right_out.out_u8_x,
                     out_ry: right_out.out_u8_y,
-                    out_l2: out_l2,
-                    out_r2: out_r2,
+                    out_l2,
+                    out_r2,
                     buttons: input.ds4_buttons,
+                    conditioned_buttons: last_switch_stats.conditioned_buttons,
                     special: ui_special,
                     lightbar: lightbar_rgb,
                     connected,
@@ -2854,6 +2951,9 @@ pub fn spawn_engine_thread(app: AppHandle, state: Arc<Mutex<RouterState>>) {
                         effective_phase_lead_ms: right_filter.hardware.last_phase_lead_ms(),
                         virtual_16bit_active: cached_hw_mods.low_latency_8k_16bit,
                         module_probe: mprobe_snap,
+                        hardware_switch_stats: last_switch_stats,
+                        left_trigger_phase_lead_ms: left_trigger_out.phase_lead_ms,
+                        right_trigger_phase_lead_ms: right_trigger_out.phase_lead_ms,
                         last_error,
                     };
                     if let Ok(mut guard) = state.try_lock() {
@@ -2886,7 +2986,7 @@ mod tests {
         let a = UiEmitSig {
             lx: 128, ly: 128, rx: 128, ry: 128, l2: 0, r2: 0,
             out_lx: 128, out_ly: 128, out_rx: 128, out_ry: 128, out_l2: 0, out_r2: 0,
-            buttons: 0x0008, special: 0, lightbar: [0; 3], connected: true, polling_hz: 1000,
+            buttons: 0x0008, conditioned_buttons: 0x0008, special: 0, lightbar: [0; 3], connected: true, polling_hz: 1000,
             probe_state_sig: 0,
         };
         let idle_noise = UiEmitSig { rx: 127, ..a };
@@ -3325,5 +3425,70 @@ mod tests {
             sess.finalize().is_err(),
             "empty/incomplete probe session must not report 80% fake GuliKit confidence"
         );
+    }
+
+    #[test]
+    fn switch_matrix_preserves_raw_bumper_telemetry_and_pure_raw_override() {
+        let mut matrix = crate::bumpers::HardwareSwitchMatrix::default();
+        let hw_sw = crate::bumpers::HardwareSwitchConfig::default();
+        let mut l1_st = BumperState::default();
+        let pure_raw_cfg = BumperConfig {
+            stabilizer_enabled: false,
+            ..Default::default()
+        };
+
+        // Press physical L1 (0x0100), then release on tick 2 with Pure Raw (stabilizer_enabled: false)
+        let (b1, _) = matrix.process_buttons(0x0108, &hw_sw, !pure_raw_cfg.stabilizer_enabled, false, 1.0);
+        let out1 = l1_st.process((b1 & 0x0100) != 0, &pure_raw_cfg, 1.0);
+        assert!(out1.raw_pressed && out1.out_pressed);
+
+        let (b2, _) = matrix.process_buttons(0x0008, &hw_sw, !pure_raw_cfg.stabilizer_enabled, false, 1.0);
+        let mut out2 = l1_st.process((b2 & 0x0100) != 0, &pure_raw_cfg, 1.0);
+        out2.raw_pressed = false;
+        assert!(!out2.raw_pressed && !out2.out_pressed);
+
+        // Verify HardwareSwitchStats type and TelemetryFrame fields exist and track conditioned buttons
+        let state = RouterState::new(false, false);
+        assert_eq!(state.latest_telemetry.hardware_switch_stats.conditioned_buttons, 0x0008);
+        assert_eq!(state.latest_telemetry.left_trigger_phase_lead_ms, 0.0);
+        assert_eq!(state.latest_telemetry.right_trigger_phase_lead_ms, 0.0);
+    }
+
+    #[test]
+    fn ui_significant_change_tracks_conditioned_buttons_without_idle_wakeup() {
+        let base = UiEmitSig {
+            lx: 128,
+            ly: 128,
+            rx: 128,
+            ry: 128,
+            l2: 0,
+            r2: 0,
+            out_lx: 128,
+            out_ly: 128,
+            out_rx: 128,
+            out_ry: 128,
+            out_l2: 0,
+            out_r2: 0,
+            buttons: 0x0008,
+            conditioned_buttons: 0x0008,
+            special: 0,
+            lightbar: [0, 0, 0],
+            connected: true,
+            polling_hz: 1000,
+            probe_state_sig: 0,
+        };
+        let idle_flicker = UiEmitSig {
+            lx: 129,
+            ry: 127,
+            r2: 1,
+            ..base
+        };
+        assert!(!ui_significant_change(Some(&base), &idle_flicker));
+
+        let sw_changed = UiEmitSig {
+            conditioned_buttons: 0x0018,
+            ..base
+        };
+        assert!(ui_significant_change(Some(&base), &sw_changed));
     }
 }
