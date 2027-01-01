@@ -499,4 +499,14 @@ const state = computed(() => {
   stroke: var(--coral);
   stroke-width: 1.3;
 }
+
+@media (max-height: 760px) {
+  .mini-ds5-dock {
+    padding: 6px 8px;
+    gap: 3px;
+  }
+  .mini-ds5-svg {
+    max-height: 102px;
+  }
+}
 </style>

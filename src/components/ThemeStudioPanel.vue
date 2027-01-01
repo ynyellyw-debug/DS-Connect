@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import HairlineConsole from "./HairlineConsole.vue";
+import { t } from "../i18n";
 import {
   ACCENT_SWATCHES,
   DEFAULT_DESIGN_PREFS,
@@ -11,6 +12,7 @@ import {
   type RadiusMode,
   type SurfaceMode,
   type ThemeConcept,
+  type TypographyVoiceMode,
 } from "../themes";
 import type { TelemetryFrame } from "../types";
 
@@ -96,6 +98,12 @@ const radiusModes: Array<{ id: RadiusMode; label: string }> = [
   { id: "soft", label: "12px" },
 ];
 
+const typoVoices: Array<{ id: TypographyVoiceMode; labelKey: "studio.typoAuto" | "studio.typoSans" | "studio.typoMono" }> = [
+  { id: "auto", labelKey: "studio.typoAuto" },
+  { id: "sans", labelKey: "studio.typoSans" },
+  { id: "mono", labelKey: "studio.typoMono" },
+];
+
 const motionModes: Array<{ id: MotionMode; label: string }> = [
   { id: "smooth", label: "Smooth" },
   { id: "snappy", label: "Snappy" },
@@ -154,7 +162,7 @@ const motionModes: Array<{ id: MotionMode; label: string }> = [
     <div class="studio-right">
       <div class="studio-right-head">
         <div>
-          <h2 class="studio-title">Design direction</h2>
+          <h2 class="studio-title">{{ t("studio.concepts") }}</h2>
           <p class="studio-sub">
             Switch structural theme, typography voice, and canvas contrast without affecting DSP filters.
           </p>
@@ -170,7 +178,7 @@ const motionModes: Array<{ id: MotionMode; label: string }> = [
             :class="{ 'just-applied': flashKey === 'reset-studio' }"
             @click="resetStudio"
           >
-            {{ flashKey === "reset-studio" ? "Reset applied" : "Reset" }}
+            {{ flashKey === "reset-studio" ? "Reset applied" : t("studio.reset") }}
           </button>
         </div>
       </div>
@@ -267,7 +275,7 @@ const motionModes: Array<{ id: MotionMode; label: string }> = [
           </div>
 
           <div class="field">
-            <span class="field-label">Motion</span>
+            <span class="field-label">{{ t("studio.motion") }}</span>
             <div class="seg-group seg-3">
               <button
                 v-for="m in motionModes"
@@ -280,6 +288,25 @@ const motionModes: Array<{ id: MotionMode; label: string }> = [
                 {{ m.label }}
               </button>
             </div>
+          </div>
+        </div>
+
+        <div class="field">
+          <div class="field-row">
+            <span class="field-label">{{ t("studio.typography") }}</span>
+            <span class="mono muted-val">{{ prefs.typographyVoice ?? "auto" }}</span>
+          </div>
+          <div class="seg-group seg-3" role="radiogroup" :aria-label="t('studio.typography')">
+            <button
+              v-for="tv in typoVoices"
+              :key="tv.id"
+              type="button"
+              class="seg-btn"
+              :class="{ active: (prefs.typographyVoice ?? 'auto') === tv.id }"
+              @click="patchPref('typographyVoice', tv.id, `Typography: ${t(tv.labelKey)}`)"
+            >
+              {{ t(tv.labelKey) }}
+            </button>
           </div>
         </div>
       </div>

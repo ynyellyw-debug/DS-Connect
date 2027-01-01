@@ -33,6 +33,7 @@ const props = withDefaults(
     lastProbeResult: ModuleProbeResult | null;
     appliedFlashKey: string;
     initialSubTab?: "sticks" | "triggers" | "switches";
+    hideSubTabNav?: boolean;
   }>(),
   {
     triggerConfig: () => ({
@@ -69,6 +70,7 @@ const props = withDefaults(
     triggerPresets: () => [],
     switchPresets: () => [],
     initialSubTab: "sticks",
+    hideSubTabNav: false,
   }
 );
 
@@ -681,7 +683,7 @@ const recommendedPresetLabel = computed(() => {
     <!-- LEFT CONTROL STRIP -->
     <section class="strip">
       <!-- HARDWARE CHANNEL SELECTOR -->
-      <div class="strip-block">
+      <div class="ctrl-card" v-if="!hideSubTabNav">
         <div class="card-title">
           <span>Hardware Layer Target</span>
           <span class="pill info">Opsi 1 · Non-Destructive</span>

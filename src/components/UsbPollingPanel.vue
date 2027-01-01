@@ -189,7 +189,7 @@ onMounted(() => {
 
     <!-- Main Configuration Grid -->
     <div class="usb-grid">
-      <section class="strip">
+      <section class="ctrl-card">
         <div class="card-title">
           <span>Target USB Composite Port</span>
           <button class="btn" :disabled="probing" @click="refreshStatus(true)">
@@ -252,7 +252,7 @@ onMounted(() => {
         </label>
       </section>
 
-      <section class="strip">
+      <section class="ctrl-card">
         <div class="card-title">
           <span>Hardware USB Polling Rate (<code>bInterval</code>)</span>
           <span class="pill info">{{ status?.process_elevated ? "Admin Mode" : "UAC Prompt on Apply" }}</span>

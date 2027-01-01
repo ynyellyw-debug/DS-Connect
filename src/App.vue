@@ -15,13 +15,22 @@ import ValStepper from "./components/ValStepper.vue";
 const BumperPanel = defineAsyncComponent(() => import("./components/BumperPanel.vue"));
 const GyroPanel = defineAsyncComponent(() => import("./components/GyroPanel.vue"));
 const LightbarPanel = defineAsyncComponent(() => import("./components/LightbarPanel.vue"));
-const AnalogModulePanel = defineAsyncComponent(() => import("./components/AnalogModulePanel.vue"));
+const SettingsHubPanel = defineAsyncComponent(() => import("./components/SettingsHubPanel.vue"));
 const StickAnglePanel = defineAsyncComponent(() => import("./components/StickAnglePanel.vue"));
 const StickBitZonesPanel = defineAsyncComponent(() => import("./components/StickBitZonesPanel.vue"));
 const StickCalibrationPanel = defineAsyncComponent(() => import("./components/StickCalibrationPanel.vue"));
 const StickFilterPanel = defineAsyncComponent(() => import("./components/StickFilterPanel.vue"));
-const ThemeStudioPanel = defineAsyncComponent(() => import("./components/ThemeStudioPanel.vue"));
-const UsbPollingPanel = defineAsyncComponent(() => import("./components/UsbPollingPanel.vue"));
+import { LOCALE_OPTIONS, locale, setLocale, t } from "./i18n";
+import {
+  PRIMARY_RAIL_ITEMS,
+  resolveDeepLinkRoute,
+  SETTINGS_TABS,
+  type AppTabId,
+  type DeepLinkKind,
+  type HardwareSubTabId,
+  type PrimaryRailItem,
+  type SettingsTabId,
+} from "./utils/settingsRoute";
 import {
   applyDesignPrefsToRoot,
   findThemeConcept,
@@ -67,41 +76,66 @@ const modulePresets = ref<ModulePresetInfo[]>([]);
 const triggerPresets = ref<TriggerPresetInfo[]>([]);
 const switchPresets = ref<SwitchPresetInfo[]>([]);
 const lastModuleProbeResult = ref<ModuleProbeResult | null>(null);
-const modulesSubTab = ref<"sticks" | "triggers" | "switches">("sticks");
-const activeTab = ref<"sticks" | "triggers" | "bumpers" | "gyro" | "usb" | "modules" | "lightbar" | "design">("sticks");
-type RailSection = "inputs" | "hardware" | "interface";
-const RAIL_SECTIONS_KEY = "ds5_connect_rail_sections_v1";
+const activeTab = ref<AppTabId>("sticks");
+const settingsTab = ref<SettingsTabId>("general");
+const hardwareSubTab = ref<HardwareSubTabId>("sticks");
 
-function loadRailSections(): Record<RailSection, boolean> {
-  try {
-    const raw = localStorage.getItem(RAIL_SECTIONS_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as Partial<Record<RailSection, boolean>>;
-      return {
-        inputs: parsed.inputs ?? true,
-        hardware: parsed.hardware ?? false,
-        interface: parsed.interface ?? false,
-      };
-    }
-  } catch {
-    // Ignore storage read errors
-  }
-  return { inputs: true, hardware: false, interface: false };
+function openSettingsTarget(target: DeepLinkKind) {
+  const res = resolveDeepLinkRoute(target);
+  activeTab.value = res.activeTab;
+  settingsTab.value = res.settingsTab;
+  hardwareSubTab.value = res.hardwareSubTab;
 }
 
-const openSections = ref<Record<RailSection, boolean>>(loadRailSections());
+function selectRailItem(item: PrimaryRailItem) {
+  if (item.stickSide) {
+    void selectStickChannel(item.stickSide);
+    return;
+  }
+  activeTab.value = item.tab;
+}
 
-function toggleRailSection(sec: RailSection) {
-  openSections.value[sec] = !openSections.value[sec];
-  try {
-    localStorage.setItem(RAIL_SECTIONS_KEY, JSON.stringify(openSections.value));
-  } catch {
-    // Ignore storage write errors
+function isRailItemActive(item: PrimaryRailItem): boolean {
+  if (item.stickSide) {
+    return activeTab.value === "sticks" && activeSide.value === item.stickSide;
+  }
+  return activeTab.value === item.tab;
+}
+
+function railItemTag(item: PrimaryRailItem): string {
+  const p = profile.value;
+  if (!p) return "";
+  switch (item.id) {
+    case "right_stick":
+      return t("nav.dzTag", { pct: Math.round(p.right_stick.deadzone.inner * 100) });
+    case "left_stick":
+      return t("nav.dzTag", { pct: Math.round(p.left_stick.deadzone.inner * 100) });
+    case "triggers":
+      return p.right_trigger.turbo_enabled
+        ? t("nav.turboTag", { hz: Math.round(p.right_trigger.turbo_rate_hz ?? 20) })
+        : p.right_trigger.hair_mode === "off"
+          ? t("nav.analogTag")
+          : t("nav.hairTag", { pct: Math.round(p.right_trigger.actuation_point * 100) });
+    case "bumpers":
+      return p.right_bumper.turbo_enabled
+        ? t("nav.turboTag", { hz: Math.round(p.right_bumper.turbo_rate_hz ?? 20) })
+        : p.right_bumper.stabilizer_enabled
+          ? t("nav.antiDropTag")
+          : t("nav.rawTag");
+    case "gyro":
+      return gyroNavTag.value;
+    case "lightbar":
+      return lightbarNavTag.value;
+    case "settings":
+      return `${locale.value.toUpperCase()} · ${activeThemeConcept.value.id === "instrument-mono" ? "Mono" : activeThemeConcept.value.name.split(" ")[0]}`;
   }
 }
 
-function isRailGroupShown(sec: RailSection): boolean {
-  return designPrefs.value.layout === "topbar" || openSections.value[sec];
+function cycleNextLocale() {
+  const idx = LOCALE_OPTIONS.findIndex((o) => o.code === locale.value);
+  const next = LOCALE_OPTIONS[(idx + 1) % LOCALE_OPTIONS.length];
+  setLocale(next.code);
+  notifyApplied(`${t("settings.langTitle")}: ${next.nativeLabel}`, "topbar-lang");
 }
 
 const usbStatus = ref<UsbPollingStatus | null>(null);
@@ -115,14 +149,7 @@ function syncUiTelemetryMode() {
   void invoke("set_ui_telemetry_mode", { active, focused, waveActive }).catch(() => {});
 }
 
-watch([activeTab, stickSection], ([tab]) => {
-  const sec: RailSection =
-    tab === "usb" || tab === "modules" || tab === "lightbar"
-      ? "hardware"
-      : tab === "design"
-        ? "interface"
-        : "inputs";
-  if (!openSections.value[sec]) openSections.value[sec] = true;
+watch([activeTab, stickSection], () => {
   syncUiTelemetryMode();
 });
 const designPrefs = ref<DesignPreferences>(loadDesignPrefs());
@@ -221,7 +248,7 @@ function isSameVisualTelemetry(a: TelemetryFrame | null, b: TelemetryFrame): boo
   ) {
     return false;
   }
-  if (activeTab.value === "modules") {
+  if (activeTab.value === "settings" && settingsTab.value === "hardware") {
     const adl = a.left_hw_drift_lsb ?? [0, 0];
     const bdl = b.left_hw_drift_lsb ?? [0, 0];
     const adr = a.right_hw_drift_lsb ?? [0, 0];
@@ -817,16 +844,30 @@ async function onSwitchProfile(index: number) {
   notifyApplied(`Profile Active: ${store.value.profiles[index]?.name ?? "Profile"}`);
 }
 
+async function renameActiveProfileDirect(newName: string) {
+  if (!store.value) return;
+  const trimmed = newName.trim();
+  if (!trimmed) return;
+  store.value = await invoke<ProfileStoreSnapshot>("rename_profile", {
+    index: store.value.active_index,
+    name: trimmed,
+  });
+  notifyApplied(`Renamed Profile: ${trimmed}`, "profile-rename");
+}
+
+async function applyQuickProfileKind(kind: string) {
+  await flushDiskSave();
+  store.value = await invoke<ProfileStoreSnapshot>("create_quick_profile", { kind });
+  await refreshCurveSamples();
+  notifyApplied(
+    kind === "casual" ? "Created Casual Friendly (DS5)" : "Created FPS Aim Assist+",
+    "profile-new"
+  );
+}
+
 async function onProfileSelectChange(rawVal: string) {
   if (rawVal.startsWith("quick:")) {
-    const kind = rawVal.slice(6);
-    await flushDiskSave();
-    store.value = await invoke<ProfileStoreSnapshot>("create_quick_profile", { kind });
-    await refreshCurveSamples();
-    notifyApplied(
-      kind === "casual" ? "Created Casual Friendly (DS5)" : "Created FPS Aim Assist+",
-      "profile-new"
-    );
+    await applyQuickProfileKind(rawVal.slice(6));
     return;
   }
   await onSwitchProfile(Number(rawVal));
@@ -2102,10 +2143,10 @@ onUnmounted(() => {
     <aside class="hw-rail">
       <div class="brand">
         <div class="brand-id">
-          <img class="brand-logo" src="/logo.png" alt="DS Connect" width="30" height="30" />
+          <img class="brand-logo" src="/logo.png" alt="DS Connect" width="28" height="28" />
           <div>
-            <div class="brand-title">DS Connect</div>
-            <div class="brand-sub">Controller DSP</div>
+            <div class="brand-title">{{ t("app.title") }}</div>
+            <div class="brand-sub">{{ t("app.subtitle") }}</div>
           </div>
         </div>
       </div>
@@ -2113,163 +2154,40 @@ onUnmounted(() => {
       <div class="hw-unit" v-if="telemetry">
         <div class="hw-top">
           <span class="hw-name">
-            {{ telemetry.connected ? telemetry.device_name : "Simulator" }}
+            {{ telemetry.connected ? telemetry.device_name : t("hw.simulator") }}
           </span>
           <span
             class="hw-rate"
             style="cursor: pointer"
             :title="`Host USB Poll: ${telemetry.polling_hz} Hz · MCU Fresh: ${telemetry.mcu_hz ?? 0} Hz · Monitor: ${telemetry.monitor_hz ?? 60} Hz${telemetry.firmware_info ? ` · FW ${telemetry.firmware_info.fw_version} (${telemetry.firmware_info.hw_info})` : ''}`"
-            @click="activeTab = 'usb'"
+            @click="openSettingsTarget('usb')"
           >
             {{ telemetry.polling_hz || 0 }} Hz
           </span>
         </div>
         <div class="hw-badges">
           <div class="hw-badge" :class="telemetry.vigem_available ? 'ok' : 'warn'">
-            {{ telemetry.vigem_available ? "ViGEm OK" : "ViGEm Off" }}
+            {{ telemetry.vigem_available ? t("hw.vigemOk") : t("hw.vigemOff") }}
           </div>
           <div class="hw-badge" :class="telemetry.hidhide_detected ? 'ok' : 'warn'">
-            {{ telemetry.hidhide_detected ? "HidHide OK" : "HidHide Off" }}
+            {{ telemetry.hidhide_detected ? t("hw.hidhideOk") : t("hw.hidhideOff") }}
           </div>
         </div>
       </div>
 
       <nav class="rail-nav" v-if="profile" aria-label="Primary channels">
-        <button
-          type="button"
-          class="rail-section-btn"
-          :class="{ 'has-active': ['sticks', 'triggers', 'bumpers', 'gyro'].includes(activeTab) }"
-          :aria-expanded="openSections.inputs"
-          @click="toggleRailSection('inputs')"
-        >
-          <span>Inputs</span>
-          <svg class="rail-chevron" viewBox="0 0 12 12" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M3 4.5L6 7.5L9 4.5" />
-          </svg>
-        </button>
-        <button
-          v-show="isRailGroupShown('inputs')"
-          class="rail-btn"
-          :class="{ active: activeTab === 'sticks' && activeSide === 'right' }"
-          @click="selectStickChannel('right')"
-        >
-          <span class="rail-btn-main"><NavIcon name="right-stick" /><span>Right Stick</span></span>
-          <span class="rail-tag">{{ Math.round(profile.right_stick.deadzone.inner * 100) }}% DZ</span>
-        </button>
-        <button
-          v-show="isRailGroupShown('inputs')"
-          class="rail-btn"
-          :class="{ active: activeTab === 'sticks' && activeSide === 'left' }"
-          @click="selectStickChannel('left')"
-        >
-          <span class="rail-btn-main"><NavIcon name="left-stick" /><span>Left Stick</span></span>
-          <span class="rail-tag">{{ Math.round(profile.left_stick.deadzone.inner * 100) }}% DZ</span>
-        </button>
-        <button
-          v-show="isRailGroupShown('inputs')"
-          class="rail-btn"
-          :class="{ active: activeTab === 'triggers' }"
-          @click="activeTab = 'triggers'"
-        >
-          <span class="rail-btn-main"><NavIcon name="triggers" /><span>Triggers</span></span>
-          <span class="rail-tag">
-            {{
-              profile.right_trigger.turbo_enabled
-                ? `Turbo ${Math.round(profile.right_trigger.turbo_rate_hz ?? 20)}Hz`
-                : profile.right_trigger.hair_mode === "off"
-                  ? "Analog"
-                  : `Hair ${Math.round(profile.right_trigger.actuation_point * 100)}%`
-            }}
-          </span>
-        </button>
-        <button
-          v-show="isRailGroupShown('inputs')"
-          class="rail-btn"
-          :class="{ active: activeTab === 'bumpers' }"
-          @click="activeTab = 'bumpers'"
-        >
-          <span class="rail-btn-main"><NavIcon name="bumpers" /><span>Bumpers</span></span>
-          <span class="rail-tag">
-            {{
-              profile.right_bumper.turbo_enabled
-                ? `Turbo ${Math.round(profile.right_bumper.turbo_rate_hz ?? 20)}Hz`
-                : profile.right_bumper.stabilizer_enabled
-                  ? "Anti-Drop"
-                  : "Raw 0ms"
-            }}
-          </span>
-        </button>
-        <button
-          v-show="isRailGroupShown('inputs')"
-          class="rail-btn"
-          :class="{ active: activeTab === 'gyro' }"
-          @click="activeTab = 'gyro'"
-        >
-          <span class="rail-btn-main"><NavIcon name="gyro" /><span>Gyro</span></span>
-          <span class="rail-tag">{{ gyroNavTag }}</span>
-        </button>
-
-        <button
-          type="button"
-          class="rail-section-btn"
-          :class="{ 'has-active': activeTab === 'usb' || activeTab === 'modules' || activeTab === 'lightbar' }"
-          :aria-expanded="openSections.hardware"
-          @click="toggleRailSection('hardware')"
-        >
-          <span>Hardware</span>
-          <svg class="rail-chevron" viewBox="0 0 12 12" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M3 4.5L6 7.5L9 4.5" />
-          </svg>
-        </button>
-        <button
-          v-show="isRailGroupShown('hardware')"
-          class="rail-btn"
-          :class="{ active: activeTab === 'usb' }"
-          @click="activeTab = 'usb'"
-        >
-          <span class="rail-btn-main"><NavIcon name="usb" /><span>USB Polling</span></span>
-          <span class="rail-tag">{{ usbPollingTag }}</span>
-        </button>
-        <button
-          v-show="isRailGroupShown('hardware')"
-          class="rail-btn"
-          :class="{ active: activeTab === 'modules' }"
-          @click="activeTab = 'modules'"
-        >
-          <span class="rail-btn-main"><NavIcon name="modules" /><span>Analog Modules</span></span>
-          <span class="rail-tag">{{ modulesNavTag }}</span>
-        </button>
-        <button
-          v-show="isRailGroupShown('hardware')"
-          class="rail-btn"
-          :class="{ active: activeTab === 'lightbar' }"
-          @click="activeTab = 'lightbar'"
-        >
-          <span class="rail-btn-main"><NavIcon name="lightbar" /><span>Lightbar LED</span></span>
-          <span class="rail-tag">{{ lightbarNavTag }}</span>
-        </button>
-
-        <button
-          type="button"
-          class="rail-section-btn"
-          :class="{ 'has-active': activeTab === 'design' }"
-          :aria-expanded="openSections.interface"
-          @click="toggleRailSection('interface')"
-        >
-          <span>Interface</span>
-          <svg class="rail-chevron" viewBox="0 0 12 12" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M3 4.5L6 7.5L9 4.5" />
-          </svg>
-        </button>
-        <button
-          v-show="isRailGroupShown('interface')"
-          class="rail-btn"
-          :class="{ active: activeTab === 'design' }"
-          @click="activeTab = 'design'"
-        >
-          <span class="rail-btn-main"><NavIcon name="studio" /><span>Design Studio</span></span>
-          <span class="rail-tag">{{ activeThemeConcept.id === "instrument-mono" ? "Mono" : activeThemeConcept.name.split(" ")[0] }}</span>
-        </button>
+        <template v-for="item in PRIMARY_RAIL_ITEMS" :key="item.id">
+          <div v-if="item.id === 'settings'" class="rail-divider" aria-hidden="true"></div>
+          <button
+            type="button"
+            class="rail-btn"
+            :class="{ active: isRailItemActive(item) }"
+            @click="selectRailItem(item)"
+          >
+            <span class="rail-btn-main"><NavIcon :name="item.icon" /><span>{{ t(item.labelKey) }}</span></span>
+            <span class="rail-tag">{{ railItemTag(item) }}</span>
+          </button>
+        </template>
       </nav>
 
       <div class="rail-spacer"></div>
@@ -2278,14 +2196,14 @@ onUnmounted(() => {
 
       <div class="profile-dock" v-if="store && profile">
         <div class="field-row profile-dock-status">
-          <span class="field-label" style="font-size: 11px">Active profile</span>
+          <span class="field-label" style="font-size: 11px">{{ t("profile.activeLabel") }}</span>
           <span
             class="mono"
             style="font-size: 11px; font-weight: 500"
             :style="{ color: saveStatus === 'saved' ? 'var(--ok)' : 'var(--ice)' }"
             :title="store.storage_path"
           >
-            {{ saveStatus === "saved" ? "Saved" : "Saving" }}
+            {{ saveStatus === "saved" ? t("profile.saved") : t("profile.saving") }}
           </span>
         </div>
 
@@ -2298,15 +2216,15 @@ onUnmounted(() => {
             <option v-for="(p, i) in store.profiles" :key="i" :value="String(i)">
               {{ p.name }}
             </option>
-            <optgroup label="Quick Setup (New Profile)">
-              <option value="quick:casual">+ Casual Friendly (Light DS5)</option>
-              <option value="quick:fps_aa">+ FPS Aim Assist+ (Sticky)</option>
+            <optgroup :label="t('profile.quickSetup')">
+              <option value="quick:casual">{{ t("profile.quickCasual") }}</option>
+              <option value="quick:fps_aa">{{ t("profile.quickFpsAa") }}</option>
             </optgroup>
           </select>
           <div class="profile-dock-actions">
-            <button class="btn" :class="{ 'just-applied': appliedFlashKey === 'profile-new' }" @click="onCreateProfile">New</button>
-            <button class="btn" :class="{ 'just-applied': appliedFlashKey === 'profile-rename' }" @click="startRename">Rename</button>
-            <button class="btn" :class="{ 'just-applied': appliedFlashKey === 'profile-del' }" :disabled="store.profiles.length <= 1" @click="onDeleteProfile">Del</button>
+            <button class="btn btn-sm" :class="{ 'just-applied': appliedFlashKey === 'profile-new' }" @click="onCreateProfile">{{ t("profile.new") }}</button>
+            <button class="btn btn-sm" :class="{ 'just-applied': appliedFlashKey === 'profile-rename' }" @click="startRename">{{ t("profile.rename") }}</button>
+            <button class="btn btn-sm" :class="{ 'just-applied': appliedFlashKey === 'profile-del' }" :disabled="store.profiles.length <= 1" @click="onDeleteProfile">{{ t("profile.delete") }}</button>
           </div>
         </div>
 
@@ -2318,8 +2236,8 @@ onUnmounted(() => {
             @keyup.enter="commitRename"
             @keyup.esc="editingName = false"
           />
-          <button class="btn btn-primary" @click="commitRename">OK</button>
-          <button class="btn" @click="editingName = false">Esc</button>
+          <button class="btn btn-primary btn-sm" @click="commitRename">{{ t("profile.confirmOk") }}</button>
+          <button class="btn btn-sm" @click="editingName = false">{{ t("profile.cancel") }}</button>
         </div>
 
         <div class="seg-group profile-dock-mode" style="margin-top: 2px">
@@ -2328,14 +2246,14 @@ onUnmounted(() => {
             :class="{ active: profile.output_mode === 'virtual_ds4' }"
             @click="setOutputMode('virtual_ds4')"
           >
-            Virtual DS4
+            {{ t("profile.virtualDs4") }}
           </button>
           <button
             class="seg-btn"
             :class="{ active: profile.output_mode === 'native_pass_through' }"
             @click="setOutputMode('native_pass_through')"
           >
-            Pass-Thru
+            {{ t("profile.passThru") }}
           </button>
         </div>
 
@@ -2358,35 +2276,35 @@ onUnmounted(() => {
             :class="{ active: stickSection === 'curve' }"
             @click="stickSection = 'curve'"
           >
-            Curve
+            {{ t("stickTab.curve") }}
           </button>
           <button
             class="seg-btn"
             :class="{ active: stickSection === 'filters' }"
             @click="stickSection = 'filters'"
           >
-            RC &amp; Snapback
+            {{ t("stickTab.filters") }}
           </button>
           <button
             class="seg-btn"
             :class="{ active: stickSection === 'angle' }"
             @click="stickSection = 'angle'"
           >
-            Angle
+            {{ t("stickTab.angle") }}
           </button>
           <button
             class="seg-btn"
             :class="{ active: stickSection === 'bitzones' }"
             @click="stickSection = 'bitzones'"
           >
-            Bit Zones
+            {{ t("stickTab.bitzones") }}
           </button>
           <button
             class="seg-btn"
             :class="{ active: stickSection === 'calibration' }"
             @click="stickSection = 'calibration'"
           >
-            Calibrate
+            {{ t("stickTab.calibrate") }}
           </button>
         </div>
 
@@ -2396,86 +2314,87 @@ onUnmounted(() => {
             :class="{ active: activeSide === 'left' }"
             @click="switchSide('left')"
           >
-            Left Trigger (L2)
+            {{ t("trigTab.left") }}
           </button>
           <button
             class="seg-btn"
             :class="{ active: activeSide === 'right' }"
             @click="switchSide('right')"
           >
-            Right Trigger (R2)
+            {{ t("trigTab.right") }}
+          </button>
+        </div>
+
+        <div v-else-if="activeTab === 'settings'" class="seg-group" style="grid-template-columns: repeat(3, auto)">
+          <button
+            v-for="tabId in SETTINGS_TABS"
+            :key="tabId"
+            class="seg-btn"
+            :class="{ active: settingsTab === tabId }"
+            @click="settingsTab = tabId"
+          >
+            {{ tabId === 'general' ? t('settings.tabGeneral') : tabId === 'appearance' ? t('settings.tabAppearance') : t('settings.tabHardware') }}
           </button>
         </div>
 
         <div v-else-if="activeTab === 'bumpers'" class="card-title" style="font-size: 14px">
-          Bumpers L1 / R1
+          {{ t("topbar.bumpersTitle") }}
         </div>
 
         <div v-else-if="activeTab === 'gyro'" class="card-title" style="font-size: 14px">
-          Gyroscope &amp; IMU DSP
-        </div>
-
-        <div v-else-if="activeTab === 'usb'" class="card-title" style="font-size: 14px">
-          USB Hardware Polling Rate
-        </div>
-
-        <div v-else-if="activeTab === 'modules'" class="card-title" style="font-size: 14px">
-          Hardware Analog Module &amp; Low-Latency DSP
-        </div>
-
-        <div v-else-if="activeTab === 'lightbar'" class="card-title" style="font-size: 14px">
-          DualSense Lightbar &amp; Player LEDs
+          {{ t("topbar.gyroTitle") }}
         </div>
 
         <div v-else class="card-title" style="font-size: 14px">
-          Design Studio
+          {{ t("topbar.lightbarTitle") }}
         </div>
 
         <div class="bench-meta-group">
           <div class="bench-meta" v-if="activeTab === 'sticks'">
-            <span>RC <strong>{{ rcSummaryText }}</strong></span>
-            <span>Snapback <strong style="color: var(--ok)">{{ snapSummaryText }}</strong></span>
-            <span>Angle <strong style="color: var(--ice)">{{ angleSummaryText }}</strong></span>
+            <span>{{ t("topbar.rcLabel") }} <strong>{{ rcSummaryText }}</strong></span>
+            <span>{{ t("topbar.snapLabel") }} <strong style="color: var(--ok)">{{ snapSummaryText }}</strong></span>
+            <span>{{ t("topbar.angleLabel") }} <strong style="color: var(--ice)">{{ angleSummaryText }}</strong></span>
           </div>
           <div class="bench-meta" v-else-if="activeTab === 'triggers'">
-            <span>Mode <strong>{{ activeTrigger.hair_mode }}</strong></span>
-            <span>Feel <strong>{{ activeTrigger.physical_stop }}</strong></span>
+            <span>{{ t("topbar.modeLabel") }} <strong>{{ activeTrigger.hair_mode }}</strong></span>
+            <span>{{ t("topbar.feelLabel") }} <strong>{{ activeTrigger.physical_stop }}</strong></span>
           </div>
           <div class="bench-meta" v-else-if="activeTab === 'gyro'">
-            <span>Route <strong style="color: var(--ice)">{{ gyroNavTag }}</strong></span>
-            <span>Step <strong>{{ gyroOut.sample_dt_ms.toFixed(2) }} ms</strong></span>
-          </div>
-          <div class="bench-meta" v-else-if="activeTab === 'usb'">
-            <span>Host <strong style="color: var(--ice)">{{ telemetry?.polling_hz ?? 0 }} Hz</strong></span>
-            <span>MCU <strong style="color: var(--ok)">{{ telemetry?.mcu_hz ?? 0 }} Hz</strong></span>
-          </div>
-          <div class="bench-meta" v-else-if="activeTab === 'modules'">
-            <span>R/L <strong>{{ moduleShortTagForSide('right') }} / {{ moduleShortTagForSide('left') }}</strong></span>
-            <span>Trig <strong>{{ trigShortTagForSide('right') }}</strong></span>
-            <span>D-Pad <strong :style="{ color: activeHardwareSwitches.dpad_strict_4way ? 'var(--ok)' : 'var(--muted)' }">{{ activeHardwareSwitches.dpad_strict_4way ? '4-Way' : '8-Way' }}</strong></span>
-            <span>Pipeline <strong :style="{ color: activeHardwareModules.low_latency_8k_16bit ? 'var(--ok)' : 'var(--muted)' }">{{ activeHardwareModules.low_latency_8k_16bit ? '16-Bit / 8K ON' : 'Standard' }}</strong></span>
+            <span>{{ t("topbar.routeLabel") }} <strong style="color: var(--ice)">{{ gyroNavTag }}</strong></span>
+            <span>{{ t("topbar.stepLabel") }} <strong>{{ gyroOut.sample_dt_ms.toFixed(2) }} ms</strong></span>
           </div>
           <div class="bench-meta" v-else-if="activeTab === 'lightbar'">
-            <span>Mode <strong style="color: var(--ice)">{{ lightbarNavTag }}</strong></span>
-            <span>Bright <strong>{{ Math.round(activeLightbar.brightness_pct) }}%</strong></span>
+            <span>{{ t("topbar.modeLabel") }} <strong style="color: var(--ice)">{{ lightbarNavTag }}</strong></span>
+            <span>{{ t("topbar.brightLabel") }} <strong>{{ Math.round(activeLightbar.brightness_pct) }}%</strong></span>
           </div>
-          <div class="bench-meta" v-else-if="activeTab === 'design'">
-            <span>Theme <strong>{{ activeThemeConcept.name }}</strong></span>
-            <span>Shell <strong style="color: var(--ice)">{{ designPrefs.layout }}</strong></span>
+          <div class="bench-meta" v-else-if="activeTab === 'settings'">
+            <span>R/L <strong>{{ moduleShortTagForSide('right') }} / {{ moduleShortTagForSide('left') }}</strong></span>
+            <span>USB <strong style="color: var(--ice)">{{ usbPollingTag }}</strong></span>
           </div>
 
           <div class="bench-meta" v-if="telemetry" :title="`Display VBlank: ${telemetry.monitor_hz || 60} Hz · Host Poll: ${telemetry.polling_hz} Hz · MCU: ${telemetry.mcu_hz ?? 0} Hz`">
-            <span>Mon <strong style="color: var(--ok)">{{ telemetry.monitor_hz || 60 }} Hz</strong></span>
+            <span>{{ t("topbar.monLabel") }} <strong style="color: var(--ok)">{{ telemetry.monitor_hz || 60 }} Hz</strong></span>
           </div>
+
+          <button
+            type="button"
+            class="theme-quick-btn mono"
+            :class="{ 'just-applied': appliedFlashKey === 'topbar-lang' }"
+            :title="t('topbar.langTitle')"
+            @click="cycleNextLocale()"
+          >
+            <NavIcon name="globe" />
+            <span>{{ locale.toUpperCase() }}</span>
+          </button>
 
           <button
             class="theme-quick-btn"
             :class="{ 'just-applied': appliedFlashKey === 'theme-next' }"
-            title="Switch design concept"
-            @click="activeTab === 'design' ? cycleNextConcept() : (activeTab = 'design')"
+            :title="t('topbar.themeTitle')"
+            @click="activeTab === 'settings' && settingsTab === 'appearance' ? cycleNextConcept() : openSettingsTarget('appearance')"
           >
             <span class="theme-dot" style="background: var(--coral)"></span>
-            <span>{{ activeTab === 'design' ? 'Next Concept' : activeThemeConcept.name }}</span>
+            <span>{{ activeTab === 'settings' && settingsTab === 'appearance' ? t('topbar.nextTheme') : activeThemeConcept.name }}</span>
           </button>
         </div>
       </header>
@@ -2483,7 +2402,7 @@ onUnmounted(() => {
       <!-- WORKSPACE: STICKS -> CURVE & GEOMETRY -->
       <div class="bench-workspace" v-if="activeTab === 'sticks' && stickSection === 'curve'" key="sticks-curve">
         <section class="strip">
-          <div class="strip-block">
+          <div class="ctrl-card">
             <div class="card-title">
               <span>Deadzone Range</span>
               <span class="field-val">
@@ -2504,7 +2423,7 @@ onUnmounted(() => {
             </div>
           </div>
 
-          <div class="strip-block">
+          <div class="ctrl-card">
             <div class="card-title">
               <span>Anti-Deadzone Boost</span>
               <span class="field-val">
@@ -2522,7 +2441,7 @@ onUnmounted(() => {
             />
           </div>
 
-          <div class="strip-block">
+          <div class="ctrl-card">
             <div class="card-title">
               <span>Response Curve</span>
               <span class="field-val">{{ activeStick.curve_mode.type }}</span>
@@ -2598,7 +2517,7 @@ onUnmounted(() => {
             </div>
           </div>
 
-          <div class="strip-block">
+          <div class="ctrl-card">
             <div class="card-title">
               <span>Axis Ratio &amp; Stabilization</span>
               <span class="field-val">
@@ -2701,7 +2620,7 @@ onUnmounted(() => {
             </div>
           </div>
 
-          <div class="strip-block">
+          <div class="ctrl-card">
             <div class="card-title">
               <span>Geometry &amp; Centering</span>
               <button
@@ -2764,7 +2683,7 @@ onUnmounted(() => {
                     class="pill ok"
                     style="margin-left: 6px; cursor: pointer"
                     title="Virtual 16-Bit / 8K Low-Latency aktif di lapisan hardware (buka Analog Modules)"
-                    @click="activeTab = 'modules'"
+                    @click="openSettingsTarget('sticks')"
                   >
                     Virtual 16-Bit (8K ON)
                   </button>
@@ -2821,7 +2740,7 @@ onUnmounted(() => {
           </div>
 
           <!-- GAMESIR-STYLE POINT ADJUSTMENT (NO-RECOIL & PERMANENT AA LOCK) -->
-          <div class="strip-block">
+          <div class="ctrl-card">
             <div class="card-title" style="flex-wrap: nowrap">
               <span style="white-space: nowrap">Point Adjustment</span>
               <div style="display: flex; gap: 8px; align-items: center; flex-shrink: 0">
@@ -3264,7 +3183,7 @@ onUnmounted(() => {
               type="button"
               class="pill info"
               style="cursor: pointer"
-              @click="modulesSubTab = 'sticks'; activeTab = 'modules'"
+              @click="openSettingsTarget('sticks')"
             >
               Configure Analog Module ({{ modulesNavTag }}) →
             </button>
@@ -3294,7 +3213,7 @@ onUnmounted(() => {
       <!-- WORKSPACE: TRIGGERS (L2 / R2) -->
       <div class="bench-workspace" v-else-if="activeTab === 'triggers'" key="triggers">
         <section class="strip">
-          <div class="strip-block">
+          <div class="ctrl-card">
             <div class="card-title">
               <span>Trigger Deadzone</span>
               <span class="field-val">
@@ -3312,7 +3231,7 @@ onUnmounted(() => {
             />
           </div>
 
-          <div class="strip-block">
+          <div class="ctrl-card">
             <div class="card-title">Trigger Anti-Deadzone</div>
             <DualRangeSlider
               :min-val="activeTrigger.deadzone.anti_inner"
@@ -3325,7 +3244,7 @@ onUnmounted(() => {
             />
           </div>
 
-          <div class="strip-block">
+          <div class="ctrl-card">
             <div class="card-title">Trigger Curve Adjustment</div>
             <div class="curve-cards">
               <button
@@ -3396,7 +3315,7 @@ onUnmounted(() => {
             </div>
           </div>
 
-          <div class="strip-block">
+          <div class="ctrl-card">
             <div class="card-title">Hair Trigger Mode</div>
             <div class="seg-group" style="grid-template-columns: repeat(3, 1fr)">
               <button
@@ -3524,7 +3443,7 @@ onUnmounted(() => {
             </template>
           </div>
 
-          <div class="strip-block">
+          <div class="ctrl-card">
             <div class="card-title">Anti-Drop Spray &amp; Tap Stabilizer</div>
             <div class="field">
               <div class="field-row">
@@ -3597,7 +3516,7 @@ onUnmounted(() => {
             </div>
           </div>
 
-          <div class="strip-block">
+          <div class="ctrl-card">
             <div class="card-title">DualSense Tactile Trigger Feel</div>
             <select v-model="activeTrigger.physical_stop" @change="syncTriggerConfig(true); notifyApplied(`Trigger Feel: ${activeTrigger.physical_stop}`)">
               <option value="off">Off (Standar DS5 Paling Ringan — 0g Motor)</option>
@@ -3607,7 +3526,7 @@ onUnmounted(() => {
             </select>
           </div>
 
-          <div class="strip-block">
+          <div class="ctrl-card">
             <TurboControlBlock
               :cfg="activeTrigger"
               embedded
@@ -3625,7 +3544,7 @@ onUnmounted(() => {
                 class="pill info"
                 style="cursor: pointer"
                 title="Open upstream Trigger hardware sensor & phase lead settings"
-                @click="modulesSubTab = 'triggers'; activeTab = 'modules'"
+                @click="openSettingsTarget('triggers')"
               >
                 HW: {{ trigShortTagForSide(activeSide) }}{{ activeHardwareModules.low_latency_8k_16bit && activeHardwareTriggers[activeSide].kind !== 'raw_bypass' ? ' · 16b/8K' : '' }} →
               </button>
@@ -3695,7 +3614,7 @@ onUnmounted(() => {
               class="pill info"
               style="cursor: pointer; margin-left: auto"
               title="Open upstream Switch & 4-Way D-Pad hardware settings"
-              @click="modulesSubTab = 'switches'; activeTab = 'modules'"
+              @click="openSettingsTarget('switches')"
             >
               HW Switch: {{ switchGroupTag('bumpers') }}{{ activeHardwareSwitches.dpad_strict_4way ? ' · 4-Way D-Pad' : '' }} →
             </button>
@@ -3798,42 +3717,6 @@ onUnmounted(() => {
         @notify="(msg, fk) => notifyApplied(msg, fk ?? '')"
       />
 
-      <!-- WORKSPACE: USB POLLING RATE (HIDUSBF) -->
-      <div class="bench-workspace wide" v-else-if="activeTab === 'usb'" key="usb">
-        <section class="oled-stage" style="overflow-y: auto">
-          <UsbPollingPanel
-            :telemetry="telemetry"
-            @status-updated="(s) => { usbStatus = s; }"
-            @applied="(msg) => notifyApplied(msg)"
-          />
-        </section>
-      </div>
-
-      <!-- WORKSPACE: HARDWARE ANALOG MODULES & 8K/16-BIT LOW-LATENCY -->
-      <AnalogModulePanel
-        v-else-if="activeTab === 'modules'"
-        key="modules"
-        :config="activeHardwareModules"
-        :trigger-config="activeHardwareTriggers"
-        :switch-config="activeHardwareSwitches"
-        :presets="modulePresets"
-        :trigger-presets="triggerPresets"
-        :switch-presets="switchPresets"
-        :telemetry="telemetry"
-        :last-probe-result="lastModuleProbeResult"
-        :applied-flash-key="appliedFlashKey"
-        :initial-sub-tab="modulesSubTab"
-        @update-config="syncHardwareModules"
-        @update-triggers="syncHardwareTriggers"
-        @update-switches="syncHardwareSwitches"
-        @reset-switch-stats="resetHardwareSwitchStats"
-        @start-probe="startModuleProbe"
-        @advance-probe="advanceModuleProbe"
-        @finish-probe="finishModuleProbe"
-        @cancel-probe="cancelModuleProbe"
-        @notify="(msg, fk) => notifyApplied(msg, fk ?? '')"
-      />
-
       <!-- WORKSPACE: LIGHTBAR & PLAYER LEDS -->
       <LightbarPanel
         v-else-if="activeTab === 'lightbar'"
@@ -3846,18 +3729,45 @@ onUnmounted(() => {
         @inspect-zone="onInspectHairlineZone"
       />
 
-      <!-- WORKSPACE: DESIGN STUDIO -->
-      <div class="bench-workspace wide" v-else key="design">
-        <section class="oled-stage" style="overflow-y: auto">
-          <ThemeStudioPanel
-            :prefs="designPrefs"
-            :telemetry="telemetry"
-            @update:prefs="onUpdateDesignPrefs"
-            @applied="(msg) => notifyApplied(msg)"
-            @inspect-zone="onInspectHairlineZone"
-          />
-        </section>
-      </div>
+      <!-- WORKSPACE: UNIFIED SETTINGS HUB -->
+      <SettingsHubPanel
+        v-else
+        key="settings"
+        :sub-tab="settingsTab"
+        :hardware-sub-tab="hardwareSubTab"
+        :prefs="designPrefs"
+        :store="store"
+        :telemetry="telemetry"
+        :usb-status="usbStatus"
+        :module-presets="modulePresets"
+        :trigger-presets="triggerPresets"
+        :switch-presets="switchPresets"
+        :hardware-modules="activeHardwareModules"
+        :hardware-triggers="activeHardwareTriggers"
+        :hardware-switches="activeHardwareSwitches"
+        :last-probe-result="lastModuleProbeResult"
+        :applied-flash-key="appliedFlashKey"
+        @update:subTab="(tb: SettingsTabId) => { settingsTab = tb; }"
+        @update:hardwareSubTab="(hb: HardwareSubTabId) => { hardwareSubTab = hb; }"
+        @update:prefs="onUpdateDesignPrefs"
+        @switch-profile="onSwitchProfile"
+        @quick-profile="applyQuickProfileKind"
+        @create-profile="onCreateProfile"
+        @rename-profile="renameActiveProfileDirect"
+        @delete-profile="onDeleteProfile"
+        @set-output-mode="setOutputMode"
+        @update-hardware-modules="syncHardwareModules"
+        @update-hardware-triggers="syncHardwareTriggers"
+        @update-hardware-switches="syncHardwareSwitches"
+        @reset-switch-stats="resetHardwareSwitchStats"
+        @start-probe="startModuleProbe"
+        @advance-probe="advanceModuleProbe"
+        @finish-probe="finishModuleProbe"
+        @cancel-probe="cancelModuleProbe"
+        @usb-status-updated="(s: UsbPollingStatus) => { usbStatus = s; }"
+        @inspect-zone="onInspectHairlineZone"
+        @notify="(msg: string, fk?: string) => notifyApplied(msg, fk ?? '')"
+      />
     </main>
 
     <Transition name="toast-pop">
