@@ -777,4 +777,75 @@ mod tests {
         assert_eq!(loaded.hardware_triggers.right.spray_hold_ms, 15.0);
         assert_eq!(loaded.hardware_switches.l3_press_guard_ms, 30.0);
     }
+
+    #[test]
+    fn legacy_profile_without_bit_zones_deserializes_with_disabled_safe_defaults() {
+        let store = ProfileStore::default();
+        let mut val = serde_json::to_value(&store).unwrap();
+        for p in val["profiles"].as_array_mut().unwrap() {
+            p["left_stick"].as_object_mut().unwrap().remove("bit_zones");
+            p["right_stick"].as_object_mut().unwrap().remove("bit_zones");
+        }
+        let path = temp_file("legacy_bit_zones");
+        fs::write(&path, serde_json::to_string_pretty(&val).unwrap()).unwrap();
+        let loaded = load_from_path(&path);
+        let _ = fs::remove_file(&path);
+
+        let rs_bz = &loaded.active().right_stick.bit_zones;
+        assert!(!rs_bz.enabled);
+        assert!(!rs_bz.combat_enabled);
+        assert_eq!(
+            rs_bz.combat_sources,
+            crate::dsp::BitZoneInputMask {
+                ads_l1: true,
+                ads_l2: true,
+                fire_r1: true,
+                fire_r2: true,
+            }
+        );
+    }
+
+    #[test]
+    fn bit_zones_round_trip_and_sanitize_degenerate_rings_and_nan() {
+        let mut store = ProfileStore::default();
+        {
+            let bz = &mut store.active_mut().right_stick.bit_zones;
+            bz.enabled = true;
+            bz.combat_enabled = true;
+            bz.combat_sources.ads_l1 = false;
+            bz.combat_blend_ms = f64::INFINITY;
+            bz.base.radial_enabled = true;
+            bz.base.radial_count = 9;
+            bz.base.blend_width = 5.0;
+            bz.base.radial_zones = [
+                crate::dsp::RadialBitZone { end_pct: 0.70, bits: Some(14) },
+                crate::dsp::RadialBitZone { end_pct: f64::NAN, bits: Some(1) },
+                crate::dsp::RadialBitZone { end_pct: 0.20, bits: Some(10) },
+                crate::dsp::RadialBitZone { end_pct: 0.40, bits: Some(2) },
+            ];
+            bz.base.directional_enabled = true;
+            bz.base.dir_bits[6] = Some(1);
+            bz.base.straight_pct = 1.5;
+        }
+        store.normalize();
+
+        let bz = &store.active().right_stick.bit_zones;
+        assert_eq!(bz.base.radial_count, 4);
+        assert_eq!(bz.base.blend_width, 0.10);
+        assert_eq!(bz.combat_blend_ms, 20.0);
+        assert_eq!(bz.base.straight_pct, 1.0);
+        assert_eq!(bz.base.dir_bits[6], Some(2));
+        let ends: Vec<f64> = bz.base.radial_zones.iter().map(|z| z.end_pct).collect();
+        assert_eq!(ends, vec![0.20, 0.40, 0.70, 1.00]);
+        assert!(bz.base.radial_zones.iter().all(|z| z.bits.unwrap_or(16) >= 2));
+
+        let path = temp_file("bit_zones_roundtrip");
+        save_to_path(&path, &store).unwrap();
+        let loaded = load_from_path(&path);
+        let _ = fs::remove_file(&path);
+        let reloaded_bz = &loaded.active().right_stick.bit_zones;
+        assert!(reloaded_bz.enabled && reloaded_bz.combat_enabled);
+        assert!(!reloaded_bz.combat_sources.ads_l1);
+        assert!(reloaded_bz.combat_sources.fire_r1);
+    }
 }
