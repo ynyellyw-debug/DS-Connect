@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
+import { t } from "../i18n";
 
 const props = defineProps<{
   minVal: number; // e.g., 0..49
@@ -40,7 +41,7 @@ function onMaxInput(evt: Event) {
   <div class="dual-range">
     <div class="range-labels">
       <span class="range-side">
-        <span>{{ minLabel ?? "Initial" }}:</span>
+        <span>{{ minLabel ?? t("range.initial") }}:</span>
         <span class="val-stepper mono">
           <button
             type="button"
@@ -64,7 +65,7 @@ function onMaxInput(evt: Event) {
         </span>
       </span>
       <span class="range-side">
-        <span>{{ maxLabel ?? "Max" }}:</span>
+        <span>{{ maxLabel ?? t("range.max") }}:</span>
         <span class="val-stepper mono">
           <button
             type="button"

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, shallowRef, watch } from "vue";
-import { invoke } from "@tauri-apps/api/core";
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { type UnlistenFn } from "@tauri-apps/api/event";
+import { invoke, listen } from "./utils/tauriBridge";
 import DualRangeSlider from "./components/DualRangeSlider.vue";
 import MiniDualSenseMonitor from "./components/MiniDualSenseMonitor.vue";
 import NavIcon from "./components/NavIcon.vue";
@@ -2419,7 +2419,7 @@ onUnmounted(() => {
               @commit="syncStickConfig(true)"
             />
             <div v-if="activeStick.deadzone.inner < 0.05" class="caution-note">
-              Inner &lt;5% menjaga Aim Assist sensitif — aktifkan Zero Center / Snapback bila drift.
+              {{ t("stick.innerWarn") }}
             </div>
           </div>
 
@@ -2682,7 +2682,7 @@ onUnmounted(() => {
                     type="button"
                     class="pill ok"
                     style="margin-left: 6px; cursor: pointer"
-                    title="Virtual 16-Bit / 8K Low-Latency aktif di lapisan hardware (buka Analog Modules)"
+                    :title="t('stick.virtual16Tip')"
                     @click="openSettingsTarget('sticks')"
                   >
                     Virtual 16-Bit (8K ON)

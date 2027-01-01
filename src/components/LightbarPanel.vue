@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { t } from "../i18n";
 import HairlineConsole from "./HairlineConsole.vue";
 import ValStepper from "./ValStepper.vue";
 import type { LightbarConfig, LightbarMode, TelemetryFrame } from "../types";
@@ -242,9 +243,9 @@ function applyPreset(
     <section class="strip">
       <div class="strip-block">
         <div class="card-title">
-          <span>Lightbar Mode</span>
+          <span>{{ t("lb.modeTitle") }}</span>
           <span class="field-val" :style="{ color: isDynamic ? 'var(--ice)' : 'var(--coral)' }">
-            {{ config.mode === "off" ? "Off" : isDynamic ? "Dynamic" : "Static" }}
+            {{ config.mode === "off" ? t("lb.offTag") : isDynamic ? t("lb.dynamicTag") : t("lb.staticTag") }}
           </span>
         </div>
         <div class="mode-grid">
@@ -266,7 +267,7 @@ function applyPreset(
 
       <div class="strip-block" v-if="config.mode !== 'off' && config.mode !== 'rainbow'">
         <div class="card-title">
-          <span>{{ config.mode === "reactive_aim" ? "Idle & ADS Color" : "Primary LED Color" }}</span>
+          <span>{{ config.mode === "reactive_aim" ? "Idle & ADS" : t("lb.colorTitle") }}</span>
           <span class="field-val mono">{{ primaryHex }}</span>
         </div>
         <div class="led-swatch-row">
@@ -325,7 +326,7 @@ function applyPreset(
       <div class="strip-block" v-if="config.mode !== 'off'">
         <div class="field">
           <div class="field-row">
-            <span class="field-label">LED Brightness</span>
+            <span class="field-label">{{ t("lb.brightness") }}</span>
             <ValStepper
               :model-value="Math.round(config.brightness_pct)"
               :min="10"
@@ -349,7 +350,7 @@ function applyPreset(
 
         <div class="field" v-if="hasSpeed">
           <div class="field-row">
-            <span class="field-label">Dynamic Cycle Speed</span>
+            <span class="field-label">{{ t("lb.speed") }}</span>
             <ValStepper
               :model-value="Math.round(config.speed_pct)"
               :min="10"
@@ -399,7 +400,7 @@ function applyPreset(
 
     <section class="oled-stage">
       <div class="card-title">
-        <span>DualSense Lightbar Live Sync ({{ telemetry?.connected ? "USB/BT Hardware" : "Preview" }})</span>
+        <span>{{ t("lb.previewTitle") }} ({{ telemetry?.connected ? "USB/BT" : "Preview" }})</span>
         <span class="live-rgb-pill mono">
           <span class="live-rgb-dot" :style="{ background: config.mode === 'off' ? 'transparent' : previewHex }"></span>
           {{ config.mode === "off" ? "OFF" : previewHex.toUpperCase() }}
@@ -413,7 +414,7 @@ function applyPreset(
       />
 
       <div class="preset-bar">
-        <span class="field-label" style="font-weight: 600">Lightbar Presets</span>
+        <span class="field-label" style="font-weight: 600">{{ t("lb.presetsTitle") }}</span>
         <div class="preset-chips">
           <button type="button" class="btn" :class="{ 'btn-primary': config.mode === 'static' && primaryHex === '#0055ff', 'just-applied': appliedFlashKey === 'lightbar-preset:ps5_blue' }" @click="applyPreset('ps5_blue')">PS5 Classic Blue</button>
           <button type="button" class="btn" :class="{ 'btn-primary': config.mode === 'static' && primaryHex === '#fc575e', 'just-applied': appliedFlashKey === 'lightbar-preset:crimson' }" @click="applyPreset('crimson')">Static Crimson</button>

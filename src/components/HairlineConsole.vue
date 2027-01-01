@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref, watch } from "vue";
+import { t } from "../i18n";
 import {
   CAMERA_PRESETS,
   DualSenseStage,
@@ -180,7 +181,7 @@ onUnmounted(() => {
       </div>
     </div>
     <figcaption class="hl-caption mono">
-      <span title="Model: PS5 Controller by Taohid Animation (CC BY 4.0)">DualSense CFI-ZCT1W · Drag 360°</span>
+      <span title="Model: PS5 Controller by Taohid Animation (CC BY 4.0)">{{ t("hl.dragOrbit") }}</span>
       <span class="hl-readout">{{ readoutText }}</span>
     </figcaption>
   </figure>

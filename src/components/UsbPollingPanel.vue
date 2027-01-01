@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "../utils/tauriBridge";
 import type {
   TelemetryFrame,
   UsbPollingApplyResult,
@@ -334,14 +334,21 @@ onMounted(() => {
   flex-direction: column;
   gap: 14px;
   min-height: 0;
+  min-width: 0;
+  width: 100%;
 }
 
 .usb-grid {
   display: grid;
-  grid-template-columns: 1fr 1.15fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
   gap: 14px;
   min-height: 0;
+  min-width: 0;
   flex: 1;
+}
+
+.usb-grid > * {
+  min-width: 0;
 }
 
 .usb-meta-box {
@@ -401,9 +408,9 @@ onMounted(() => {
   padding-top: 10px;
 }
 
-@media (max-width: 1000px) {
+@media (max-width: 1120px) {
   .usb-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 </style>

@@ -333,7 +333,13 @@ function clampDeg(val: number, min = 0, max = 359.99): number {
               Kalibrasi Arah {{ calStep + 1 }}/8: <strong>{{ WHEEL_LABELS[calStep].name }}</strong>
             </div>
             <div class="brand-sub">
-              Dorong stik penuh ke arah {{ WHEEL_LABELS[calStep].name }} (Distance {{ output.r_raw.toFixed(2) }} · Sudut {{ output.raw_angle_deg.toFixed(1) }}°), lalu klik Capture.
+              {{
+                t("angle.calPrompt", {
+                  dir: WHEEL_LABELS[calStep].name,
+                  dist: output.r_raw.toFixed(2),
+                  angle: output.raw_angle_deg.toFixed(1),
+                })
+              }}
             </div>
             <div style="display: flex; gap: 6px; justify-content: flex-end">
               <button class="btn btn-sm" @click="skipCalibrationStep">Skip</button>

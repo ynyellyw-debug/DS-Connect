@@ -178,7 +178,8 @@ const peakTickIdx = computed(() =>
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 4px 8px;
 }
 
 .vis-title {
@@ -186,6 +187,12 @@ const peakTickIdx = computed(() =>
   font-weight: 600;
   color: var(--text);
   white-space: nowrap;
+}
+
+.vis-top .pill {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .gauge-center {

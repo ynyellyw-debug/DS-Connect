@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
+import { t } from "../i18n";
 import ValStepper from "./ValStepper.vue";
 
 export interface TurboControlTarget {
@@ -56,9 +57,9 @@ const pulseCycleDesc = computed(() => {
 <template>
   <div class="turbo-section" :class="{ embedded }">
     <div class="card-title">
-      <span>Turbo Rapid-Fire (Semi-Auto → Auto)</span>
+      <span>{{ t("turbo.enable") }}</span>
       <span class="field-val" :style="{ color: cfg.turbo_enabled ? 'var(--coral)' : 'var(--muted)' }">
-        {{ cfg.turbo_enabled ? `${Math.round(cfg.turbo_rate_hz ?? 20)} Hz` : "Off" }}
+        {{ cfg.turbo_enabled ? `${Math.round(cfg.turbo_rate_hz ?? 20)} Hz` : t("lb.offTag") }}
       </span>
     </div>
 
@@ -69,7 +70,7 @@ const pulseCycleDesc = computed(() => {
           :checked="!!cfg.turbo_enabled"
           @change="onTurboEnabledChange(($event.target as HTMLInputElement).checked)"
         />
-        <span>Aktifkan Turbo Rapid-Fire</span>
+        <span>{{ t("turbo.enable") }}</span>
       </label>
       <label class="checkbox-row" v-if="cfg.turbo_enabled">
         <input
@@ -77,19 +78,19 @@ const pulseCycleDesc = computed(() => {
           :checked="!!cfg.continuous_trigger"
           @change="cfg.continuous_trigger = ($event.target as HTMLInputElement).checked; emit('sync', true)"
         />
-        <span>Continuous Trigger (1-Tap Lock)</span>
+        <span>{{ t("turbo.continuous") }}</span>
       </label>
     </div>
 
     <div class="field">
       <div class="field-row">
-        <span class="field-label">Turbo Rate (Off – 30 Hz GameSir)</span>
+        <span class="field-label">{{ t("turbo.rate") }} (0 – 30 Hz)</span>
         <ValStepper
           :model-value="cfg.turbo_enabled ? Math.round(cfg.turbo_rate_hz ?? 20) : 0"
           :min="0"
           :max="30"
           :step="1"
-          :display="cfg.turbo_enabled ? `${Math.round(cfg.turbo_rate_hz ?? 20)} Hz` : 'Off'"
+          :display="cfg.turbo_enabled ? `${Math.round(cfg.turbo_rate_hz ?? 20)} Hz` : t('lb.offTag')"
           @update:model-value="(v) => onTurboRateChange(v, false)"
           @commit="emit('sync', true)"
         />
@@ -107,7 +108,7 @@ const pulseCycleDesc = computed(() => {
 
     <div v-if="cfg.turbo_enabled" class="field">
       <div class="field-row">
-        <span class="field-label">Pulse Duty Cycle ({{ pulseCycleDesc }})</span>
+        <span class="field-label">{{ t("turbo.duty") }} ({{ pulseCycleDesc }})</span>
         <ValStepper
           :model-value="Math.round(cfg.turbo_duty_pct ?? 50)"
           :min="25"
@@ -130,7 +131,7 @@ const pulseCycleDesc = computed(() => {
     </div>
 
     <div class="brand-sub">
-      Mengubah tembakan semi-auto menjadi burst/auto hingga 30 klik/detik (CoD Black Ops, Delta Force, Fortnite). Di Apex Legends, rate senjata semi-auto tetap dibatasi server game.
+      {{ t("turbo.serverHint") }}
     </div>
   </div>
 </template>

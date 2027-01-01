@@ -547,7 +547,9 @@ const activeThemeName = computed(() => findThemeConcept(props.prefs.themeId).nam
 .settings-scroll-stage {
   flex: 1;
   min-height: 0;
+  min-width: 0;
   overflow-y: auto;
+  overflow-x: hidden;
 }
 
 .settings-hw-wrap {
@@ -556,6 +558,7 @@ const activeThemeName = computed(() => findThemeConcept(props.prefs.themeId).nam
   gap: 12px;
   flex: 1;
   min-height: 0;
+  min-width: 0;
 }
 
 .settings-hw-bar {

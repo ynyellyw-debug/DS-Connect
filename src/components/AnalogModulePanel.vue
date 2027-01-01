@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, useId, watch } from "vue";
+import { t } from "../i18n";
 import { decodeDs5Buttons } from "../ds5Buttons";
 import { buildAreaFillPath, buildDeviationBandPath } from "../utils/diagramGeometry";
 import ValStepper from "./ValStepper.vue";
@@ -789,7 +790,7 @@ const recommendedPresetLabel = computed(() => {
           </button>
         </div>
         <p class="mod-hint">
-          Kompensasi lapisan hardware terpisah + sub-LSB zero-order hold (125 µs ViGEm pacing) tanpa mengubah slider profil game.
+          {{ t("hw.timingDesc") }}
         </p>
       </div>
 
@@ -1315,7 +1316,7 @@ const recommendedPresetLabel = computed(() => {
             </button>
           </div>
           <p class="mod-hint">
-            Memblokir salah tekan arah diagonal pada pivot D-Pad DualSense dengan 0 ms pembatalan hold saat pindah arah cepat.
+            {{ t("hw.strict4WayDesc") }}
           </p>
         </div>
 
@@ -1665,7 +1666,7 @@ const recommendedPresetLabel = computed(() => {
           <div>
             <div class="card-title">3-Step Module Auto-Detector</div>
             <div class="mod-sub">
-              Deteksi otomatis karakter fisik sensor (TMR / Alps Pot / Hall) sebelum Anda memilih profil
+              {{ t("hw.probeDesc") }}
             </div>
           </div>
           <span class="pill" :class="probeRunning ? 'info' : lastProbeResult ? 'ok' : ''">
@@ -1675,9 +1676,9 @@ const recommendedPresetLabel = computed(() => {
 
         <div v-if="!probeRunning" class="mod-probe-idle">
           <div class="mod-probe-steps">
-            <span><strong>1. Idle 2.5s:</strong> Ukur RMS wiper noise &amp; drift termal</span>
-            <span><strong>2. Sweep 45°:</strong> Ukur error diagonal Hall / Pot</span>
-            <span><strong>3. 3× Flick:</strong> Ukur pantulan pegas snapback</span>
+            <span>{{ t("hw.probeStep1") }}</span>
+            <span>{{ t("hw.probeStep2") }}</span>
+            <span>{{ t("hw.probeStep3") }}</span>
           </div>
           <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center">
             <button
@@ -1689,7 +1690,7 @@ const recommendedPresetLabel = computed(() => {
               Start Auto-Detect ({{ selectedSide === "right" ? "Right Stick" : "Left Stick" }})
             </button>
             <span v-if="!telemetry?.connected" class="mod-sub">
-              Hubungkan DualSense fisik untuk memulai Auto-Detector
+              {{ t("hw.probeConnectHint") }}
             </span>
           </div>
         </div>
@@ -1712,13 +1713,13 @@ const recommendedPresetLabel = computed(() => {
 
           <p class="wiz-desc">
             <template v-if="probeSnap.phase === 'idle_noise'">
-              Lepaskan ibu jari sepenuhnya dan biarkan analog diam selama ±2.5 detik agar noise &amp; thermal drift terbaca akurat.
+              {{ t("hw.probeIdle") }}
             </template>
             <template v-else-if="probeSnap.phase === 'diagonal_sweep'">
-              Gerakkan stik penuh mengelilingi rim luar melewati 4 sudut diagonal (45°, 135°, 225°, 315°).
+              {{ t("hw.probeSweep") }}
             </template>
             <template v-else-if="probeSnap.phase === 'release_snapback'">
-              Dorong stik penuh ke tepi lalu lepas cepat (flick) agar kembali ke tengah sebanyak {{ probeSnap.release_target }}×.
+              {{ t("hw.probeFlick", { count: String(probeSnap.release_target) }) }}
             </template>
           </p>
 

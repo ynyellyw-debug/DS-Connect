@@ -197,7 +197,7 @@ const routeLabel = computed(() => {
           v-if="gyroConfig.enabled && gyroConfig.output_mode === 'mouse_direct' && gyroConfig.activation === 'always'"
           class="caution-note"
         >
-          Apex PC: OS Mouse bersamaan stick menonaktifkan Aim Assist. Gunakan While ADS atau Hybrid untuk AA lock.
+          {{ t("gyro.mouseAaWarn") }}
         </div>
       </div>
 

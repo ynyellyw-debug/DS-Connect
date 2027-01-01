@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
+import { t } from "../i18n";
 import { appendTrailPoint, computeTickArcMarks, type Point2D } from "../utils/diagramGeometry";
 import ValStepper from "./ValStepper.vue";
 import type {
@@ -859,7 +860,7 @@ const liveBitDepthLabel = computed(() => {
             <div class="field-label" style="font-weight: 600">
               {{ editingLayer === "combat" ? "ADS / Shoot Layer Map" : "Base / Hipfire Layer Map" }}
             </div>
-            <div class="bz-sub">Koridor lurus ({{ Math.round(activeLayer.straight_pct * 100) }}%), cincin radial &amp; live stick tracking</div>
+            <div class="bz-sub">{{ t("bitzones.mapSub", { pct: String(Math.round(activeLayer.straight_pct * 100)) }) }}</div>
           </div>
         </div>
 

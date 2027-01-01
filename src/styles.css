@@ -567,11 +567,18 @@ body.app-inactive :is(.hw-rail, .bench, .oled-stage, .strip) {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 8px 12px;
   padding-bottom: 12px;
   border-bottom: 1px solid var(--line);
   flex-shrink: 0;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.bench-topbar .seg-group {
+  flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .bench-topbar .seg-btn {
@@ -582,20 +589,22 @@ body.app-inactive :is(.hw-rail, .bench, .oled-stage, .strip) {
 .bench-meta-group {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px 10px;
   flex-shrink: 0;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .bench-meta {
   display: flex;
   align-items: center;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 6px 10px;
   font-family: var(--mono);
   font-size: 11px;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
 }
 
 .bench-meta strong {
@@ -1140,12 +1149,12 @@ select:focus {
 }
 
 .tel-k {
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 500;
   color: var(--muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  line-height: 1.25;
+  white-space: normal;
+  word-break: break-word;
 }
 
 .tel-v {
@@ -1322,13 +1331,17 @@ select:focus {
   }
   .bench-workspace {
     grid-template-columns: minmax(0, 1fr);
+    grid-auto-rows: max-content;
+    align-content: start;
     overflow-y: auto;
   }
   .strip {
     border-right: none !important;
+    min-height: max-content;
     overflow-y: visible;
   }
   .oled-stage {
+    min-height: max-content;
     overflow-y: visible;
   }
   .dual-scopes {
