@@ -30,3 +30,5 @@ cmd run.txt
 design-demos/
 .DS_Store
 Thumbs.db
+graphify-out/
+
