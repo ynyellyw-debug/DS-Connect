@@ -5,8 +5,25 @@ import { createApp } from "vue";
 import "./styles.css";
 import { applyDesignPrefsToRoot, loadDesignPrefs } from "./themes";
 import { initLocale } from "./i18n";
+import { installGlobalRangeTrackSync, syncAllRangeInputs } from "./utils/rangeTrackSync";
 import App from "./App.vue";
 
 initLocale();
 applyDesignPrefsToRoot(loadDesignPrefs());
-createApp(App).mount("#app");
+installGlobalRangeTrackSync();
+
+const app = createApp(App);
+app.mixin({
+  mounted() {
+    const el = this.$el as Node | null;
+    const container = el?.nodeType === 1 ? (el as Element) : el?.parentElement;
+    syncAllRangeInputs(container);
+  },
+  updated() {
+    const el = this.$el as Node | null;
+    const container = el?.nodeType === 1 ? (el as Element) : el?.parentElement;
+    syncAllRangeInputs(container);
+  },
+});
+
+app.mount("#app");

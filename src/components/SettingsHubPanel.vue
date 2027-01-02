@@ -177,7 +177,7 @@ const activeThemeName = computed(() => findThemeConcept(props.prefs.themeId).nam
           <div class="settings-row-ctrl">
             <select
               v-if="!editingInlineName"
-              aria-label="Select active profile"
+              :aria-label="t('settings.selectProfileAria')"
               :value="String(store.active_index)"
               @change="emit('switch-profile', Number(($event.target as HTMLSelectElement).value))"
             >
@@ -189,7 +189,7 @@ const activeThemeName = computed(() => findThemeConcept(props.prefs.themeId).nam
               <input
                 v-model="draftInlineName"
                 class="settings-input"
-                aria-label="Profile name"
+                :aria-label="t('settings.profileNameAria')"
                 @keyup.enter="submitRename"
                 @keyup.esc="editingInlineName = false"
               />
@@ -390,7 +390,7 @@ const activeThemeName = computed(() => findThemeConcept(props.prefs.themeId).nam
     <!-- TAB 3: HARDWARE & USB (4 FLAT SUB-TABS) -->
     <div v-else class="settings-hw-wrap">
       <div class="settings-hw-bar">
-        <div class="seg-group seg-4" role="tablist" aria-label="Hardware settings">
+        <div class="seg-group seg-4" role="tablist" :aria-label="t('settings.tabHardware')">
           <button
             type="button"
             class="seg-btn"

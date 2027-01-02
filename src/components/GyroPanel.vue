@@ -102,12 +102,12 @@ function setOutputMode(mode: GyroOutputMode) {
   props.gyroConfig.enabled = mode !== "off";
   emit("sync", true);
   const names: Record<GyroOutputMode, string> = {
-    off: "Off",
-    stick_fusion: "Stick Fusion (Virtual DS4)",
-    mouse_direct: "Direct Mouse (SendInput)",
-    hybrid_ads_stick: "Hybrid (Mouse Hip + AA ADS)",
+    off: t("nav.offTag"),
+    stick_fusion: t("gyro.stickFusionTitle"),
+    mouse_direct: t("nav.mouseTag"),
+    hybrid_ads_stick: t("nav.hybridTag"),
   };
-  emit("notify", `Gyro Mode: ${names[mode]}`);
+  emit("notify", `${t("home.gyroLabel")}: ${names[mode]}`);
 }
 
 function setActivation(mode: GyroActivationMode) {
@@ -424,8 +424,8 @@ const routeLabel = computed(() => {
       <!-- SYSTEM 1: VIRTUAL DS4 STICK FUSION TUNING -->
       <div class="strip-block" v-if="showStickSection">
         <div class="card-title">
-          <span>Stick Fusion (Virtual DS4)</span>
-          <span class="pill"><span class="status-dot info"></span>AA Preserved</span>
+          <span>{{ t("gyro.stickFusionTitle") }}</span>
+          <span class="pill"><span class="status-dot info"></span>{{ t("gyro.aaPreserved") }}</span>
         </div>
         <div class="field">
           <div class="field-row">

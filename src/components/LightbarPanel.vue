@@ -17,13 +17,13 @@ const emit = defineEmits<{
   (e: "inspect-zone", zone: "r-aim" | "l-stick" | "dsp" | "triggers" | "bumpers"): void;
 }>();
 
-const MODES: Array<{ id: LightbarMode; label: string; group: "Static" | "Dynamic" | "Off" }> = [
-  { id: "static", label: "Static Color", group: "Static" },
-  { id: "breathing", label: "Breathing", group: "Dynamic" },
-  { id: "rainbow", label: "Rainbow Cycle", group: "Dynamic" },
-  { id: "dual_pulse", label: "Dual Pulse", group: "Dynamic" },
-  { id: "reactive_aim", label: "Reactive ADS / Fire", group: "Dynamic" },
-  { id: "off", label: "Off", group: "Off" },
+const MODES: Array<{ id: LightbarMode; labelKey: "lb.modeStatic" | "lb.modeBreathing" | "lb.modeRainbow" | "lb.modeDualPulse" | "lb.modeReactive" | "lb.modeOff"; group: "Static" | "Dynamic" | "Off" }> = [
+  { id: "static", labelKey: "lb.modeStatic", group: "Static" },
+  { id: "breathing", labelKey: "lb.modeBreathing", group: "Dynamic" },
+  { id: "rainbow", labelKey: "lb.modeRainbow", group: "Dynamic" },
+  { id: "dual_pulse", labelKey: "lb.modeDualPulse", group: "Dynamic" },
+  { id: "reactive_aim", labelKey: "lb.modeReactive", group: "Dynamic" },
+  { id: "off", labelKey: "lb.modeOff", group: "Off" },
 ];
 
 const SWATCHES: Array<{ label: string; rgb: [number, number, number]; hex: string }> = [
@@ -169,8 +169,8 @@ const hasSpeed = computed(() => props.config.mode === "breathing" || props.confi
 function setMode(mode: LightbarMode) {
   props.config.mode = mode;
   emit("sync", true);
-  const label = MODES.find((m) => m.id === mode)?.label ?? mode;
-  emit("notify", `Lightbar Mode: ${label}`);
+  const found = MODES.find((m) => m.id === mode);
+  emit("notify", `${t("lb.modeTitle")}: ${found ? t(found.labelKey) : mode}`);
 }
 
 function setPrimaryRgb(rgb: [number, number, number], immediate: boolean) {
@@ -257,17 +257,17 @@ function applyPreset(
             :class="{ active: config.mode === m.id }"
             @click="setMode(m.id)"
           >
-            {{ m.label }}
+            {{ t(m.labelKey) }}
           </button>
         </div>
         <div class="brand-sub" v-if="config.mode === 'reactive_aim'">
-          Diam redup warna primer, terang saat ADS (L1/L2), dan menyala warna kedua saat menembak (R1/R2).
+          {{ t("lb.reactiveDesc") }}
         </div>
       </div>
 
       <div class="strip-block" v-if="config.mode !== 'off' && config.mode !== 'rainbow'">
         <div class="card-title">
-          <span>{{ config.mode === "reactive_aim" ? "Idle & ADS" : t("lb.colorTitle") }}</span>
+          <span>{{ config.mode === "reactive_aim" ? t("lb.idleAdsColor") : t("lb.colorTitle") }}</span>
           <span class="field-val mono">{{ primaryHex }}</span>
         </div>
         <div class="led-swatch-row">
@@ -296,7 +296,7 @@ function applyPreset(
 
       <div class="strip-block" v-if="config.mode === 'dual_pulse' || config.mode === 'reactive_aim'">
         <div class="card-title">
-          <span>{{ config.mode === "reactive_aim" ? "Firing Color (R1 / R2)" : "Secondary Pulse Color" }}</span>
+          <span>{{ config.mode === "reactive_aim" ? t("lb.firingColor") : t("lb.secondaryPulseColor") }}</span>
           <span class="field-val mono">{{ secondaryHex }}</span>
         </div>
         <div class="led-swatch-row">
@@ -375,7 +375,7 @@ function applyPreset(
 
       <div class="strip-block">
         <div class="card-title">
-          <span>Player Indicator LEDs (5 Dots)</span>
+          <span>{{ t("lb.playerLedsTitle") }}</span>
           <span class="field-val mono">0x{{ config.player_leds.toString(16).padStart(2, "0") }}</span>
         </div>
         <div class="player-dots">
@@ -391,9 +391,9 @@ function applyPreset(
           </button>
         </div>
         <div class="preset-chips" style="margin-top: 4px">
-          <button type="button" class="btn" @click="config.player_leds = 0x04; emit('sync', true)">Center 1P</button>
-          <button type="button" class="btn" @click="config.player_leds = 0x1F; emit('sync', true)">All 5</button>
-          <button type="button" class="btn" @click="config.player_leds = 0x00; emit('sync', true)">Off</button>
+          <button type="button" class="btn" @click="config.player_leds = 0x04; emit('sync', true)">{{ t("lb.center1p") }}</button>
+          <button type="button" class="btn" @click="config.player_leds = 0x1F; emit('sync', true)">{{ t("lb.all5") }}</button>
+          <button type="button" class="btn" @click="config.player_leds = 0x00; emit('sync', true)">{{ t("lb.modeOff") }}</button>
         </div>
       </div>
     </section>

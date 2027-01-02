@@ -8,6 +8,7 @@ import {
   getProfileGame,
   loadProfileGameMap,
   reconcileProfileGameMap,
+  runConfigureProfileSequence,
   setProfileGame,
   type ProfileGameMeta,
 } from "./utils/profileGameMeta";
@@ -103,6 +104,10 @@ const activeGameLabel = computed(() =>
 function onUpdateProfileGame(profileName: string, gameTag: string) {
   profileGameMap.value = setProfileGame(profileGameMap.value, profileName, gameTag);
   notifyApplied(`${t("home.gameLabel")}: ${getProfileGame(profileGameMap.value, profileName)}`, "profile-game");
+}
+
+async function onConfigureProfileFromHome(index: number) {
+  await runConfigureProfileSequence(index, onSwitchProfile, onNavigateFromHome);
 }
 
 function selectTopbarItem(item: TopbarNavItem) {
@@ -2380,6 +2385,7 @@ onUnmounted(() => {
         :applied-flash-key="appliedFlashKey"
         @select-profile="onSwitchProfile"
         @clone-profile="onCloneProfileAt"
+        @configure-profile="onConfigureProfileFromHome"
         @create-profile="onCreateProfile"
         @update-game="onUpdateProfileGame"
         @set-output-mode="setOutputMode"
@@ -3536,10 +3542,10 @@ onUnmounted(() => {
                 HW: {{ trigShortTagForSide(activeSide) }}{{ activeHardwareModules.low_latency_8k_16bit && activeHardwareTriggers[activeSide].kind !== 'raw_bypass' ? ' · 16b/8K' : '' }} →
               </button>
               <span class="brand-sub" v-if="activeTrigger.turbo_enabled">
-                Turbo {{ Math.round(activeTrigger.turbo_rate_hz ?? 20) }} Hz{{ activeTrigger.continuous_trigger ? " · 1-Tap Continuous" : "" }} aktif
+                {{ t("trig.turboActiveBadge", { hz: String(Math.round(activeTrigger.turbo_rate_hz ?? 20)) }) }}{{ activeTrigger.continuous_trigger ? ` · ${t("trig.continuousTag")}` : "" }}
               </span>
               <span class="brand-sub" v-else-if="activeTrigger.hair_mode !== 'off'">
-                {{ activeTrigger.hair_mode === "fixed" ? "Fixed 0→255 / Short-Stroke aktif" : "Adaptive Rapid Trigger aktif" }}
+                {{ activeTrigger.hair_mode === "fixed" ? t("trig.hairFixedBadge") : t("trig.hairAdaptiveBadge") }}
               </span>
             </div>
           </div>
@@ -3749,6 +3755,7 @@ onUnmounted(() => {
         @rename-profile="renameActiveProfileDirect"
         @delete-profile="onDeleteProfile"
         @set-output-mode="setOutputMode"
+        @update-game="onUpdateProfileGame"
         @update-hardware-modules="syncHardwareModules"
         @update-hardware-triggers="syncHardwareTriggers"
         @update-hardware-switches="syncHardwareSwitches"

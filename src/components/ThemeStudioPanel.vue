@@ -178,7 +178,7 @@ const motionModes: Array<{ id: MotionMode; label: string }> = [
             :class="{ 'just-applied': flashKey === 'reset-studio' }"
             @click="resetStudio"
           >
-            {{ flashKey === "reset-studio" ? "Reset applied" : t("studio.reset") }}
+            {{ flashKey === "reset-studio" ? t("studio.resetDone") : t("studio.reset") }}
           </button>
         </div>
       </div>

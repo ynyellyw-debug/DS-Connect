@@ -207,8 +207,8 @@ function toggleLowLatency(enabled: boolean) {
   emit(
     "notify",
     enabled
-      ? "Virtual 16-Bit / 8K Feel Active (125 us ViGEm Pacing)"
-      : "Switched to Standard 12-Bit Timing",
+      ? `${t("module.virtual8kBtn")} (125 us)`
+      : t("module.standardTiming"),
     "hw-lowlat"
   );
 }
@@ -235,7 +235,7 @@ function selectCustomKind() {
   target.kind = "custom";
   localConfig.value = next;
   emit("update-config", cloneDual(next), true);
-  emit("notify", "Switched to Custom Hardware Compensation", "hw-preset:custom");
+  emit("notify", `${t("module.compensationTitle")}: ${t("stick.curveCustom")}`, "hw-preset:custom");
 }
 
 function copyRightToLeft() {
@@ -793,7 +793,7 @@ const recommendedPresetLabel = computed(() => {
             :class="{ active: !localConfig.low_latency_8k_16bit }"
             @click="toggleLowLatency(false)"
           >
-            Native Timing
+            {{ t("module.standardTiming") }}
           </button>
           <button
             type="button"
@@ -804,7 +804,7 @@ const recommendedPresetLabel = computed(() => {
             }"
             @click="toggleLowLatency(true)"
           >
-            16-Bit / 8K Feel
+            {{ t("module.virtual8kBtn") }}
           </button>
         </div>
         <p class="mod-hint">
@@ -815,7 +815,7 @@ const recommendedPresetLabel = computed(() => {
       <template v-if="subTab === 'sticks'">
         <div class="strip-block">
           <div class="card-title">
-            <span>Target Stick Channel</span>
+            <span>{{ t("module.channelLabel") }}</span>
           <button
             type="button"
             class="btn"
@@ -824,7 +824,7 @@ const recommendedPresetLabel = computed(() => {
             :title="t('hw.copyRlTip')"
             @click="copyRightToLeft"
           >
-            Copy R → L
+            {{ t("module.copyRtoL") }}
           </button>
         </div>
         <div class="seg-group">
@@ -834,7 +834,7 @@ const recommendedPresetLabel = computed(() => {
             :class="{ active: selectedSide === 'right' }"
             @click="selectedSide = 'right'"
           >
-            Right Stick (Aim)
+            {{ t("module.rightAim") }}
           </button>
           <button
             type="button"
@@ -842,14 +842,14 @@ const recommendedPresetLabel = computed(() => {
             :class="{ active: selectedSide === 'left' }"
             @click="selectedSide = 'left'"
           >
-            Left Stick (Move)
+            {{ t("module.leftMove") }}
           </button>
         </div>
       </div>
 
       <div class="strip-block">
         <div class="card-title">
-          <span>Analog Module Profile</span>
+          <span>{{ t("module.profileListTitle") }}</span>
           <span class="field-val">{{ SHORT_LABELS[activeMod.kind] }}</span>
         </div>
         <div class="mod-preset-grid">
@@ -889,7 +889,7 @@ const recommendedPresetLabel = computed(() => {
 
       <div class="strip-block">
         <div class="card-title">
-          <span>Hardware Compensation</span>
+          <span>{{ t("module.compensationTitle") }}</span>
           <button
             type="button"
             class="btn"
@@ -897,7 +897,7 @@ const recommendedPresetLabel = computed(() => {
             :class="{ 'just-applied': appliedFlashKey === 'hw-mod-reset' }"
             @click="resetActiveStick"
           >
-            Reset 1:1
+            {{ t("module.reset1to1") }}
           </button>
         </div>
 
@@ -1075,7 +1075,7 @@ const recommendedPresetLabel = computed(() => {
       <template v-else-if="subTab === 'triggers'">
         <div class="strip-block">
           <div class="card-title">
-            <span>Target Trigger</span>
+            <span>{{ t("module.targetTrigger") }}</span>
             <button
               type="button"
               class="btn"
@@ -1083,7 +1083,7 @@ const recommendedPresetLabel = computed(() => {
               :class="{ 'just-applied': appliedFlashKey === 'trig-hw-copy' }"
               @click="copyTriggerRightToLeft"
             >
-              Copy R2 → L2
+              {{ t("module.copyR2toL2") }}
             </button>
           </div>
           <div class="seg-group">
@@ -1093,7 +1093,7 @@ const recommendedPresetLabel = computed(() => {
               :class="{ active: selectedTrigSide === 'right' }"
               @click="selectedTrigSide = 'right'"
             >
-              R2 Trigger (Fire)
+              {{ t("module.r2Fire") }}
             </button>
             <button
               type="button"
@@ -1101,14 +1101,14 @@ const recommendedPresetLabel = computed(() => {
               :class="{ active: selectedTrigSide === 'left' }"
               @click="selectedTrigSide = 'left'"
             >
-              L2 Trigger (ADS)
+              {{ t("module.l2Ads") }}
             </button>
           </div>
         </div>
 
         <div class="strip-block">
           <div class="card-title">
-            <span>Trigger Sensor Preset</span>
+            <span>{{ t("module.trigPresetTitle") }}</span>
             <span class="field-val">{{ TRIGGER_SHORT_LABELS[activeTrigHw.kind] }}</span>
           </div>
           <div class="mod-preset-grid">
@@ -1144,7 +1144,7 @@ const recommendedPresetLabel = computed(() => {
 
         <div class="strip-block">
           <div class="card-title">
-            <span>Trigger Compensation</span>
+            <span>{{ t("module.trigCompTitle") }}</span>
             <button
               type="button"
               class="btn"
@@ -1307,9 +1307,9 @@ const recommendedPresetLabel = computed(() => {
       <template v-else>
         <div class="strip-block">
           <div class="card-title">
-            <span>Left D-Pad Directional Lock</span>
+            <span>{{ t("module.dpadLockTitle") }}</span>
             <span class="pill" :class="localSwitches.dpad_strict_4way ? 'ok' : ''">
-              {{ localSwitches.dpad_strict_4way ? "Strict 4-Way ON" : "8-Way Standard" }}
+              {{ localSwitches.dpad_strict_4way ? t("module.strict4WayOn") : t("module.eightWayStd") }}
             </span>
           </div>
           <div class="seg-group">
@@ -1319,7 +1319,7 @@ const recommendedPresetLabel = computed(() => {
               :class="{ active: !localSwitches.dpad_strict_4way }"
               @click="toggleDpadStrict4Way(false)"
             >
-              8-Way Diagonal
+              {{ t("module.eightWayDiag") }}
             </button>
             <button
               type="button"
@@ -1330,7 +1330,7 @@ const recommendedPresetLabel = computed(() => {
               }"
               @click="toggleDpadStrict4Way(true)"
             >
-              Strict 4-Way Lock
+              {{ t("module.strict4WayBtn") }}
             </button>
           </div>
           <p class="mod-hint">
@@ -1340,8 +1340,8 @@ const recommendedPresetLabel = computed(() => {
 
         <div class="strip-block">
           <div class="card-title">
-            <span>Stick Click Accidental Guard</span>
-            <span class="pill info">L3 / R3 Only</span>
+            <span>{{ t("module.clickGuardTitle") }}</span>
+            <span class="pill info">{{ t("module.l3r3Only") }}</span>
           </div>
           <div class="field">
             <div class="field-row">
@@ -1393,7 +1393,7 @@ const recommendedPresetLabel = computed(() => {
 
         <div class="strip-block">
           <div class="card-title">
-            <span>Switch Group Channel</span>
+            <span>{{ t("module.switchChannelTitle") }}</span>
             <button
               type="button"
               class="btn"
@@ -1401,7 +1401,7 @@ const recommendedPresetLabel = computed(() => {
               :class="{ 'just-applied': appliedFlashKey === 'sw-copy-all' }"
               @click="applySwitchGroupToAll"
             >
-              Apply All
+              {{ t("module.applyAll") }}
             </button>
           </div>
           <div class="seg-group" style="grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px">
@@ -1517,7 +1517,7 @@ const recommendedPresetLabel = computed(() => {
         <div class="tel-cell">
           <span class="tel-k">Idle Drift Trim (X / Y)</span>
           <span class="tel-v">
-            {{ activeDrift[0] >= 0 ? "+" : "" }}{{ activeDrift[0].toFixed(2) }} / {{ activeDrift[1] >= 0 ? "+" : "" }}{{ activeDrift[1].toFixed(2) }} LSB
+            {{ activeDrift[0] >= 0 ? "+" : "" }}{{ activeDrift[0].toFixed(2) }}/{{ activeDrift[1] >= 0 ? "+" : "" }}{{ activeDrift[1].toFixed(2) }} LSB
           </span>
         </div>
         <div class="tel-cell">
@@ -1539,10 +1539,10 @@ const recommendedPresetLabel = computed(() => {
             </div>
           </div>
           <div class="mod-legend mono">
-            <span class="leg-item"><i class="leg-dot ref" /> 1:1 Target</span>
-            <span class="leg-item"><i class="leg-dot raw" /> Sensor Raw Est.</span>
-            <span class="leg-item"><i class="leg-dot comp" /> Equalized Out</span>
-            <span v-if="diagCompPath" class="leg-item"><i class="leg-dot diag" /> 45° Diag Eq.</span>
+            <span class="leg-item"><i class="leg-dot ref" /> {{ t("module.refTarget") }}</span>
+            <span class="leg-item"><i class="leg-dot raw" /> {{ t("module.rawEst") }}</span>
+            <span class="leg-item"><i class="leg-dot comp" /> {{ t("module.eqOut") }}</span>
+            <span v-if="diagCompPath" class="leg-item"><i class="leg-dot diag" /> {{ t("module.diagEq") }}</span>
           </div>
         </div>
 
@@ -1656,11 +1656,11 @@ const recommendedPresetLabel = computed(() => {
             stroke="var(--scope-ink)"
             stroke-width="1.2"
           />
-          <text :x="PAD_L" :y="H - 7" class="mod-axis">0% Rest</text>
+          <text :x="PAD_L" :y="H - 7" class="mod-axis">{{ t("module.rest0") }}</text>
           <text :x="PAD_L + GW * 0.5" :y="H - 7" text-anchor="middle" class="mod-axis">
-            Mid Deflection (50%)
+            {{ t("module.mid50") }}
           </text>
-          <text :x="PAD_L + GW" :y="H - 7" text-anchor="end" class="mod-axis">100% Rim</text>
+          <text :x="PAD_L + GW" :y="H - 7" text-anchor="end" class="mod-axis">{{ t("module.rim100") }}</text>
         </svg>
 
         <div class="mod-metrics-row mono">
@@ -1771,7 +1771,7 @@ const recommendedPresetLabel = computed(() => {
               class="btn"
               @click="emit('advance-probe')"
             >
-              Next Step
+              {{ t("cal.advance") }}
             </button>
             <button
               v-if="probeSnap.phase === 'release_snapback' || probeSnap.phase === 'diagonal_sweep'"
@@ -1779,10 +1779,10 @@ const recommendedPresetLabel = computed(() => {
               class="btn btn-primary"
               @click="emit('finish-probe')"
             >
-              Finish &amp; Classify
+              {{ t("module.finishClassify") }}
             </button>
             <button type="button" class="btn" @click="emit('cancel-probe')">
-              Cancel
+              {{ t("cal.cancel") }}
             </button>
           </div>
         </div>
@@ -1791,9 +1791,9 @@ const recommendedPresetLabel = computed(() => {
         <div v-if="lastProbeResult && !probeRunning" class="mod-result-box">
           <div class="mod-result-head">
             <span class="mono" style="font-weight: 600; color: var(--text)">
-              Detected ({{ lastProbeResult.side === "right" ? "Right" : "Left" }}): {{ recommendedPresetLabel }}
+              {{ lastProbeResult.side === "right" ? t("nav.rightStick") : t("nav.leftStick") }}: {{ recommendedPresetLabel }}
             </span>
-            <span class="pill ok">{{ lastProbeResult.confidence_pct }}% Confidence</span>
+            <span class="pill ok">{{ lastProbeResult.confidence_pct }}%</span>
           </div>
           <p class="mod-result-reason">{{ lastProbeResult.reason }}</p>
           <div class="mod-metrics-row mono">
@@ -1810,7 +1810,7 @@ const recommendedPresetLabel = computed(() => {
               :class="{ 'just-applied': appliedFlashKey === 'hw-apply-probe:preset' }"
               @click="applyMeasuredResult('preset')"
             >
-              Apply Preset ({{ recommendedPresetLabel }})
+              {{ t("module.applyPreset") }} ({{ recommendedPresetLabel }})
             </button>
             <button
               type="button"
@@ -1818,7 +1818,7 @@ const recommendedPresetLabel = computed(() => {
               :class="{ 'just-applied': appliedFlashKey === 'hw-apply-probe:custom' }"
               @click="applyMeasuredResult('custom')"
             >
-              Apply Measured Custom
+              {{ t("module.applyCustom") }}
             </button>
           </div>
         </div>
@@ -1861,8 +1861,8 @@ const recommendedPresetLabel = computed(() => {
               </div>
             </div>
             <div class="mod-legend mono">
-              <span class="leg-item"><i class="leg-dot ref" /> 1:1 Target</span>
-              <span class="leg-item"><i class="leg-dot comp" /> Equalized Trigger</span>
+              <span class="leg-item"><i class="leg-dot ref" /> {{ t("module.refTarget") }}</span>
+              <span class="leg-item"><i class="leg-dot comp" /> {{ t("module.eqOut") }}</span>
             </div>
           </div>
 
@@ -1887,9 +1887,9 @@ const recommendedPresetLabel = computed(() => {
             <path :d="triggerCompPath" fill="none" stroke="var(--ice)" stroke-width="2.2" stroke-linecap="round" />
             <circle v-if="triggerLiveDot.active" :cx="triggerLiveDot.cx" :cy="triggerLiveDot.cy" r="7.5" fill="var(--coral)" fill-opacity="0.22" />
             <circle v-if="triggerLiveDot.active" :cx="triggerLiveDot.cx" :cy="triggerLiveDot.cy" r="4.5" fill="var(--coral)" stroke="var(--scope-ink)" stroke-width="1.2" />
-            <text :x="PAD_L" :y="H - 7" class="mod-axis">0% Rest</text>
-            <text :x="PAD_L + GW * 0.5" :y="H - 7" text-anchor="middle" class="mod-axis">50% Stroke</text>
-            <text :x="PAD_L + GW" :y="H - 7" text-anchor="end" class="mod-axis">100% Bottom</text>
+            <text :x="PAD_L" :y="H - 7" class="mod-axis">{{ t("module.rest0") }}</text>
+            <text :x="PAD_L + GW * 0.5" :y="H - 7" text-anchor="middle" class="mod-axis">{{ t("module.stroke50") }}</text>
+            <text :x="PAD_L + GW" :y="H - 7" text-anchor="end" class="mod-axis">{{ t("module.bottom100") }}</text>
           </svg>
 
           <div class="mod-metrics-row mono">
@@ -1932,7 +1932,7 @@ const recommendedPresetLabel = computed(() => {
               </div>
             </div>
             <button type="button" class="btn" @click="emit('reset-switch-stats'); emit('notify', 'Switch Protection Counters Reset', 'sw-reset-stats')">
-              Reset Stats
+              {{ t("module.resetStats") }}
             </button>
           </div>
 

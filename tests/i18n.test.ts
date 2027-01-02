@@ -116,7 +116,7 @@ test("t interpolates params and tPresetDesc translates known IDs with safe fallb
   setLocale("en");
 });
 
-test("primary templates use t() instead of leftover hardcoded Indonesian UI strings", () => {
+test("primary templates use t() instead of leftover hardcoded UI strings", () => {
   const root = path.resolve(import.meta.dirname, "..", "src");
   const files = [
     path.join(root, "App.vue"),
@@ -126,13 +126,24 @@ test("primary templates use t() instead of leftover hardcoded Indonesian UI stri
     path.join(root, "components", "StickBitZonesPanel.vue"),
     path.join(root, "components", "StickAnglePanel.vue"),
     path.join(root, "components", "AnalogModulePanel.vue"),
+    path.join(root, "components", "GyroPanel.vue"),
+    path.join(root, "components", "ThemeStudioPanel.vue"),
+    path.join(root, "components", "LightbarPanel.vue"),
   ];
-  const forbidden = /(untuk ubah|Standar DS5 Paling Ringan|Kuantisasi zona presisi|Samakan modul Left Stick|Buka Radial & 8-Direction Bit Zones|Deadzone Range|Anti-Deadzone Boost|Response Curve|Micro-Tremor Anti-Jitter|Trigger Firing Presets|Bumper Firing Presets|3-Step Module Auto-Detector|Hardware Layer Target|Opsi 1 · Non-Destructive|Sensor Transfer &amp; Diagonal Balance|Horizontal Sens \(X\))/;
+  const forbidden = /(untuk ubah|Standar DS5 Paling Ringan|Kuantisasi zona presisi|Samakan modul Left Stick|Buka Radial & 8-Direction Bit Zones|Deadzone Range|Anti-Deadzone Boost|Response Curve|Micro-Tremor Anti-Jitter|Trigger Firing Presets|Bumper Firing Presets|3-Step Module Auto-Detector|Hardware Layer Target|Opsi 1 · Non-Destructive|Sensor Transfer &amp; Diagonal Balance|Horizontal Sens \(X\)|Diam redup warna primer|Short-Stroke aktif|Rapid Trigger aktif|Native Timing|Target Stick Channel|Analog Module Profile|Hardware Compensation|Reset 1:1|Left D-Pad Directional Lock|Stick Click Accidental Guard|Switch Group Channel|Finish &amp; Classify|Apply Measured Custom|Reset Stats|Select active profile|Stick Fusion \(Virtual DS4\)|Static Color|Rainbow Cycle|Reset applied|Standar 12-Bit|標準 12-Bit)/;
   for (const f of files) {
     const raw = fs.readFileSync(f, "utf8");
     const src = raw.replace(/<!--[\s\S]*?-->/g, "");
     assert.equal(forbidden.test(src), false, `leftover hardcoded string found in ${path.basename(f)}`);
   }
+  const homeSrc = fs.readFileSync(path.join(root, "components", "HomeOverviewPanel.vue"), "utf8");
+  assert.doesNotMatch(
+    homeSrc,
+    /\{\{\s*(?:[^}]*[·.]\s*)?profile\.(?:left_trigger\.hair_mode|gyro\??\.output_mode)\s*\}\}/,
+    "HomeOverviewPanel must localize trigger hair_mode and gyro output_mode enums",
+  );
+  assert.match(homeSrc, /formatTriggerHairLabel\(/);
+  assert.match(homeSrc, /formatGyroModeLabel\(/);
   assert.ok(fs.readFileSync(path.join(root, "components", "GyroPanel.vue"), "utf8").includes("t("));
   assert.ok(fs.readFileSync(path.join(root, "components", "DualSenseHeroStage.vue"), "utf8").includes("t("));
   assert.ok(fs.readFileSync(path.join(root, "components", "HomeOverviewPanel.vue"), "utf8").includes("t("));

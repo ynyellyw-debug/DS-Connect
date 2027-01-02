@@ -92,6 +92,5 @@ defineProps<{
 <style scoped>
 .nav-icon {
   flex-shrink: 0;
-  display: block;
 }
 </style>

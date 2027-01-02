@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from "vue";
 import { t } from "../i18n";
-import type { OutputMode, ProfileState, ProfileStoreSnapshot, TelemetryFrame } from "../types";
+import type { GyroConfig, OutputMode, ProfileState, ProfileStoreSnapshot, TelemetryFrame } from "../types";
 import { GAME_SUGGESTIONS, getProfileGame, type ProfileGameMeta } from "../utils/profileGameMeta";
 import { clampNorm, computeTriggerFillPct } from "../utils/heroStageGeometry";
 import DualSenseHeroStage from "./DualSenseHeroStage.vue";
@@ -18,6 +18,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   "select-profile": [idx: number];
   "clone-profile": [idx: number];
+  "configure-profile": [idx: number];
   "create-profile": [];
   "update-game": [profileName: string, gameTag: string];
   "set-output-mode": [mode: OutputMode];
@@ -32,6 +33,14 @@ const editingGameProfile = ref<string | null>(null);
 const draftGameTag = ref("");
 const gameInputRef = ref<HTMLInputElement | null>(null);
 
+function setGameInputRef(el: unknown) {
+  if (el instanceof HTMLInputElement) {
+    gameInputRef.value = el;
+  } else if (editingGameProfile.value === null) {
+    gameInputRef.value = null;
+  }
+}
+
 function beginEditGame(profileName: string) {
   editingGameProfile.value = profileName;
   draftGameTag.value = getProfileGame(props.gameMap, profileName);
@@ -39,6 +48,20 @@ function beginEditGame(profileName: string) {
     gameInputRef.value?.focus();
     gameInputRef.value?.select();
   });
+}
+
+function formatTriggerHairLabel(mode: ProfileState["left_trigger"]["hair_mode"]): string {
+  if (mode === "fixed") return t("trig.modeFixed");
+  if (mode === "adaptive") return t("trig.modeRapid");
+  return t("trig.modeOff");
+}
+
+function formatGyroModeLabel(enabled: boolean | undefined, mode: GyroConfig["output_mode"] | undefined): string {
+  if (!enabled) return t("nav.offTag");
+  if (mode === "mouse_direct") return t("nav.mouseTag");
+  if (mode === "stick_fusion") return t("nav.fusionTag");
+  if (mode === "hybrid_ads_stick") return t("nav.hybridTag");
+  return t("nav.offTag");
 }
 
 function commitEditGame(profileName: string) {
@@ -126,7 +149,7 @@ function onHeroInspectZone(zone: "l-stick" | "r-aim" | "triggers" | "bumpers" | 
           </div>
           <div class="home-kv-row">
             <span class="home-kv-k">L2</span>
-            <span class="home-kv-v">{{ leftLive.l2Pct }}% · {{ profile.left_trigger.hair_mode }}</span>
+            <span class="home-kv-v">{{ leftLive.l2Pct }}% · {{ formatTriggerHairLabel(profile.left_trigger.hair_mode) }}</span>
           </div>
         </div>
 
@@ -219,7 +242,7 @@ function onHeroInspectZone(zone: "l-stick" | "r-aim" | "triggers" | "bumpers" | 
           <div class="home-kv-row">
             <span class="home-kv-k">{{ t("home.gyroLabel") }} / R2</span>
             <span class="home-kv-v">
-              {{ profile.gyro?.enabled ? profile.gyro.output_mode : t("nav.offTag") }} · {{ rightLive.r2Pct }}%
+              {{ formatGyroModeLabel(profile.gyro?.enabled, profile.gyro?.output_mode) }} · {{ rightLive.r2Pct }}%
             </span>
           </div>
         </div>
@@ -282,7 +305,7 @@ function onHeroInspectZone(zone: "l-stick" | "r-aim" | "triggers" | "bumpers" | 
 
             <div class="hpc-game-wrap" v-if="editingGameProfile === prof.name">
               <input
-                ref="gameInputRef"
+                :ref="setGameInputRef"
                 v-model="draftGameTag"
                 type="text"
                 maxlength="36"
@@ -349,7 +372,7 @@ function onHeroInspectZone(zone: "l-stick" | "r-aim" | "triggers" | "bumpers" | 
             <button
               type="button"
               class="btn btn-sm"
-              @click="emit('select-profile', idx); emit('navigate-tool', { tab: 'sticks', side: 'right', section: 'curve' })"
+              @click="emit('configure-profile', idx)"
             >
               {{ t("home.configure") }}
             </button>

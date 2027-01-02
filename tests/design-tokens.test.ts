@@ -92,6 +92,14 @@ test("styles.css defines topbar shell, status-dot, circular thumbs, CJK strict r
   assert.doesNotMatch(css, /grid-template-columns:\s*252px\s+minmax/);
   assert.match(css, /\.ctrl-card\s*\{/);
   assert.match(css, /\.switch-pill/);
+  assert.equal(
+    (css.match(/:root\[data-surface="glass"\]\s+\.topbar-shell/g) ?? []).length,
+    1,
+    "glass surface rule must not be duplicated",
+  );
+  assert.doesNotMatch(css, /\.rail-btn\b|\.mini-ds5-dock\b|\.hw-unit\b|\.profile-dock\b/);
+  assert.doesNotMatch(css, /:root\[data-layout="topbar"\]\s+\.bench\b[^}]*?border-radius:/);
+  assert.match(css, /input\[type="range"\]::-webkit-slider-runnable-track[\s\S]*?--slider-pct/);
 });
 
 test("DualRangeSlider.vue uses neutral slider fill and circular spherical thumbs", () => {

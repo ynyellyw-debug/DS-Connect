@@ -125,3 +125,12 @@ export function reconcileProfileGameMap(
   saveProfileGameMap(next);
   return next;
 }
+
+export async function runConfigureProfileSequence(
+  index: number,
+  switchProfile: (idx: number) => Promise<void>,
+  navigate: (target: { tab: "sticks"; side: "right"; section: "curve" }) => void
+): Promise<void> {
+  await switchProfile(index);
+  navigate({ tab: "sticks", side: "right", section: "curve" });
+}
