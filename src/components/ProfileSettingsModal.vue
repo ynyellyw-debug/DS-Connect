@@ -743,7 +743,7 @@ onUnmounted(() => window.removeEventListener("keydown", onKeyDown));
 .pawon-art-banner {
   position: relative;
   width: 100%;
-  aspect-ratio: 16 / 9;
+  aspect-ratio: 460 / 215;
   border-radius: 9px;
   overflow: hidden;
   border: 1px solid var(--line);

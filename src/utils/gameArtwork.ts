@@ -69,9 +69,9 @@ function buildFallbackSvgArtwork(title: string, monogram: string, accent: string
 }
 
 /**
- * Resolves offline bundled key-art thumbnails for core P1-P4 flagship games
- * (`Apex Legends`, `Warzone`/`Call of Duty`, `Fortnite`, `Delta Force`) and
- * synthesizes themed SVG artwork badges cleanly for any custom game label.
+ * Resolves offline bundled official store header covers (`460x215`) for P1-P4 flagship
+ * games and major competitive shooters, falling back to a themed SVG insignia badge
+ * safely for any custom game label.
  */
 export function resolveGameArtwork(title: string): GameArtworkMeta {
   const lower = title.toLowerCase().trim();
@@ -80,30 +80,44 @@ export function resolveGameArtwork(title: string): GameArtworkMeta {
   if (lower.includes("apex")) {
     return { id: "apex", src: "/games/apex.jpg", accentColor: "#e11d48", monogram };
   }
+  if (lower.includes("warzone") || lower === "wz") {
+    return { id: "warzone", src: "/games/warzone.jpg", accentColor: "#38bdf8", monogram };
+  }
   if (
-    lower.includes("warzone") ||
-    lower === "wz" ||
     lower.includes("call of duty") ||
     lower.includes("black ops") ||
     lower.includes("bo6") ||
     lower.includes("mw3") ||
     /\bcod\b/.test(lower)
   ) {
-    return { id: "warzone", src: "/games/warzone.jpg", accentColor: "#38bdf8", monogram };
+    return { id: "cod", src: "/games/cod.jpg", accentColor: "#f59e0b", monogram };
   }
   if (lower.includes("fortnite") || lower === "fn") {
-    return { id: "fortnite", src: "/games/fortnite.jpg", accentColor: "#a855f7", monogram };
+    return { id: "fortnite", src: "/games/fortnite.jpg", accentColor: "#38bdf8", monogram };
   }
   if (lower.includes("delta") || lower === "df") {
     return { id: "delta-force", src: "/games/delta-force.jpg", accentColor: "#2dd4bf", monogram };
   }
+  if (lower.includes("valorant")) {
+    return { id: "valorant", src: "/games/valorant.jpg", accentColor: "#ff4655", monogram };
+  }
+  if (lower.includes("counter") || lower.includes("cs2") || lower.includes("csgo")) {
+    return { id: "cs2", src: "/games/cs2.jpg", accentColor: "#f59e0b", monogram };
+  }
+  if (lower.includes("pubg") || lower.includes("battleground")) {
+    return { id: "pubg", src: "/games/pubg.jpg", accentColor: "#eab308", monogram };
+  }
+  if (lower.includes("overwatch")) {
+    return { id: "overwatch", src: "/games/overwatch.jpg", accentColor: "#fb923c", monogram };
+  }
+  if (lower.includes("rainbow") || lower.includes("siege") || lower.includes("r6")) {
+    return { id: "siege", src: "/games/siege.jpg", accentColor: "#60a5fa", monogram };
+  }
+  if (lower.includes("finals")) {
+    return { id: "finals", src: "/games/finals.jpg", accentColor: "#e11d48", monogram };
+  }
 
-  let palette = hashHue(lower || monogram);
-  if (lower.includes("valorant")) palette = { accent: "#ff4655", secondary: "#7f1d1d" };
-  else if (lower.includes("counter") || lower.includes("cs2")) palette = { accent: "#f59e0b", secondary: "#78350f" };
-  else if (lower.includes("overwatch")) palette = { accent: "#fb923c", secondary: "#7c2d12" };
-  else if (lower.includes("rainbow") || lower.includes("siege")) palette = { accent: "#60a5fa", secondary: "#1e3a8a" };
-  else if (lower.includes("pubg") || lower.includes("battleground")) palette = { accent: "#eab308", secondary: "#713f12" };
+  const palette = hashHue(lower || monogram);
 
   return {
     id: `custom-${monogram.toLowerCase()}`,

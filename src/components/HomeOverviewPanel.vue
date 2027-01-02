@@ -216,8 +216,8 @@ function onClickGameRow(slot: GameSlotEntry, gameIdx: number, evt: MouseEvent) {
                   class="slot-art-img"
                   :src="resolveGameArtwork(gameName).src"
                   alt=""
-                  width="48"
-                  height="26"
+                  width="64"
+                  height="30"
                 />
               </span>
               <span class="slot-game-title" :title="gameName">{{ gameName }}</span>
@@ -459,9 +459,9 @@ function onClickGameRow(slot: GameSlotEntry, gameIdx: number, evt: MouseEvent) {
 .slot-art-frame {
   position: relative;
   display: block;
-  width: 48px;
-  height: 26px;
-  border-radius: 4px;
+  width: 64px;
+  height: 30px;
+  border-radius: 5px;
   overflow: hidden;
   border: 1px solid var(--line);
   background: var(--scope-bg);
