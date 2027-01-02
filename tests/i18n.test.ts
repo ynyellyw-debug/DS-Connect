@@ -122,6 +122,8 @@ test("primary templates use t() instead of leftover hardcoded UI strings", () =>
     path.join(root, "App.vue"),
     path.join(root, "components", "DualSenseHeroStage.vue"),
     path.join(root, "components", "HomeOverviewPanel.vue"),
+    path.join(root, "components", "StickDotMatrixScope.vue"),
+    path.join(root, "components", "ProfileSettingsModal.vue"),
     path.join(root, "components", "SettingsHubPanel.vue"),
     path.join(root, "components", "StickBitZonesPanel.vue"),
     path.join(root, "components", "StickAnglePanel.vue"),
@@ -137,14 +139,28 @@ test("primary templates use t() instead of leftover hardcoded UI strings", () =>
     assert.equal(forbidden.test(src), false, `leftover hardcoded string found in ${path.basename(f)}`);
   }
   const homeSrc = fs.readFileSync(path.join(root, "components", "HomeOverviewPanel.vue"), "utf8");
-  assert.doesNotMatch(
-    homeSrc,
-    /\{\{\s*(?:[^}]*[·.]\s*)?profile\.(?:left_trigger\.hair_mode|gyro\??\.output_mode)\s*\}\}/,
-    "HomeOverviewPanel must localize trigger hair_mode and gyro output_mode enums",
-  );
-  assert.match(homeSrc, /formatTriggerHairLabel\(/);
-  assert.match(homeSrc, /formatGyroModeLabel\(/);
+  assert.match(homeSrc, /t\(["']slots\.onNow["']\)/);
+  assert.match(homeSrc, /t\(["']slots\.youreOn["']/);
+  for (const k of [
+    "slots.onNow",
+    "slots.switchTo",
+    "slots.youreOn",
+    "slots.leftWing",
+    "slots.rightWing",
+    "modal.titlePrefix",
+    "modal.saveApply",
+    "modal.boundProfile",
+    "modal.rcFilter",
+    "modal.snapbackGuard",
+    "modal.pointAdj",
+    "modal.bitZones",
+    "modal.gyroAa",
+    "modal.gameTagsLabel",
+    "curveEd.rawByte",
+  ]) {
+    assert.ok(k in en && k in id && k in ja, `missing new key ${k} across locales`);
+  }
   assert.ok(fs.readFileSync(path.join(root, "components", "GyroPanel.vue"), "utf8").includes("t("));
   assert.ok(fs.readFileSync(path.join(root, "components", "DualSenseHeroStage.vue"), "utf8").includes("t("));
-  assert.ok(fs.readFileSync(path.join(root, "components", "HomeOverviewPanel.vue"), "utf8").includes("t("));
+  assert.ok(homeSrc.includes("t("));
 });

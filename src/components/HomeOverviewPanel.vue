@@ -1,26 +1,24 @@
 <script setup lang="ts">
-import { computed, nextTick, ref } from "vue";
+import { computed } from "vue";
 import { t } from "../i18n";
-import type { GyroConfig, OutputMode, ProfileState, ProfileStoreSnapshot, TelemetryFrame } from "../types";
-import { GAME_SUGGESTIONS, getProfileGame, type ProfileGameMeta } from "../utils/profileGameMeta";
-import { clampNorm, computeTriggerFillPct } from "../utils/heroStageGeometry";
+import type { OutputMode, ProfileState, ProfileStoreSnapshot, TelemetryFrame } from "../types";
+import { clampNorm } from "../utils/heroStageGeometry";
+import { deriveGameMonogram, type GameSlotEntry, type SlotId } from "../utils/profileSlotMeta";
 import DualSenseHeroStage from "./DualSenseHeroStage.vue";
+import NavIcon from "./NavIcon.vue";
+import StickDotMatrixScope from "./StickDotMatrixScope.vue";
 
 const props = defineProps<{
   store: ProfileStoreSnapshot;
   profile: ProfileState;
-  activeIndex: number;
+  slots: readonly GameSlotEntry[];
+  activeSlotId: SlotId | null;
   telemetry: TelemetryFrame | null;
-  gameMap: Record<string, ProfileGameMeta>;
-  appliedFlashKey?: string;
 }>();
 
 const emit = defineEmits<{
-  "select-profile": [idx: number];
-  "clone-profile": [idx: number];
-  "configure-profile": [idx: number];
-  "create-profile": [];
-  "update-game": [profileName: string, gameTag: string];
+  "activate-slot": [slotId: SlotId];
+  "open-slot-modal": [slotId: SlotId, gameIdx?: number];
   "set-output-mode": [mode: OutputMode];
   "navigate-tool": [
     target:
@@ -29,81 +27,43 @@ const emit = defineEmits<{
   ];
 }>();
 
-const editingGameProfile = ref<string | null>(null);
-const draftGameTag = ref("");
-const gameInputRef = ref<HTMLInputElement | null>(null);
+const activeSlotObj = computed(
+  () => props.slots.find((s) => s.slotId === props.activeSlotId) ?? null
+);
 
-function setGameInputRef(el: unknown) {
-  if (el instanceof HTMLInputElement) {
-    gameInputRef.value = el;
-  } else if (editingGameProfile.value === null) {
-    gameInputRef.value = null;
+const centerHeadline = computed(() => {
+  if (activeSlotObj.value) {
+    return t("slots.youreOn", { slot: activeSlotObj.value.slotId });
   }
-}
+  return t("slots.unslottedTitle");
+});
 
-function beginEditGame(profileName: string) {
-  editingGameProfile.value = profileName;
-  draftGameTag.value = getProfileGame(props.gameMap, profileName);
-  void nextTick(() => {
-    gameInputRef.value?.focus();
-    gameInputRef.value?.select();
-  });
-}
+const centerGameLabel = computed(() => {
+  const s = activeSlotObj.value;
+  if (!s) return props.profile.name;
+  return s.games[s.activeGameIndex] ?? s.games[0] ?? props.profile.name;
+});
 
-function formatTriggerHairLabel(mode: ProfileState["left_trigger"]["hair_mode"]): string {
-  if (mode === "fixed") return t("trig.modeFixed");
-  if (mode === "adaptive") return t("trig.modeRapid");
-  return t("trig.modeOff");
-}
-
-function formatGyroModeLabel(enabled: boolean | undefined, mode: GyroConfig["output_mode"] | undefined): string {
-  if (!enabled) return t("nav.offTag");
-  if (mode === "mouse_direct") return t("nav.mouseTag");
-  if (mode === "stick_fusion") return t("nav.fusionTag");
-  if (mode === "hybrid_ads_stick") return t("nav.hybridTag");
-  return t("nav.offTag");
-}
-
-function commitEditGame(profileName: string) {
-  if (editingGameProfile.value !== profileName) return;
-  emit("update-game", profileName, draftGameTag.value);
-  editingGameProfile.value = null;
-}
-
-function cancelEditGame() {
-  editingGameProfile.value = null;
-}
-
-function formatPct(norm: number | undefined): string {
-  const v = Math.round((norm ?? 0) * 100);
-  return `${v}%`;
-}
-
-function formatCurve(p: ProfileState["right_stick"]["curve_mode"]): string {
-  if (p.type === "linear") return t("stick.curveLinear");
-  if (p.type === "concave") return `${t("stick.curveConcave")} ${Math.round(p.curvature * 100)}%`;
-  if (p.type === "convex") return `${t("stick.curveConvex")} ${Math.round(p.curvature * 100)}%`;
-  return t("stick.curveCustom");
-}
-
-function formatRcSummary(st: ProfileState["right_stick"]): string {
-  if (!st.rc_filter.enabled) return t("home.bitZonesOff");
-  return `${Math.round(st.rc_filter.idle_value)} → ${Math.round(st.rc_filter.max_speed_value)}`;
-}
-
-const leftLive = computed(() => ({
-  x: (clampNorm(props.telemetry?.left_out?.out_norm_x) * 100).toFixed(1),
-  y: (clampNorm(props.telemetry?.left_out?.out_norm_y) * 100).toFixed(1),
-  l2Pct: computeTriggerFillPct(props.telemetry?.left_trigger_out?.out_norm),
+const leftVec = computed(() => ({
+  x: clampNorm(props.telemetry?.left_out?.out_norm_x),
+  y: clampNorm(props.telemetry?.left_out?.out_norm_y),
+  dz: Math.round((props.profile.left_stick.deadzone.inner ?? 0) * 100),
 }));
 
-const rightLive = computed(() => ({
-  x: (clampNorm(props.telemetry?.right_out?.out_norm_x) * 100).toFixed(1),
-  y: (clampNorm(props.telemetry?.right_out?.out_norm_y) * 100).toFixed(1),
-  r2Pct: computeTriggerFillPct(props.telemetry?.right_trigger_out?.out_norm),
-}));
-
-const activeGameTag = computed(() => getProfileGame(props.gameMap, props.profile.name));
+const rightVec = computed(() => {
+  const rc = props.profile.right_stick.rc_filter;
+  const rcMeta = rc.enabled
+    ? rc.mode === "advanced"
+      ? t("slots.rcBadge", { val: `${Math.round(rc.idle_value)}→${Math.round(rc.max_speed_value)}` })
+      : t("slots.rcBadge", { val: `${Math.round(rc.filter_value)}` })
+    : "";
+  return {
+    x: clampNorm(props.telemetry?.right_out?.out_norm_x),
+    y: clampNorm(props.telemetry?.right_out?.out_norm_y),
+    dz: Math.round((props.profile.right_stick.deadzone.inner ?? 0) * 100),
+    rcMeta,
+  };
+});
 
 function onHeroInspectZone(zone: "l-stick" | "r-aim" | "triggers" | "bumpers" | "lightbar") {
   if (zone === "l-stick") {
@@ -118,71 +78,48 @@ function onHeroInspectZone(zone: "l-stick" | "r-aim" | "triggers" | "bumpers" | 
     emit("navigate-tool", { tab: "lightbar" });
   }
 }
+
+function onClickSlotCard(slot: GameSlotEntry) {
+  if (props.activeSlotId !== slot.slotId) {
+    emit("activate-slot", slot.slotId);
+    return;
+  }
+  emit("open-slot-modal", slot.slotId, slot.activeGameIndex);
+}
+
+function onClickGameRow(slot: GameSlotEntry, gameIdx: number, evt: MouseEvent) {
+  evt.stopPropagation();
+  if (props.activeSlotId !== slot.slotId) {
+    emit("activate-slot", slot.slotId);
+    return;
+  }
+  emit("open-slot-modal", slot.slotId, gameIdx);
+}
 </script>
 
 <template>
   <div class="home-shell">
-    <!-- UPPER 3-COLUMN LIVE TELEMETRY HERO -->
-    <section class="home-hero-grid">
-      <!-- LEFT STICK & TRIGGER SNAPSHOT -->
-      <div class="ctrl-card home-side-card">
-        <div class="card-title">
-          <span>{{ t("home.leftColTitle") }}</span>
-          <span class="pill">
-            <span class="status-dot" :class="telemetry?.connected ? 'ok' : ''"></span>
-            L {{ formatPct(profile.left_stick.deadzone.inner) }} DZ
-          </span>
-        </div>
+    <!-- UPPER 3-COLUMN STICK LABS HERO STAGE -->
+    <section class="home-hero-stage">
+      <StickDotMatrixScope
+        :title="t('slots.leftWing')"
+        side="left"
+        :norm-x="leftVec.x"
+        :norm-y="leftVec.y"
+        :deadzone-inner-pct="leftVec.dz"
+        accent-color="coral"
+        @open-stick="emit('navigate-tool', { tab: 'sticks', side: 'left', section: 'curve' })"
+      />
 
-        <div class="home-kv-list">
-          <div class="home-kv-row">
-            <span class="home-kv-k">LX / LY</span>
-            <span class="home-kv-v mono">{{ leftLive.x }}%, {{ leftLive.y }}%</span>
-          </div>
-          <div class="home-kv-row">
-            <span class="home-kv-k">{{ t("home.deadzoneLabel") }}</span>
-            <span class="home-kv-v">{{ formatPct(profile.left_stick.deadzone.inner) }} – {{ formatPct(profile.left_stick.deadzone.outer) }}</span>
-          </div>
-          <div class="home-kv-row">
-            <span class="home-kv-k">{{ t("home.curveLabel") }}</span>
-            <span class="home-kv-v">{{ formatCurve(profile.left_stick.curve_mode) }}</span>
-          </div>
-          <div class="home-kv-row">
-            <span class="home-kv-k">L2</span>
-            <span class="home-kv-v">{{ leftLive.l2Pct }}% · {{ formatTriggerHairLabel(profile.left_trigger.hair_mode) }}</span>
-          </div>
-        </div>
-
-        <div class="home-side-actions">
-          <button
-            type="button"
-            class="btn btn-sm"
-            @click="emit('navigate-tool', { tab: 'sticks', side: 'left', section: 'curve' })"
-          >
-            {{ t("home.configureLeft") }}
-          </button>
-          <button
-            type="button"
-            class="btn btn-sm btn-ghost"
-            @click="emit('navigate-tool', { tab: 'triggers' })"
-          >
-            {{ t("home.configureTriggers") }}
-          </button>
-        </div>
-      </div>
-
-      <!-- CENTER SCULPTED DUALSENSE STAGE -->
-      <div class="oled-stage home-center-stage">
+      <div class="home-center-stage">
         <div class="home-center-head">
-          <div class="home-center-id">
-            <span class="home-eyebrow">{{ t("home.centerActiveLabel") }}</span>
-            <div class="home-active-name-row">
-              <strong class="home-active-title">{{ profile.name }}</strong>
-              <span class="pill">
-                <span class="status-dot coral"></span>
-                {{ activeGameTag }}
-              </span>
-            </div>
+          <div class="home-center-titles">
+            <h2 class="home-center-headline">{{ centerHeadline }}</h2>
+            <p class="home-center-sub">
+              <span>{{ centerGameLabel }}</span>
+              <span class="dot-sep" aria-hidden="true">·</span>
+              <span class="muted">{{ profile.name }}</span>
+            </p>
           </div>
 
           <div class="seg-group" style="width: auto">
@@ -214,167 +151,84 @@ function onHeroInspectZone(zone: "l-stick" | "r-aim" | "triggers" | "bumpers" | 
         />
       </div>
 
-      <!-- RIGHT STICK, RECOIL & GYRO SNAPSHOT -->
-      <div class="ctrl-card home-side-card">
-        <div class="card-title">
-          <span>{{ t("home.rightColTitle") }}</span>
-          <span class="pill">
-            <span class="status-dot coral"></span>
-            R {{ formatPct(profile.right_stick.deadzone.inner) }} DZ
-          </span>
-        </div>
-
-        <div class="home-kv-list">
-          <div class="home-kv-row">
-            <span class="home-kv-k">RX / RY</span>
-            <span class="home-kv-v mono">{{ rightLive.x }}%, {{ rightLive.y }}%</span>
-          </div>
-          <div class="home-kv-row">
-            <span class="home-kv-k">{{ t("home.rcLabel") }}</span>
-            <span class="home-kv-v">{{ formatRcSummary(profile.right_stick) }}</span>
-          </div>
-          <div class="home-kv-row">
-            <span class="home-kv-k">{{ t("home.bitZonesLabel") }}</span>
-            <span class="home-kv-v">
-              {{ profile.right_stick.bit_zones?.enabled ? t("home.bitZonesOn") : t("home.bitZonesOff") }}
-            </span>
-          </div>
-          <div class="home-kv-row">
-            <span class="home-kv-k">{{ t("home.gyroLabel") }} / R2</span>
-            <span class="home-kv-v">
-              {{ formatGyroModeLabel(profile.gyro?.enabled, profile.gyro?.output_mode) }} · {{ rightLive.r2Pct }}%
-            </span>
-          </div>
-        </div>
-
-        <div class="home-side-actions">
-          <button
-            type="button"
-            class="btn btn-sm"
-            @click="emit('navigate-tool', { tab: 'sticks', side: 'right', section: 'curve' })"
-          >
-            {{ t("home.configureRight") }}
-          </button>
-          <button
-            type="button"
-            class="btn btn-sm btn-ghost"
-            @click="emit('navigate-tool', { tab: 'gyro' })"
-          >
-            {{ t("home.configureGyro") }}
-          </button>
-        </div>
-      </div>
+      <StickDotMatrixScope
+        :title="t('slots.rightWing')"
+        side="right"
+        :norm-x="rightVec.x"
+        :norm-y="rightVec.y"
+        :deadzone-inner-pct="rightVec.dz"
+        :secondary-meta="rightVec.rcMeta"
+        accent-color="coral"
+        @open-stick="emit('navigate-tool', { tab: 'sticks', side: 'right', section: 'curve' })"
+      />
     </section>
 
-    <!-- LOWER PER-GAME PROFILE CARDS -->
-    <section class="home-profiles-section">
-      <div class="home-profiles-head">
-        <div>
-          <h2 class="home-sec-title">{{ t("home.gamesTitle") }}</h2>
-          <p class="home-sec-sub">{{ t("home.gamesSubtitle") }}</p>
-        </div>
-        <div class="home-profiles-head-actions">
-          <span class="pill">{{ store.profiles.length === 1 ? t("home.profileCountSingular") : t("home.profilesCount", { count: store.profiles.length }) }}</span>
-          <button
-            type="button"
-            class="btn btn-sm"
-            @click="emit('navigate-tool', { tab: 'settings' })"
-          >
-            {{ t("home.openProfileManager") }}
-          </button>
-          <button
-            type="button"
-            class="btn btn-sm btn-primary"
-            :class="{ 'just-applied': appliedFlashKey === 'home-new-profile' }"
-            @click="emit('create-profile')"
-          >
-            + {{ t("home.newProfile") }}
-          </button>
-        </div>
+    <!-- LOWER STICK LABS 4-SLOT DOCK (P1..P4) -->
+    <section class="slots-dock-section">
+      <div class="slots-dock-head">
+        <span class="slots-dock-hint">{{ t("slots.clickGameHint") }}</span>
+        <button
+          type="button"
+          class="slots-manage-link"
+          @click="emit('navigate-tool', { tab: 'settings' })"
+        >
+          {{ t("slots.manageAll", { count: String(store.profiles.length) }) }}
+        </button>
       </div>
 
-      <div class="home-profiles-grid">
+      <div class="slots-grid-4">
         <article
-          v-for="(prof, idx) in store.profiles"
-          :key="`${idx}-${prof.name}`"
-          class="home-profile-card"
-          :class="{ active: idx === activeIndex }"
+          v-for="slot in slots"
+          :key="slot.slotId"
+          class="slot-card"
+          :class="{ active: activeSlotId === slot.slotId }"
+          @click="onClickSlotCard(slot)"
         >
-          <div class="hpc-top">
-            <span class="hpc-slot">P{{ idx + 1 }}</span>
-
-            <div class="hpc-game-wrap" v-if="editingGameProfile === prof.name">
-              <input
-                :ref="setGameInputRef"
-                v-model="draftGameTag"
-                type="text"
-                maxlength="36"
-                :list="`game-suggest-${idx}`"
-                class="hpc-game-input"
-                @keydown.enter.prevent="commitEditGame(prof.name)"
-                @keydown.esc.prevent="cancelEditGame"
-                @blur="commitEditGame(prof.name)"
-              />
-              <datalist :id="`game-suggest-${idx}`">
-                <option v-for="sug in GAME_SUGGESTIONS" :key="sug" :value="sug" />
-              </datalist>
-            </div>
-            <button
-              v-else
-              type="button"
-              class="hpc-game-chip"
-              :title="t('home.editGame')"
-              @click="beginEditGame(prof.name)"
+          <button
+            type="button"
+            class="slot-card-top"
+            @click.stop="onClickSlotCard(slot)"
+          >
+            <span class="slot-id-label">{{ slot.slotId }}</span>
+            <span
+              v-if="activeSlotId === slot.slotId"
+              class="slot-state-txt on"
             >
-              <span class="status-dot" :class="idx === activeIndex ? 'ok' : ''"></span>
-              <span>{{ getProfileGame(gameMap, prof.name) }}</span>
+              {{ t("slots.onNow") }}
+            </span>
+            <span v-else class="slot-state-txt">
+              {{ t("slots.switchTo", { slot: slot.slotId }) }}
+            </span>
+          </button>
+
+          <div class="slot-games-list">
+            <button
+              v-for="(gameName, gIdx) in slot.games.slice(0, 2)"
+              :key="`${slot.slotId}-${gIdx}-${gameName}`"
+              type="button"
+              class="slot-game-row"
+              :class="{ current: activeSlotId === slot.slotId && gIdx === slot.activeGameIndex }"
+              @click="onClickGameRow(slot, gIdx, $event)"
+            >
+              <span class="slot-monogram mono">{{ deriveGameMonogram(gameName) }}</span>
+              <span class="slot-game-title" :title="gameName">{{ gameName }}</span>
+              <span
+                class="status-dot"
+                :class="activeSlotId === slot.slotId && gIdx === slot.activeGameIndex ? 'ok' : ''"
+              ></span>
             </button>
           </div>
 
-          <h3 class="hpc-title" :title="prof.name">{{ prof.name }}</h3>
-
-          <div class="hpc-specs">
-            <div class="hpc-spec">
-              <span class="hpc-k">{{ t("home.deadzoneLabel") }}</span>
-              <span class="hpc-v">
-                R {{ formatPct(prof.right_stick.deadzone.inner) }} / L {{ formatPct(prof.left_stick.deadzone.inner) }}
-              </span>
-            </div>
-            <div class="hpc-spec">
-              <span class="hpc-k">{{ t("home.rcLabel") }}</span>
-              <span class="hpc-v">{{ formatRcSummary(prof.right_stick) }}</span>
-            </div>
-            <div class="hpc-spec">
-              <span class="hpc-k">{{ t("home.outputLabel") }}</span>
-              <span class="hpc-v">
-                {{ prof.output_mode === "virtual_ds4" ? t("profile.virtualDs4") : t("profile.passThru") }}
-              </span>
-            </div>
-          </div>
-
-          <div class="hpc-actions">
+          <div class="slot-card-foot">
+            <span class="slot-profile-ref" :title="slot.profileName">{{ slot.profileName }}</span>
             <button
               type="button"
-              class="btn btn-sm"
-              :class="{ 'btn-selected': idx === activeIndex }"
-              :disabled="idx === activeIndex"
-              @click="emit('select-profile', idx)"
+              class="slot-cfg-icon"
+              :title="t('slots.editSlotTip', { slot: slot.slotId })"
+              :aria-label="t('slots.editSlotTip', { slot: slot.slotId })"
+              @click.stop="emit('open-slot-modal', slot.slotId, slot.activeGameIndex)"
             >
-              {{ idx === activeIndex ? t("home.activeBadge") : t("home.activate") }}
-            </button>
-            <button
-              type="button"
-              class="btn btn-sm btn-ghost"
-              @click="emit('clone-profile', idx)"
-            >
-              {{ t("home.clone") }}
-            </button>
-            <button
-              type="button"
-              class="btn btn-sm"
-              @click="emit('configure-profile', idx)"
-            >
-              {{ t("home.configure") }}
+              <NavIcon name="settings" />
             </button>
           </div>
         </article>
@@ -387,6 +241,7 @@ function onHeroInspectZone(zone: "l-stick" | "r-aim" | "triggers" | "bumpers" | 
 .home-shell {
   display: flex;
   flex-direction: column;
+  justify-content: space-between;
   gap: 14px;
   min-height: 0;
   flex: 1;
@@ -395,67 +250,26 @@ function onHeroInspectZone(zone: "l-stick" | "r-aim" | "triggers" | "bumpers" | 
   font-variant-numeric: tabular-nums;
 }
 
-.home-hero-grid {
+.home-hero-stage {
   display: grid;
-  grid-template-columns: minmax(220px, 0.85fr) minmax(300px, 1.3fr) minmax(220px, 0.85fr);
+  grid-template-columns: minmax(190px, 0.85fr) minmax(300px, 1.3fr) minmax(190px, 0.85fr);
   gap: 12px;
-  align-items: stretch;
-}
-
-.home-side-card {
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.home-kv-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.home-kv-row {
-  display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  font-size: 12px;
-  padding: 6px 0 8px;
-  border-bottom: 1px solid var(--line);
-}
-
-.home-kv-row:last-child {
-  border-bottom: none;
-  padding-bottom: 0;
-}
-
-.home-kv-k {
-  color: var(--muted);
-}
-
-.home-kv-v {
-  color: var(--text);
-  font-weight: 500;
-  text-align: right;
-  white-space: nowrap;
-}
-
-.home-side-actions {
-  display: flex;
-  gap: 6px;
-  flex-wrap: wrap;
+  flex: 1;
+  min-height: 0;
 }
 
 .home-center-stage {
   display: flex;
   flex-direction: column;
+  align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding: 12px 16px;
+  gap: 10px;
+  padding: 8px 12px;
 }
 
 .home-center-head {
+  width: 100%;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -463,202 +277,223 @@ function onHeroInspectZone(zone: "l-stick" | "r-aim" | "triggers" | "bumpers" | 
   flex-wrap: wrap;
 }
 
-.home-center-id {
+.home-center-titles {
   display: flex;
   flex-direction: column;
   gap: 2px;
   min-width: 0;
 }
 
-.home-eyebrow {
-  font-size: 11px;
-  color: var(--muted);
-}
-
-.home-active-name-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.home-active-title {
-  font-size: 14px;
+.home-center-headline {
+  margin: 0;
+  font-size: 18px;
   font-weight: 600;
   color: var(--text);
+  letter-spacing: -0.015em;
+}
+
+.home-center-sub {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-2);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 240px;
 }
 
-.home-profiles-section {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.home-profiles-head {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-  padding-top: 4px;
-  border-top: 1px solid var(--line);
-}
-
-.home-sec-title {
-  margin: 0;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--text);
-}
-
-.home-sec-sub {
-  margin: 2px 0 0;
-  font-size: 12px;
+.home-center-sub .muted {
   color: var(--muted);
 }
 
-.home-profiles-head-actions {
+.slots-dock-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.slots-dock-head {
   display: flex;
   align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 10px;
 }
 
-.home-profiles-grid {
+.slots-dock-hint {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.slots-manage-link {
+  border: none;
+  background: transparent;
+  padding: 2px 6px;
+  border-radius: var(--radius-ctrl);
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text-2);
+  cursor: pointer;
+  transition: color var(--dur-fast) var(--ease-ui), background-color var(--dur-fast) var(--ease-ui);
+}
+
+.slots-manage-link:hover {
+  color: var(--text);
+  background: var(--panel-2);
+}
+
+.slots-grid-4 {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
+  gap: 10px;
 }
 
-@media (max-width: 980px) {
-  .home-profiles-grid {
+@media (max-width: 920px) {
+  .home-hero-stage {
+    grid-template-columns: 1fr;
+  }
+  .slots-grid-4 {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
-@media (max-width: 600px) {
-  .home-profiles-grid {
-    grid-template-columns: 1fr;
-  }
-}
-
-.home-profile-card {
+.slot-card {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 10px;
-  padding: 12px;
-  border-radius: var(--radius-card);
+  gap: 8px;
+  padding: 12px 12px 10px;
+  border-radius: 12px;
   background: var(--panel);
   border: 1px solid var(--line);
+  cursor: pointer;
+  min-width: 0;
   transition:
     border-color var(--dur-fast) var(--ease-ui),
     background-color var(--dur-fast) var(--ease-ui);
 }
 
-.home-profile-card:hover {
+.slot-card:hover {
   border-color: var(--line-hi);
-}
-
-.home-profile-card.active {
   background: var(--panel-2);
-  border-color: var(--line-hi);
-  box-shadow: inset 0 2px 0 var(--coral);
 }
 
-.hpc-top {
+.slot-card.active {
+  background: var(--panel-2);
+  border-color: var(--ok);
+  box-shadow: inset 0 1px 0 var(--bevel-hi);
+}
+
+.slot-card-top {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  width: 100%;
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  text-align: left;
 }
 
-.hpc-slot {
-  font-size: 11px;
+.slot-id-label {
+  font-size: 16px;
   font-weight: 600;
+  color: var(--text);
+  letter-spacing: -0.01em;
+}
+
+.slot-state-txt {
+  font-size: 11px;
+  font-weight: 500;
   color: var(--muted);
 }
 
-.hpc-game-chip {
-  display: inline-flex;
-  align-items: center;
+.slot-state-txt.on {
+  color: var(--ok);
+}
+
+.slot-games-list {
+  display: flex;
+  flex-direction: column;
   gap: 5px;
-  padding: 2px 8px;
-  border-radius: 999px;
+}
+
+.slot-game-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border-radius: var(--radius-ctrl);
   background: var(--well);
   border: 1px solid var(--line);
   color: var(--text-2);
-  font-size: 11px;
-  font-weight: 500;
   cursor: pointer;
-  max-width: 170px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  text-align: left;
+  transition:
+    border-color var(--dur-fast) var(--ease-ui),
+    color var(--dur-fast) var(--ease-ui);
 }
 
-.hpc-game-chip:hover {
+.slot-game-row:hover,
+.slot-game-row.current {
   border-color: var(--line-hi);
   color: var(--text);
 }
 
-.hpc-game-input {
-  width: 140px;
-  height: 24px;
-  padding: 2px 8px;
-  font-size: 11px;
-  border-radius: var(--radius-ctrl);
-  border: 1px solid var(--coral);
-  background: var(--well);
+.slot-monogram {
+  min-width: 34px;
+  padding: 2px 5px;
+  border-radius: 4px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  text-align: center;
+  font-size: 10px;
+  font-weight: 600;
   color: var(--text);
 }
 
-.hpc-title {
-  margin: 0;
-  font-size: 13.5px;
-  font-weight: 600;
-  color: var(--text);
+.slot-game-title {
+  font-size: 12.5px;
+  font-weight: 500;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.hpc-specs {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.hpc-spec {
+.slot-card-foot {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  font-size: 11.5px;
-}
-
-.hpc-k {
-  color: var(--muted);
-}
-
-.hpc-v {
-  color: var(--text-2);
-  font-weight: 500;
-}
-
-.hpc-actions {
-  display: grid;
-  grid-template-columns: auto auto 1fr;
   gap: 6px;
 }
 
-@media (max-width: 960px) {
-  .home-hero-grid {
-    grid-template-columns: 1fr;
-  }
+.slot-profile-ref {
+  font-size: 10.5px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.slot-cfg-icon {
+  border: none;
+  background: transparent;
+  padding: 2px 5px;
+  border-radius: 4px;
+  color: var(--muted);
+  font-size: 12px;
+  cursor: pointer;
+  line-height: 1;
+}
+
+.slot-cfg-icon:hover {
+  color: var(--text);
+  background: var(--well);
 }
 </style>

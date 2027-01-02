@@ -9,6 +9,18 @@ import { runConfigureProfileSequence } from "../src/utils/profileGameMeta.ts";
 
 const rootDir = path.resolve(import.meta.dirname, "..");
 
+function compileSfcCheck(relPath) {
+  const src = fs.readFileSync(path.join(rootDir, relPath), "utf8");
+  const { descriptor } = parse(src);
+  const compiled = compileTemplate({
+    id: relPath.replace(/[^a-zA-Z0-9]/g, "-"),
+    filename: relPath,
+    source: descriptor.template?.content ?? "",
+  });
+  assert.equal(compiled.errors.length, 0, `${relPath} template compile errors: ${compiled.errors.join("; ")}`);
+  return { src, code: compiled.code };
+}
+
 test("App.vue binds @update-game on SettingsHubPanel so Settings game edits persist", () => {
   const appSrc = fs.readFileSync(path.join(rootDir, "src/App.vue"), "utf8");
   const match = appSrc.match(/<SettingsHubPanel[\s\S]*?\/>/);
@@ -20,28 +32,35 @@ test("App.vue binds @update-game on SettingsHubPanel so Settings game edits pers
   );
 });
 
-test("HomeOverviewPanel uses a function ref for inline game input so v-for never turns it into an array", () => {
-  const homeSrc = fs.readFileSync(path.join(rootDir, "src/components/HomeOverviewPanel.vue"), "utf8");
-  const { descriptor } = parse(homeSrc);
-  const compiled = compileTemplate({
-    id: "home-overview-test",
-    filename: "HomeOverviewPanel.vue",
-    source: descriptor.template?.content ?? "",
-  });
-  assert.equal(compiled.errors.length, 0, `Template compile errors: ${compiled.errors.join("; ")}`);
+test("HomeOverviewPanel renders StickDotMatrixScope wings + P1-P4 slots with Option A click contract", () => {
+  const { src, code } = compileSfcCheck("src/components/HomeOverviewPanel.vue");
+  assert.match(src, /StickDotMatrixScope/);
+  assert.match(src, /emit\(["']activate-slot["']/);
+  assert.match(src, /emit\(["']open-slot-modal["']/);
   assert.doesNotMatch(
-    homeSrc,
-    /\sref="gameInputRef"/,
-    "Do not use string ref='gameInputRef' inside v-for (causes array ref TypeError)",
-  );
-  assert.doesNotMatch(
-    compiled.code,
+    code,
     /"rF":\s*true|rF:\s*true/,
-    "Compiled template must not emit rF: true on game input ref",
+    "Compiled HomeOverviewPanel must never emit v-for array ref bugs",
   );
 });
 
-test("Configure button awaits async profile switch before navigating away from Home", async () => {
+test("StickDotMatrixScope and ProfileSettingsModal compile cleanly with buffered draft & keyboard Esc trap", () => {
+  const scope = compileSfcCheck("src/components/StickDotMatrixScope.vue");
+  assert.match(scope.src, /buildPolarDotMatrix/);
+
+  const modal = compileSfcCheck("src/components/ProfileSettingsModal.vue");
+  assert.match(modal.src, /role="dialog"/);
+  assert.match(modal.src, /aria-modal="true"/);
+  assert.match(modal.src, /Escape/);
+  assert.match(modal.src, /isModalDraftDirty/);
+  assert.match(modal.src, /rcEnabled/);
+  assert.match(modal.src, /snapEnabled/);
+  assert.match(modal.src, /pointAdjEnabled/);
+  assert.match(modal.src, /bitZonesEnabled/);
+  assert.match(modal.src, /gyroEnabled/);
+});
+
+test("runConfigureProfileSequence awaits async profile switch before navigating away from Home", async () => {
   const events = [];
   let resolveSwitch;
   const switchPromise = new Promise((res) => {
@@ -69,11 +88,6 @@ test("Configure button awaits async profile switch before navigating away from H
     "switch:done:2",
     "navigate:sticks:right:curve",
   ]);
-
-  const homeSrc = fs.readFileSync(path.join(rootDir, "src/components/HomeOverviewPanel.vue"), "utf8");
-  const appSrc = fs.readFileSync(path.join(rootDir, "src/App.vue"), "utf8");
-  assert.match(homeSrc, /emit\('configure-profile',\s*idx\)/);
-  assert.match(appSrc, /@configure-profile="onConfigureProfileFromHome"/);
 });
 
 test("computeRangePct calculates clamped track fill percentages across signed and invalid bounds", () => {
