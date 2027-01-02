@@ -22,6 +22,7 @@ import {
   type ProfileSlotModalDraft,
   type SlotId,
 } from "./utils/profileSlotMeta";
+import { buildProfileFromShareImport, type DecodedSharePayload } from "./utils/profileShareCode";
 import NavIcon from "./components/NavIcon.vue";
 import StickCurveEditor from "./components/StickCurveEditor.vue";
 import StickVisualizer from "./components/StickVisualizer.vue";
@@ -241,6 +242,81 @@ async function onModalCloneProfile(sourceProfileName: string) {
   if (idx >= 0) {
     await onCloneProfileAt(idx);
   }
+}
+
+async function onImportShareCode(
+  payload: DecodedSharePayload,
+  opts: { profileName: string; replaceActive: boolean },
+  modalSlotTarget?: SlotId
+) {
+  if (!store.value) return;
+  await flushDiskSave();
+  const baseProf = store.value.profiles[store.value.active_index] ?? store.value.profiles[0];
+  if (!baseProf) return;
+  const built = buildProfileFromShareImport(baseProf, payload, opts.profileName);
+  const prevCount = store.value.profiles.length;
+  const prevName = baseProf.name;
+  try {
+    store.value = await invoke<ProfileStoreSnapshot>("import_profile", {
+      profile: built,
+      replaceActive: opts.replaceActive,
+    });
+  } catch (err) {
+    notifyApplied(String(err), "profile-import-err");
+    return;
+  }
+  await refreshCurveSamples();
+  const importedProf = store.value.profiles[store.value.active_index];
+  if (!importedProf) return;
+
+  const targetName = importedProf.name;
+  if (payload.gameTag) {
+    profileGameMap.value = setProfileGame(profileGameMap.value, targetName, payload.gameTag);
+  } else if (!opts.replaceActive && store.value.profiles.length > prevCount) {
+    profileGameMap.value = reconcileProfileGameMap(profileGameMap.value, {
+      type: "clone",
+      from: prevName,
+      to: targetName,
+    });
+  }
+
+  if (modalSlotTarget) {
+    const nextDeck = slotDeck.value.map((s) => {
+      if (s.slotId !== modalSlotTarget) return s;
+      const nextGames =
+        payload.gameTag && !s.games.some((g) => g.toLowerCase() === payload.gameTag!.toLowerCase())
+          ? [payload.gameTag, ...s.games].slice(0, 3)
+          : s.games;
+      return {
+        ...s,
+        profileName: targetName,
+        games: nextGames,
+        activeGameIndex: payload.gameTag ? 0 : s.activeGameIndex,
+      };
+    });
+    slotDeck.value = nextDeck;
+    saveSlotDeck(nextDeck);
+    activeSlotId.value = modalSlotTarget;
+  } else if (opts.replaceActive && prevName !== targetName) {
+    slotDeck.value = reconcileSlotDeck(
+      slotDeck.value,
+      { type: "rename", from: prevName, to: targetName },
+      store.value.profiles
+    );
+    saveSlotDeck(slotDeck.value);
+    activeSlotId.value = resolveSlotForProfileSwitch(
+      slotDeck.value,
+      activeSlotId.value,
+      targetName
+    );
+  } else {
+    activeSlotId.value = resolveSlotForProfileSwitch(
+      slotDeck.value,
+      activeSlotId.value,
+      targetName
+    );
+  }
+  notifyApplied(t("share.importedToast", { name: targetName }), "profile-import");
 }
 
 async function onModalOpenFullCurve(pendingDraft: ProfileSlotModalDraft | null) {
@@ -2570,6 +2646,8 @@ onUnmounted(() => {
         @save-apply="onSaveModalDraft"
         @clone-profile="onModalCloneProfile"
         @open-full-curve="onModalOpenFullCurve"
+        @import-profile="onImportShareCode"
+        @notify="(msg: string, fk?: string) => notifyApplied(msg, fk ?? '')"
       />
 
       <HomeOverviewPanel
@@ -3948,6 +4026,7 @@ onUnmounted(() => {
         @create-profile="onCreateProfile"
         @rename-profile="renameActiveProfileDirect"
         @delete-profile="onDeleteProfile"
+        @import-profile="onImportShareCode"
         @set-output-mode="setOutputMode"
         @update-game="onUpdateProfileGame"
         @update-hardware-modules="syncHardwareModules"

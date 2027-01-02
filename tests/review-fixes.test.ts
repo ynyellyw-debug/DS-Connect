@@ -212,3 +212,38 @@ test("Point Adjustment uses dedicated 24px square .pa-dpad buttons (min-height: 
     assert.match(css, /\.btn\.btn-selected/, `${sheet} must style .btn.btn-selected so active Point Adj / curve presets stand out`);
   }
 });
+
+test("ProfileShareBar compiles cleanly and wires Copy/Import Code into SettingsHubPanel, ProfileSettingsModal, App.vue, and locales", async () => {
+  const { en } = await import("../src/i18n/locales/en.ts");
+  const { id } = await import("../src/i18n/locales/id.ts");
+  const { ja } = await import("../src/i18n/locales/ja.ts");
+  for (const k of [
+    "share.copyCode",
+    "share.importBtn",
+    "share.applyNew",
+    "share.applyReplace",
+    "share.calPreservedHint",
+    "share.errChecksum",
+    "share.importedToast",
+  ]) {
+    assert.ok(k in en && k in id && k in ja, `Missing share locale key ${k}`);
+  }
+
+  const shareBar = compileSfcCheck("src/components/ProfileShareBar.vue");
+  assert.match(shareBar.src, /encodeProfileShareCode/);
+  assert.match(shareBar.src, /decodeProfileShareCode/);
+  assert.match(shareBar.src, /share\.calPreservedHint/);
+
+  const settingsHub = compileSfcCheck("src/components/SettingsHubPanel.vue");
+  assert.match(settingsHub.src, /ProfileShareBar/);
+  assert.match(settingsHub.src, /import-profile/);
+
+  const modal = compileSfcCheck("src/components/ProfileSettingsModal.vue");
+  assert.match(modal.src, /ProfileShareBar/);
+  assert.match(modal.src, /import-profile/);
+
+  const appSrc = fs.readFileSync(path.join(rootDir, "src/App.vue"), "utf8");
+  assert.match(appSrc, /buildProfileFromShareImport/);
+  assert.match(appSrc, /@import-profile="onImportShareCode"/);
+  assert.match(appSrc, /invoke<ProfileStoreSnapshot>\("import_profile"/);
+});

@@ -192,7 +192,7 @@ test("encodeProfileShareCode -> decodeProfileShareCode roundtrips tuning while s
     calibrated: true,
   };
 
-  const imported = buildProfileFromShareImport(receiverBase, decoded.payload, "A's Beam Copy");
+  const imported = buildProfileFromShareImport(new Proxy(receiverBase, {}), decoded.payload, "A's Beam Copy");
   assert.equal(imported.name, "A's Beam Copy");
   assert.equal(imported.right_stick.calibration.center_x, 128.9);
   assert.equal(imported.left_stick.calibration.center_x, 127.75);

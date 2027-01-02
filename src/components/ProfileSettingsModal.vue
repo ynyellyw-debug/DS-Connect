@@ -5,6 +5,7 @@ import type { CurveMode, ProfileState } from "../types";
 import { buildAreaFillPath, buildSmoothSplinePath, type Point2D } from "../utils/diagramGeometry";
 import { resolveGameArtwork } from "../utils/gameArtwork";
 import {
+  applyDraftPatchToProfile,
   applyProfileSelectionToDraft,
   createModalDraft,
   isModalDraftDirty,
@@ -16,7 +17,9 @@ import {
   type ProfileSlotModalDraft,
   type SlotId,
 } from "../utils/profileSlotMeta";
+import type { DecodedSharePayload } from "../utils/profileShareCode";
 import { syncAllRangeInputs } from "../utils/rangeTrackSync";
+import ProfileShareBar from "./ProfileShareBar.vue";
 import ValStepper from "./ValStepper.vue";
 
 const uid = useId();
@@ -36,12 +39,19 @@ const emit = defineEmits<{
   "save-apply": [draft: ProfileSlotModalDraft, nextSlotId?: SlotId];
   "clone-profile": [sourceProfileName: string];
   "open-full-curve": [draft: ProfileSlotModalDraft | null];
+  "import-profile": [
+    payload: DecodedSharePayload,
+    opts: { profileName: string; replaceActive: boolean },
+    slotId?: SlotId,
+  ];
+  notify: [msg: string, flashKey?: string];
 }>();
 
 const dialogRef = ref<HTMLElement | null>(null);
 const initialSnapshot = ref<ProfileSlotModalDraft | null>(null);
 const draft = ref<ProfileSlotModalDraft | null>(null);
 const pendingSlotTarget = ref<SlotId | null>(null);
+const pendingImportModalRefresh = ref(false);
 let previousFocusedEl: HTMLElement | null = null;
 
 function resolveProfileByName(name: string): ProfileState | null {
@@ -107,6 +117,15 @@ const isDirty = computed(() => {
 const selectedProfileObj = computed(() => {
   if (!draft.value) return null;
   return resolveProfileByName(draft.value.profileName);
+});
+
+const shareableProfile = computed<ProfileState | null>(() => {
+  if (!selectedProfileObj.value) return null;
+  const clone = JSON.parse(JSON.stringify(selectedProfileObj.value)) as ProfileState;
+  if (draft.value) {
+    applyDraftPatchToProfile(clone, draft.value);
+  }
+  return clone;
 });
 
 const activeGameTitle = computed(() => {
@@ -279,10 +298,21 @@ function onCloneSourceProfile() {
   emit("clone-profile", draft.value.profileName);
 }
 
-// Allow parent rebind after clone updates props.profiles
+// Allow parent rebind after clone or import updates props.profiles / slot.profileName
+watch(
+  () => [props.slot?.profileName, props.profiles] as const,
+  () => {
+    if (pendingImportModalRefresh.value && props.open && props.slot) {
+      pendingImportModalRefresh.value = false;
+      hydrateDraftFromProps();
+    }
+  }
+);
+
 watch(
   () => props.profiles.length,
   (len, prev) => {
+    if (pendingImportModalRefresh.value) return;
     if (props.open && len > prev && draft.value) {
       const newest = props.profiles[len - 1];
       if (newest) {
@@ -470,6 +500,14 @@ onUnmounted(() => window.removeEventListener("keydown", onKeyDown));
                     {{ p.name }}
                   </option>
                 </select>
+                <ProfileShareBar
+                  :profile="shareableProfile"
+                  :game-tag="activeGameTitle"
+                  compact
+                  :disabled="saving"
+                  @import-profile="(payload, opts) => { pendingImportModalRefresh = true; emit('import-profile', payload, opts, draft?.slotId); }"
+                  @notify="(msg, fk) => emit('notify', msg, fk)"
+                />
               </div>
 
               <!-- Pills Row: Output Route + Curve Mode -->

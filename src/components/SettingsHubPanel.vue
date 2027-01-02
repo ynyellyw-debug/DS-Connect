@@ -4,7 +4,9 @@ import NavIcon from "./NavIcon.vue";
 import { LOCALE_OPTIONS, locale, setLocale, t } from "../i18n";
 import { findThemeConcept, type DesignPreferences } from "../themes";
 import { GAME_SUGGESTIONS, getProfileGame, type ProfileGameMeta } from "../utils/profileGameMeta";
+import type { DecodedSharePayload } from "../utils/profileShareCode";
 import type { HardwareSubTabId, SettingsTabId } from "../utils/settingsRoute";
+import ProfileShareBar from "./ProfileShareBar.vue";
 import type {
   DualStickModuleConfig,
   DualTriggerHardwareConfig,
@@ -52,6 +54,11 @@ const emit = defineEmits<{
   (e: "create-profile"): void;
   (e: "rename-profile", name: string): void;
   (e: "delete-profile"): void;
+  (
+    e: "import-profile",
+    payload: DecodedSharePayload,
+    opts: { profileName: string; replaceActive: boolean },
+  ): void;
   (e: "set-output-mode", mode: OutputMode): void;
   (e: "update-game", profileName: string, gameTag: string): void;
   (e: "update-hardware-modules", config: DualStickModuleConfig, immediate: boolean): void;
@@ -230,6 +237,22 @@ const activeThemeName = computed(() => findThemeConcept(props.prefs.themeId).nam
           >
             {{ t("profile.delete") }}
           </button>
+        </div>
+
+        <div class="settings-row">
+          <div class="settings-row-label">
+            <span>{{ t("share.title") }}</span>
+            <span class="field-label">{{ t("share.calPreservedHint") }}</span>
+          </div>
+          <div class="settings-row-ctrl settings-share-ctrl">
+            <ProfileShareBar
+              :profile="activeProfile"
+              :game-tag="getProfileGame(gameMap ?? {}, activeProfile.name)"
+              :applied-flash-key="appliedFlashKey"
+              @import-profile="(payload, opts) => emit('import-profile', payload, opts)"
+              @notify="(msg, fk) => emit('notify', msg, fk)"
+            />
+          </div>
         </div>
 
         <div class="settings-row">
@@ -621,6 +644,11 @@ const activeThemeName = computed(() => findThemeConcept(props.prefs.themeId).nam
 
 .settings-row-ctrl {
   min-width: 200px;
+}
+
+.settings-share-ctrl {
+  flex: 1 1 320px;
+  max-width: 520px;
 }
 
 .settings-row-ctrl select,

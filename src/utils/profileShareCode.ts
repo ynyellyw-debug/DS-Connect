@@ -888,6 +888,10 @@ export async function decodeProfileShareCode(raw: string): Promise<DecodedShareC
   };
 }
 
+function clonePlain<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T;
+}
+
 export function buildProfileFromShareImport(
   receiverBase: ProfileState,
   decoded: DecodedSharePayload,
@@ -903,21 +907,21 @@ export function buildProfileFromShareImport(
     name: finalName,
     output_mode: decoded.output_mode,
     left_stick: {
-      ...structuredClone(decoded.left_stick),
-      calibration: structuredClone(receiverBase.left_stick.calibration),
+      ...clonePlain(decoded.left_stick),
+      calibration: clonePlain(receiverBase.left_stick.calibration),
     },
     right_stick: {
-      ...structuredClone(decoded.right_stick),
-      calibration: structuredClone(receiverBase.right_stick.calibration),
+      ...clonePlain(decoded.right_stick),
+      calibration: clonePlain(receiverBase.right_stick.calibration),
     },
-    left_trigger: structuredClone(decoded.left_trigger),
-    right_trigger: structuredClone(decoded.right_trigger),
-    left_bumper: structuredClone(decoded.left_bumper),
-    right_bumper: structuredClone(decoded.right_bumper),
+    left_trigger: clonePlain(decoded.left_trigger),
+    right_trigger: clonePlain(decoded.right_trigger),
+    left_bumper: clonePlain(decoded.left_bumper),
+    right_bumper: clonePlain(decoded.right_bumper),
     gyro: {
-      ...structuredClone(decoded.gyro),
-      calibration: structuredClone(fallbackGyroCal),
+      ...clonePlain(decoded.gyro),
+      calibration: clonePlain(fallbackGyroCal),
     },
-    lightbar: structuredClone(decoded.lightbar),
+    lightbar: clonePlain(decoded.lightbar),
   };
 }
