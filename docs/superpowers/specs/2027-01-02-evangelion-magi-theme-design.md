@@ -12,8 +12,8 @@ Add a high-craft **Neon Genesis Evangelion — NERV MAGI Emergency OS** selectab
 
 ### Locked User Decisions
 1. **Emergency Mode (`1. emergency mode`):** Use **NERV Emergency Alert** visual identity (`#090304` CRT void, `#A80D18` / `#FF424E` Emergency Red plates & signals, `#FF9D3B` Tactical Amber readouts & corner brackets, `#39FF6A` Phosphor System Green lock indicators, `#FFCC00` caution pip accents, 45° crimson/black hazard bars, and crisp CRT honeycomb lattice) — avoiding eye-straining red-on-red body paragraphs by pairing `#FFE8D1` cream-amber & `#FF9D3B` amber text against `#120607` CRT panels.
-2. **Dark CRT Calibration Scopes (`2. setuju`):** Calibration curve charts, Stick dot-matrix wings, and stick circularity scopes render inside dark cathode-tube scopes (`#060203` / `#0A0304`) with amber oscilloscope gridlines (`rgba(255, 140, 0, 0.12)`), hazard red primary splines (`#FF424E`), phosphor green circularity/reference traces (`#39FF6A`), strictly pinned to `transform: none`.
-3. **Typography & Safe Default (`Obsidian Studio` preserved):** Self-host `@fontsource/shippori-mincho` (`800.css` heavy *EVA-Matisse EB* style Mincho serif for titles, `P1–P4` MAGI IDs, and JA upright Kanji/Kana) paired with existing `@fontsource/barlow-condensed/700.css` (condensed industrial control labels) and `JetBrains Mono Variable` (`tabular-nums`). `DEFAULT_DESIGN_PREFS.themeId` stays `"obsidian-studio"` (`THEME_CONCEPTS[0]`); `"evangelion-magi"` appends at `THEME_CONCEPTS[8]`.
+2. **Dark CRT Calibration Scopes (`2. setuju`):** Calibration curve charts, Stick dot-matrix wings, and stick circularity scopes render inside dark cathode-tube scopes (`#060203` / `#0A0304`) mapped cleanly to the existing CSS custom-property slots without editing `.vue` templates: CRT amber grid (`rgba(255, 140, 0, 0.12)`), cream-amber primary spline & oscilloscope text (`#FFE8D1` via `--scope-ink`), phosphor green curve halo & circularity rim (`#39FF6A` via `--ice` & `--scope-ring`), and hazard red 1:1 dashed reference / cardinal ticks / interactive hover trace (`#FF424E` via `--coral` & `--scope-dash`), strictly pinned to `transform: none`.
+3. **Typography & Safe Default (`Obsidian Studio` preserved):** Self-host `@fontsource/shippori-mincho` (`800.css` heavy *EVA-Matisse EB* style Mincho serif for display titles, `P1–P4` MAGI IDs, and JA display headings) paired with existing `@fontsource/barlow-condensed/700.css` (condensed industrial control labels), `@fontsource-variable/noto-sans-jp` (compact JA UI controls), and `JetBrains Mono Variable` (`tabular-nums`). `DEFAULT_DESIGN_PREFS.themeId` stays `"obsidian-studio"` (`THEME_CONCEPTS[0]`); `"evangelion-magi"` appends at `THEME_CONCEPTS[8]`.
 
 ### Non-Goals & Anti-Goals
 - Do NOT touch Rust DSP code, ViGEm/HidHide polling, profile JSON persistence, or `src-tauri/src/*.rs` (keep uncommitted pre-existing `M src-tauri/src/profiles.rs` untouched).
@@ -68,11 +68,13 @@ Add a high-craft **Neon Genesis Evangelion — NERV MAGI Emergency OS** selectab
 
 ### 3.2 Multilingual Typography Rules (`EN / ID / JA` & `TypographyVoiceMode`)
 - **`EN` & `ID` under `data-typo="sans"` (Studio `"Auto"` / `"Sans"`):**
-  - Hero headers, `brand-title`, `.home-center-headline`, `.pawon-game-display`, `.pawon-title`, `.slot-id-label`, and `.concept-name` render in `--eva-display` (*Shippori Mincho 800* bold serif homage to *Matisse EB* with tight display tracking `-0.01em`).
+  - Display headings (`h1`, `h2`, `h3`, `.brand-title`, `.home-center-headline`, `.pawon-game-display`, `.pawon-title`, `.slot-id-label`, `.concept-name-row strong`) render in `--eva-display` (*Shippori Mincho 800* bold serif homage to *Matisse EB* with tight display tracking `-0.01em`).
   - Topbar tabs, `.card-title`, `.wing-title-btn`, `.btn`, `.seg-btn` use `--eva-cond` (`Barlow Condensed 700/800`, crisp tracked industrial CRT labels with `line-height: normal` so tall glyphs never clip).
   - Readouts & coordinates stay `--mono` (`JetBrains Mono Variable`, `tabular-nums`).
-- **`JA` (`:root[data-theme="evangelion-magi"][data-lang="ja"]`):**
-  - Display & control headings apply `"Shippori Mincho", "Noto Sans JP Variable", serif` cleanly upright (`font-style: normal; line-break: strict; font-synthesis-weight: none; text-shadow: none; letter-spacing: 0`), while `[data-lang="ja"][data-typo="mono"]` switches explicitly to `var(--mono)` so **Studio -> Typography: Mono** remains honored in Japanese!
+- **`JA` (`:root[data-theme="evangelion-magi"][data-lang="ja"]` — Two-Tier Display vs Control Split):**
+  - Large display headings (`h1`, `h2`, `h3`, `.brand-title`, `.home-center-headline`, `.pawon-game-display`, `.pawon-title`, `.slot-id-label`, `.concept-name-row strong`) apply `"Shippori Mincho", "Noto Sans JP Variable", serif` cleanly upright (`font-style: normal; line-break: strict; font-synthesis-weight: none; text-shadow: none; letter-spacing: 0`).
+  - Compact interactive controls (`.topbar-tab`, `.card-title`, `.wing-title-btn`, `.concept-state`, `.topbar-chip`, `.theme-quick-btn`, `.btn`, `.seg-btn`, `.pill`) use crisp upright `"Noto Sans JP Variable", sans-serif` (same strict `font-style: normal; line-break: strict; font-synthesis-weight: none; text-shadow: none; letter-spacing: 0`) so `11px` compact controls remain crisp instead of crowding at ExtraBold `800`.
+  - `[data-lang="ja"][data-typo="mono"]` overrides both display & control typography cleanly to `var(--mono)` so **Studio -> Typography: Mono** remains honored in Japanese.
 
 ---
 
