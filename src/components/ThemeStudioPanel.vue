@@ -204,9 +204,9 @@ const motionModes: Array<{ id: MotionMode; label: string }> = [
           <span class="concept-copy">
             <span class="concept-name-row">
               <strong>{{ concept.name }}</strong>
-              <span class="concept-arch">{{ concept.architectureNote }}</span>
+              <span class="concept-arch">{{ concept.archKey ? t(concept.archKey) : concept.architectureNote }}</span>
             </span>
-            <span class="concept-desc">{{ concept.tagline }}</span>
+            <span class="concept-desc">{{ concept.taglineKey ? t(concept.taglineKey) : concept.tagline }}</span>
           </span>
 
           <span class="concept-state mono">

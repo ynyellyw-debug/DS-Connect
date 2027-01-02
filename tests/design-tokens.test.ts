@@ -4,6 +4,10 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { parse, compileTemplate } from "@vue/compiler-sfc";
+import { en } from "../src/i18n/locales/en.ts";
+import { id } from "../src/i18n/locales/id.ts";
+import { ja } from "../src/i18n/locales/ja.ts";
 import {
   DEFAULT_DESIGN_PREFS,
   THEME_CONCEPTS,
@@ -106,4 +110,39 @@ test("DualRangeSlider.vue uses neutral slider fill and circular spherical thumbs
   const sfc = fs.readFileSync(path.join(rootDir, "src/components/DualRangeSlider.vue"), "utf8");
   assert.match(sfc, /var\(--slider-fill/);
   assert.match(sfc, /::-webkit-slider-thumb[\s\S]*border-radius:\s*50%/);
+});
+
+test("persona5 theme concept is registered cleanly without displacing Obsidian Studio default", () => {
+  assert.equal(DEFAULT_DESIGN_PREFS.themeId, "obsidian-studio");
+  assert.equal(THEME_CONCEPTS[0]?.id, "obsidian-studio");
+
+  const p5 = THEME_CONCEPTS.find((c) => c.id === "persona5");
+  assert.ok(p5, "Expected persona5 entry in THEME_CONCEPTS");
+  assert.equal(p5.name, "Persona 5");
+  assert.equal(p5.colorScheme, "dark");
+  assert.equal(p5.typoVoice, "sans");
+  assert.deepEqual(p5.recommended, { layout: "topbar", surface: "elevated", radius: "sharp" });
+  assert.equal(p5.tokens.coral, "#e60012");
+  assert.equal(p5.tokens.chassis, "#0a0a0c");
+  assert.equal(p5.tokens.sliderFill, "#e60012");
+  assert.equal(p5.tokens.cardShadow, "4px 4px 0 #000000");
+
+  for (const dict of [en, id, ja]) {
+    assert.ok(dict["studio.concept.persona5.arch"]?.trim().length > 0);
+    assert.ok(dict["studio.concept.persona5.tagline"]?.trim().length > 0);
+  }
+});
+
+test("ThemeStudioPanel renders localized optional concept archKey/taglineKey safely and compiles cleanly", () => {
+  const relPath = "src/components/ThemeStudioPanel.vue";
+  const src = fs.readFileSync(path.join(rootDir, relPath), "utf8");
+  const { descriptor } = parse(src);
+  const compiled = compileTemplate({
+    id: "theme-studio-panel-check",
+    filename: relPath,
+    source: descriptor.template?.content ?? "",
+  });
+  assert.equal(compiled.errors.length, 0, compiled.errors.join("; "));
+  assert.match(src, /concept\.archKey \? t\(concept\.archKey\) : concept\.architectureNote/);
+  assert.match(src, /concept\.taglineKey \? t\(concept\.taglineKey\) : concept\.tagline/);
 });

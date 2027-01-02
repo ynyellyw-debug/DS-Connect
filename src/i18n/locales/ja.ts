@@ -509,4 +509,6 @@ export const ja: Record<MessageKey, string> = {
   "modal.nextSlotAria": "次のスロット",
   "curveEd.rawByte": "B{val}",
   "curveEd.addOnCurveHint": "カーソル計測 · カスタム線クリック",
+  "studio.concept.persona5.arch": "エクストリーム・ジン上部バー・切抜きコラージュ",
+  "studio.concept.persona5.tagline": "漆黒インク、ファントムクリムゾンの斜線、反転する CONFIG バー",
 };

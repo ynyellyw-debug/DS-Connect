@@ -507,6 +507,8 @@ export const en = {
   "modal.nextSlotAria": "Next slot",
   "curveEd.rawByte": "B{val}",
   "curveEd.addOnCurveHint": "Hover inspect · Custom: click curve",
+  "studio.concept.persona5.arch": "Extreme Zine topbar, paper-cut collage",
+  "studio.concept.persona5.tagline": "Stark ink obsidian, phantom crimson slashes, inverted CONFIG plates",
 } as const;
 
 export type MessageKey = keyof typeof en;

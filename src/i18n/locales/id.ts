@@ -509,4 +509,6 @@ export const id: Record<MessageKey, string> = {
   "modal.nextSlotAria": "Slot berikutnya",
   "curveEd.rawByte": "B{val}",
   "curveEd.addOnCurveHint": "Arahkan kursor · Kustom: klik kurva",
+  "studio.concept.persona5.arch": "Zine ekstrem atas, kolase potongan kertas",
+  "studio.concept.persona5.tagline": "Hitam tinta pekat, sayatan merah crimson, panel CONFIG terbalik",
 };

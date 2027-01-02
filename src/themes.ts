@@ -1,9 +1,12 @@
+import type { MessageKey } from "./i18n/locales/en.ts";
+
 export type ThemeId =
   | "obsidian-studio"
   | "braun-atelier"
   | "nordic-pane"
   | "instrument-mono"
-  | "paper-swiss";
+  | "paper-swiss"
+  | "persona5";
 
 export type LayoutMode = "console" | "floating" | "compact" | "topbar";
 export type SurfaceMode = "matte" | "elevated" | "glass";
@@ -27,6 +30,8 @@ export interface ThemeConcept {
   name: string;
   tagline: string;
   architectureNote: string;
+  taglineKey?: MessageKey;
+  archKey?: MessageKey;
   colorScheme: "dark" | "light";
   typoVoice: TypoVoice;
   recommended: {
@@ -291,6 +296,51 @@ export const THEME_CONCEPTS: ThemeConcept[] = [
       scopeDash: "rgba(37, 99, 235, 0.24)",
       scopeRing: "rgba(15, 23, 42, 0.22)",
       cardShadow: "0 1px 3px rgba(15, 23, 42, 0.05), 0 10px 28px rgba(15, 23, 42, 0.05)",
+    },
+  },
+  {
+    id: "persona5",
+    name: "Persona 5",
+    tagline: "Stark ink obsidian, phantom crimson slashes, inverted CONFIG plates",
+    architectureNote: "Extreme Zine topbar, paper-cut collage",
+    taglineKey: "studio.concept.persona5.tagline",
+    archKey: "studio.concept.persona5.arch",
+    colorScheme: "dark",
+    typoVoice: "sans",
+    recommended: { layout: "topbar", surface: "elevated", radius: "sharp" },
+    tokens: {
+      chassis: "#0a0a0c",
+      chassisFx:
+        "radial-gradient(rgba(230, 0, 18, 0.22) 1.3px, transparent 1.3px), linear-gradient(124deg, transparent 0%, transparent 64%, rgba(230, 0, 18, 0.14) 64%, rgba(230, 0, 18, 0.14) 68%, transparent 68%, #0a0a0c 100%)",
+      chassisFxSize: "10px 10px, 100% 100%",
+      chassisFxRepeat: "repeat, no-repeat",
+      benchFx: "radial-gradient(rgba(255, 255, 255, 0.045) 1px, transparent 1px)",
+      benchFxSize: "12px 12px",
+      benchFxRepeat: "repeat",
+      logoFilter: "contrast(1.18) drop-shadow(2px 2px 0 #e60012)",
+      panel: "#111115",
+      panel2: "#18181f",
+      well: "#070709",
+      line: "rgba(255, 255, 255, 0.22)",
+      lineHi: "rgba(230, 0, 18, 0.85)",
+      text: "#ffffff",
+      text2: "#d8dce6",
+      muted: "#a1a8b8",
+      inkDark: "#0a0a0c",
+      solidLight: "#ffffff",
+      coral: "#e60012",
+      ice: "#38bdf8",
+      ok: "#ffe600",
+      warn: "#ff5a1f",
+      sliderTrack: "rgba(255, 255, 255, 0.22)",
+      sliderFill: "#e60012",
+      scopeBg: "#070709",
+      scopeDish: "#0c0c10",
+      scopeInk: "#ffffff",
+      scopeGrid: "rgba(255, 255, 255, 0.10)",
+      scopeDash: "rgba(230, 0, 18, 0.45)",
+      scopeRing: "rgba(255, 255, 255, 0.34)",
+      cardShadow: "4px 4px 0 #000000",
     },
   },
 ];
