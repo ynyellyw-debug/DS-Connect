@@ -1,6 +1,7 @@
 <script setup lang="ts">
 defineProps<{
   name:
+    | "home"
     | "right-stick"
     | "left-stick"
     | "triggers"
@@ -29,7 +30,11 @@ defineProps<{
     stroke-linejoin="round"
     aria-hidden="true"
   >
-    <template v-if="name === 'right-stick'">
+    <template v-if="name === 'home'">
+      <path d="M2.5 7.2L8 2.5l5.5 4.7V13a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1V7.2Z" />
+      <path d="M6.2 14V9.5h3.6V14" />
+    </template>
+    <template v-else-if="name === 'right-stick'">
       <circle cx="8" cy="8" r="5.5" />
       <circle cx="8" cy="8" r="1.5" />
       <path d="M8 1.5v1.5M8 13v1.5M1.5 8H3M13 8h1.5" />
