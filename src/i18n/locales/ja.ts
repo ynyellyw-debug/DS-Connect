@@ -507,6 +507,6 @@ export const ja: Record<MessageKey, string> = {
   "modal.deadzoneShort": "デッドゾーン",
   "modal.prevSlotAria": "前のスロット",
   "modal.nextSlotAria": "次のスロット",
-  "curveEd.rawByte": "値 {val}",
-  "curveEd.addOnCurveHint": "カーソルで倍率表示・カスタム時は線クリックで点追加",
+  "curveEd.rawByte": "B{val}",
+  "curveEd.addOnCurveHint": "カーソル計測 · カスタム線クリック",
 };

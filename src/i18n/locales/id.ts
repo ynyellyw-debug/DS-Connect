@@ -507,6 +507,6 @@ export const id: Record<MessageKey, string> = {
   "modal.deadzoneShort": "Deadzone",
   "modal.prevSlotAria": "Slot sebelumnya",
   "modal.nextSlotAria": "Slot berikutnya",
-  "curveEd.rawByte": "Byte {val}",
-  "curveEd.addOnCurveHint": "Arahkan kursor untuk gain · Klik kurva di Kustom untuk tambah titik",
+  "curveEd.rawByte": "B{val}",
+  "curveEd.addOnCurveHint": "Arahkan kursor · Kustom: klik kurva",
 };

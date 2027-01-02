@@ -13,7 +13,6 @@ import {
 
 const gradId = useId();
 const clipId = useId();
-const bgGradId = useId();
 
 const MAX_INTERIOR_POINTS = 8; // 2 fixed endpoints + up to 8 interior = 10-point curve
 
@@ -35,12 +34,12 @@ const draggingIdx = ref<number | null>(null);
 const activeIdx = ref<number>(0);
 const hoverNormX = ref<number | null>(null);
 
-const W = 320;
-const H = 264;
+const W = 360;
+const H = 236;
 const PAD_L = 34;
-const PAD_R = 14;
-const PAD_T = 16;
-const PAD_B = 26;
+const PAD_R = 10;
+const PAD_T = 10;
+const PAD_B = 20;
 const PW = W - PAD_L - PAD_R;
 const PH = H - PAD_T - PAD_B;
 
@@ -55,6 +54,14 @@ function toSvgY(normY: number): number {
 const isLinearKneeCustom = computed(
   () => props.curveMode.type === "custom" && props.curveMode.curvature < 0.05,
 );
+
+const modeHeaderLabel = computed(() => {
+  const m = props.curveMode;
+  if (m.type === "linear") return t("stick.curveLinear");
+  if (m.type === "concave") return `${t("stick.curveConcave")} ${Math.round(m.curvature * 100)}%`;
+  if (m.type === "convex") return `${t("stick.curveConvex")} ${Math.round(m.curvature * 100)}%`;
+  return `${t("stick.curveCustom")} · ${props.controlPoints.length + 2}/10`;
+});
 
 const curvePath = computed(() =>
   buildSmoothSplinePath(props.samples, toSvgX, toSvgY, {
@@ -94,8 +101,8 @@ const dzBands = computed(() => {
   };
 });
 
-const minorTicks = [0.1, 0.2, 0.3, 0.4, 0.6, 0.7, 0.8, 0.9];
-const majorTicks = [0.25, 0.5, 0.75];
+const minorTicks = [0.25, 0.75];
+const centerTick = 0.5;
 
 const liveSlope = computed(() => {
   const queryX = props.liveInputR > 0.01 ? props.liveInputR : 0.5;
@@ -258,7 +265,21 @@ function updateSelectedCoord(axis: "x" | "y", pctVal: number) {
 </script>
 
 <template>
-  <div class="curve-wrap">
+  <div class="curve-stage">
+    <!-- Matching Card Header aligned with StickVisualizer -->
+    <div class="curve-top">
+      <span class="curve-title">{{ modeHeaderLabel }}</span>
+      <span class="curve-hud-pill mono">
+        <template v-if="hudState.active">
+          {{ hudState.inPct }}→{{ hudState.outPct }}% · ×{{ hudState.slope.toFixed(2) }} · {{ t("curveEd.rawByte", { val: hudState.rawByte }) }}
+        </template>
+        <template v-else>
+          {{ t("curveEd.gain") }} @50% · ×{{ hudState.slope.toFixed(2) }}
+        </template>
+      </span>
+    </div>
+
+    <!-- Edge-to-Edge Theme-Native Instrument Canvas -->
     <svg
       ref="svgRef"
       :viewBox="`0 0 ${W} ${H}`"
@@ -272,16 +293,11 @@ function updateSelectedCoord(axis: "x" | "y", pctVal: number) {
     >
       <defs>
         <linearGradient :id="gradId" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="var(--coral)" stop-opacity="0.22" />
-          <stop offset="72%" stop-color="var(--ice)" stop-opacity="0.08" />
+          <stop offset="0%" stop-color="var(--ice)" stop-opacity="0.16" />
           <stop offset="100%" stop-color="var(--ice)" stop-opacity="0.01" />
         </linearGradient>
-        <radialGradient :id="bgGradId" cx="50%" cy="46%" r="68%">
-          <stop offset="0%" stop-color="var(--scope-dish)" stop-opacity="1" />
-          <stop offset="100%" stop-color="var(--scope-bg)" stop-opacity="1" />
-        </radialGradient>
         <clipPath :id="clipId">
-          <rect :x="PAD_L" :y="PAD_T" :width="PW" :height="PH" rx="4" />
+          <rect :x="PAD_L" :y="PAD_T" :width="PW" :height="PH" rx="5" />
         </clipPath>
       </defs>
 
@@ -290,9 +306,9 @@ function updateSelectedCoord(axis: "x" | "y", pctVal: number) {
         :y="PAD_T"
         :width="PW"
         :height="PH"
-        rx="4"
-        :fill="`url(#${bgGradId})`"
-        stroke="var(--scope-ring)"
+        rx="5"
+        fill="var(--scope-dish)"
+        stroke="var(--scope-grid)"
         stroke-width="1"
       />
 
@@ -304,6 +320,17 @@ function updateSelectedCoord(axis: "x" | "y", pctVal: number) {
           :width="dzBands.innerWidth"
           :height="PH"
           fill="var(--coral-soft)"
+          fill-opacity="0.55"
+        />
+        <line
+          v-if="dzBands.innerWidth > 1"
+          :x1="PAD_L + dzBands.innerWidth"
+          :y1="PAD_T"
+          :x2="PAD_L + dzBands.innerWidth"
+          :y2="PAD_T + PH"
+          stroke="var(--coral-border)"
+          stroke-width="0.9"
+          stroke-dasharray="2 3"
         />
         <rect
           v-if="dzBands.outerWidth > 0"
@@ -312,30 +339,29 @@ function updateSelectedCoord(axis: "x" | "y", pctVal: number) {
           :width="dzBands.outerWidth"
           :height="PH"
           fill="var(--warn-soft)"
+          fill-opacity="0.55"
         />
 
-        <g v-for="m in minorTicks" :key="'mn' + m" opacity="0.34">
-          <line :x1="toSvgX(m)" :y1="PAD_T" :x2="toSvgX(m)" :y2="PAD_T + PH" stroke="var(--scope-grid)" stroke-width="0.6" />
-          <line :x1="PAD_L" :y1="toSvgY(m)" :x2="PAD_L + PW" :y2="toSvgY(m)" stroke="var(--scope-grid)" stroke-width="0.6" />
+        <g v-for="m in minorTicks" :key="'mn' + m" opacity="0.45">
+          <line :x1="toSvgX(m)" :y1="PAD_T" :x2="toSvgX(m)" :y2="PAD_T + PH" stroke="var(--scope-grid)" stroke-dasharray="2 3" stroke-width="0.7" />
+          <line :x1="PAD_L" :y1="toSvgY(m)" :x2="PAD_L + PW" :y2="toSvgY(m)" stroke="var(--scope-grid)" stroke-dasharray="2 3" stroke-width="0.7" />
         </g>
 
-        <g v-for="step in majorTicks" :key="'mj' + step">
-          <line :x1="toSvgX(step)" :y1="PAD_T" :x2="toSvgX(step)" :y2="PAD_T + PH" stroke="var(--scope-grid)" stroke-width="1" />
-          <line :x1="PAD_L" :y1="toSvgY(step)" :x2="PAD_L + PW" :y2="toSvgY(step)" stroke="var(--scope-grid)" stroke-width="1" />
-        </g>
+        <line :x1="toSvgX(centerTick)" :y1="PAD_T" :x2="toSvgX(centerTick)" :y2="PAD_T + PH" stroke="var(--scope-grid)" stroke-width="1" />
+        <line :x1="PAD_L" :y1="toSvgY(centerTick)" :x2="PAD_L + PW" :y2="toSvgY(centerTick)" stroke="var(--scope-grid)" stroke-width="1" />
 
         <path v-if="areaFillPath" :d="areaFillPath" :fill="`url(#${gradId})`" />
         <path
           v-if="signedDeviationPaths.boostPath"
           :d="signedDeviationPaths.boostPath"
           fill="var(--coral)"
-          fill-opacity="0.13"
+          fill-opacity="0.09"
         />
         <path
           v-if="signedDeviationPaths.dampPath"
           :d="signedDeviationPaths.dampPath"
           fill="var(--ice)"
-          fill-opacity="0.13"
+          fill-opacity="0.09"
         />
 
         <line
@@ -345,9 +371,9 @@ function updateSelectedCoord(axis: "x" | "y", pctVal: number) {
           :x2="PAD_L + PW"
           :y2="dzBands.antiInnerY"
           stroke="var(--ice)"
-          stroke-opacity="0.65"
-          stroke-dasharray="4 3"
-          stroke-width="1.1"
+          stroke-opacity="0.6"
+          stroke-dasharray="3 3"
+          stroke-width="1"
         />
 
         <line
@@ -356,7 +382,7 @@ function updateSelectedCoord(axis: "x" | "y", pctVal: number) {
           :x2="toSvgX(1)"
           :y2="toSvgY(1)"
           stroke="var(--scope-dash)"
-          stroke-dasharray="4 4"
+          stroke-dasharray="3 4"
           stroke-width="1"
         />
 
@@ -406,35 +432,23 @@ function updateSelectedCoord(axis: "x" | "y", pctVal: number) {
       <path
         :d="curvePath"
         fill="none"
+        stroke="var(--ice)"
+        stroke-opacity="0.16"
+        stroke-width="4.2"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+      />
+      <path
+        :d="curvePath"
+        fill="none"
         stroke="var(--scope-ink)"
-        stroke-width="2.2"
+        stroke-width="2.1"
         stroke-linecap="round"
         stroke-linejoin="round"
       />
 
-      <g>
-        <rect
-          :x="PAD_L + 6"
-          :y="PAD_T + 6"
-          width="186"
-          height="18"
-          rx="4"
-          fill="var(--scope-dish)"
-          fill-opacity="0.94"
-          stroke="var(--scope-grid)"
-        />
-        <text :x="PAD_L + 12" :y="PAD_T + 18" fill="var(--scope-ink)" font-size="8.6" class="mono">
-          <template v-if="hudState.active">
-            {{ hudState.inPct }}% → {{ hudState.outPct }}% · ×{{ hudState.slope.toFixed(2) }} · {{ t("curveEd.rawByte", { val: hudState.rawByte }) }}
-          </template>
-          <template v-else>
-            {{ t("curveEd.gain") }} @50% · ×{{ hudState.slope.toFixed(2) }}
-          </template>
-        </text>
-      </g>
-
       <g v-if="hoverReadout && draggingIdx === null">
-        <circle :cx="toSvgX(hoverReadout.x)" :cy="toSvgY(hoverReadout.y)" r="7" fill="var(--coral)" fill-opacity="0.16" />
+        <circle :cx="toSvgX(hoverReadout.x)" :cy="toSvgY(hoverReadout.y)" r="6.5" fill="var(--coral)" fill-opacity="0.16" />
         <circle
           :cx="toSvgX(hoverReadout.x)"
           :cy="toSvgY(hoverReadout.y)"
@@ -462,7 +476,7 @@ function updateSelectedCoord(axis: "x" | "y", pctVal: number) {
           <circle
             :cx="toSvgX(pt.x)"
             :cy="toSvgY(pt.y)"
-            :r="selectedIdx === idx ? 9 : 7.5"
+            :r="selectedIdx === idx ? 8.5 : 7"
             fill="none"
             :stroke="selectedIdx === idx ? 'var(--ice)' : 'var(--coral)'"
             stroke-opacity="0.32"
@@ -471,19 +485,19 @@ function updateSelectedCoord(axis: "x" | "y", pctVal: number) {
           <circle
             :cx="toSvgX(pt.x)"
             :cy="toSvgY(pt.y)"
-            :r="selectedIdx === idx ? 5.8 : 4.8"
+            :r="selectedIdx === idx ? 5.2 : 4.4"
             fill="var(--scope-dish)"
             :stroke="selectedIdx === idx ? 'var(--ice)' : 'var(--coral)'"
-            stroke-width="2"
+            stroke-width="1.9"
             style="cursor: grab"
             @pointerdown.stop="startDrag(idx, $event)"
           />
           <text
             v-if="controlPoints.length <= 5 || selectedIdx === idx"
             :x="toSvgX(pt.x)"
-            :y="toSvgY(pt.y) - 11"
+            :y="toSvgY(pt.y) - 10"
             :fill="selectedIdx === idx ? 'var(--ice)' : 'var(--scope-ink)'"
-            font-size="8.8"
+            font-size="8.4"
             text-anchor="middle"
             class="mono"
           >
@@ -492,29 +506,23 @@ function updateSelectedCoord(axis: "x" | "y", pctVal: number) {
         </g>
       </g>
 
-      <text :x="PAD_L + PW / 2" :y="H - 6" fill="var(--muted)" font-size="9.5" text-anchor="middle" class="mono">
-        {{ t("curveEd.input") }}
-      </text>
-      <text
-        :x="11"
-        :y="PAD_T + PH / 2"
-        fill="var(--muted)"
-        font-size="9.5"
-        text-anchor="middle"
-        class="mono"
-        :transform="`rotate(-90 11 ${PAD_T + PH / 2})`"
-      >
-        {{ t("curveEd.output") }}
-      </text>
+      <!-- Crisp Axis Scale Ticks aligned with StickVisualizer & AnalogModulePanel -->
+      <text :x="PAD_L - 6" :y="PAD_T + 7" text-anchor="end" fill="var(--muted)" font-size="8" class="mono">100%</text>
+      <text :x="PAD_L - 6" :y="PAD_T + PH * 0.5 + 3" text-anchor="end" fill="var(--muted)" font-size="8" class="mono">50%</text>
+      <text :x="PAD_L - 6" :y="PAD_T + PH" text-anchor="end" fill="var(--muted)" font-size="8" class="mono">0%</text>
+
+      <text :x="PAD_L" :y="H - 6" text-anchor="start" fill="var(--muted)" font-size="8" class="mono">0%</text>
+      <text :x="PAD_L + PW * 0.5" :y="H - 6" text-anchor="middle" fill="var(--muted)" font-size="8.5" class="mono">{{ t("curveEd.input") }} 50%</text>
+      <text :x="PAD_L + PW" :y="H - 6" text-anchor="end" fill="var(--muted)" font-size="8" class="mono">100%</text>
     </svg>
 
-    <div class="curve-hint mono">{{ t("curveEd.addOnCurveHint") }}</div>
-
-    <div v-if="isCustom && selectedPoint" class="pt-toolbar mono">
+    <!-- Matching Bottom Hairline Footer aligned with StickVisualizer -->
+    <div v-if="isCustom && selectedPoint" class="curve-footer custom mono">
       <div class="pt-row">
-        <span class="pt-badge">{{ controlPoints.length + 2 }}/10 pts · P{{ selectedIdx + 1 }}</span>
+        <span class="pt-badge">P{{ selectedIdx + 1 }} · ({{ Math.round(selectedPoint.x * 100) }}%, {{ Math.round(selectedPoint.y * 100) }}%)</span>
         <div class="pt-btns">
           <button
+            type="button"
             class="btn btn-sm"
             :disabled="controlPoints.length >= MAX_INTERIOR_POINTS"
             @click="addPoint"
@@ -522,6 +530,7 @@ function updateSelectedCoord(axis: "x" | "y", pctVal: number) {
             {{ t("curveEd.addPoint") }}
           </button>
           <button
+            type="button"
             class="btn btn-sm"
             :disabled="controlPoints.length <= 1"
             @click="removeSelectedPoint"
@@ -558,46 +567,94 @@ function updateSelectedCoord(axis: "x" | "y", pctVal: number) {
         </span>
       </div>
     </div>
+    <div v-else class="curve-footer mono">
+      <span class="curve-hint" :title="t('curveEd.addOnCurveHint')">{{ t("curveEd.addOnCurveHint") }}</span>
+      <span class="curve-scale-tag">DZ {{ Math.round(deadzone.inner * 100) }}%</span>
+    </div>
   </div>
 </template>
 
 <style scoped>
-.curve-wrap {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
+.curve-stage {
   background: var(--well);
   border: 1px solid var(--line);
   border-radius: var(--radius-card);
-  padding: 10px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.curve-top {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.curve-title {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.curve-hud-pill {
+  padding: 2px 6px;
+  border-radius: var(--radius-ctrl);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  font-size: 10px;
+  color: var(--ice);
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .curve-svg {
   width: 100%;
-  max-width: 320px;
   height: auto;
+  display: block;
   touch-action: none;
   user-select: none;
 }
 
-.curve-hint {
-  font-size: 9.5px;
-  color: var(--muted);
-  text-align: center;
-}
-
-.pt-toolbar {
+.curve-footer {
   width: 100%;
-  max-width: 320px;
   border-top: 1px solid var(--line);
   padding-top: 7px;
   display: flex;
-  flex-direction: column;
-  gap: 6px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   font-size: 10.5px;
+  color: var(--muted);
+  min-width: 0;
+}
+
+.curve-footer.custom {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
   color: var(--text);
+}
+
+.curve-hint {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.curve-scale-tag {
+  color: var(--text-2);
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .pt-row {
@@ -614,11 +671,6 @@ function updateSelectedCoord(axis: "x" | "y", pctVal: number) {
 .pt-btns {
   display: flex;
   gap: 4px;
-}
-
-.pt-btn {
-  padding: 2px 7px;
-  font-size: 10.5px;
 }
 
 .pt-coord {

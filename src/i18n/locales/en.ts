@@ -505,8 +505,8 @@ export const en = {
   "modal.deadzoneShort": "Deadzone",
   "modal.prevSlotAria": "Previous slot",
   "modal.nextSlotAria": "Next slot",
-  "curveEd.rawByte": "Byte {val}",
-  "curveEd.addOnCurveHint": "Hover for live gain · Click spline in Custom to add point",
+  "curveEd.rawByte": "B{val}",
+  "curveEd.addOnCurveHint": "Hover inspect · Custom: click curve",
 } as const;
 
 export type MessageKey = keyof typeof en;

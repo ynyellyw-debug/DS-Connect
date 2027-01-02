@@ -127,6 +127,23 @@ test("Review hardening: modal traps Tab focus + atomic save-switch, 3 Home game 
   assert.match(quickMatch[0], /resolveSlotForProfileSwitch/);
 });
 
+test("P1-P4 cards & Omah Pawon modal render game cover artwork, and Curve card matches StickVisualizer theme", () => {
+  const home = compileSfcCheck("src/components/HomeOverviewPanel.vue");
+  assert.match(home.src, /resolveGameArtwork/);
+  assert.match(home.src, /slot-art-img/);
+
+  const modal = compileSfcCheck("src/components/ProfileSettingsModal.vue");
+  assert.match(modal.src, /resolveGameArtwork/);
+  assert.match(modal.src, /pawon-art-banner/);
+
+  const curveEd = compileSfcCheck("src/components/StickCurveEditor.vue");
+  assert.match(curveEd.src, /curve-stage/);
+  assert.match(curveEd.src, /curve-top/);
+  assert.match(curveEd.src, /curve-hud-pill/);
+  assert.match(curveEd.src, /curve-footer/);
+  assert.doesNotMatch(curveEd.src, /bgGradId/, "must use crisp theme-native scope surface without muddy radial vignette");
+});
+
 test("runConfigureProfileSequence awaits async profile switch before navigating away from Home", async () => {
   const events = [];
   let resolveSwitch;

@@ -3,7 +3,8 @@ import { computed } from "vue";
 import { t } from "../i18n";
 import type { OutputMode, ProfileState, ProfileStoreSnapshot, TelemetryFrame } from "../types";
 import { clampNorm } from "../utils/heroStageGeometry";
-import { deriveGameMonogram, type GameSlotEntry, type SlotId } from "../utils/profileSlotMeta";
+import { resolveGameArtwork } from "../utils/gameArtwork";
+import { type GameSlotEntry, type SlotId } from "../utils/profileSlotMeta";
 import DualSenseHeroStage from "./DualSenseHeroStage.vue";
 import NavIcon from "./NavIcon.vue";
 import StickDotMatrixScope from "./StickDotMatrixScope.vue";
@@ -210,7 +211,15 @@ function onClickGameRow(slot: GameSlotEntry, gameIdx: number, evt: MouseEvent) {
               :class="{ current: activeSlotId === slot.slotId && gIdx === slot.activeGameIndex }"
               @click="onClickGameRow(slot, gIdx, $event)"
             >
-              <span class="slot-monogram mono">{{ deriveGameMonogram(gameName) }}</span>
+              <span class="slot-art-frame">
+                <img
+                  class="slot-art-img"
+                  :src="resolveGameArtwork(gameName).src"
+                  alt=""
+                  width="48"
+                  height="26"
+                />
+              </span>
               <span class="slot-game-title" :title="gameName">{{ gameName }}</span>
               <span
                 class="status-dot"
@@ -428,7 +437,7 @@ function onClickGameRow(slot: GameSlotEntry, gameIdx: number, evt: MouseEvent) {
   align-items: center;
   gap: 8px;
   width: 100%;
-  padding: 5px 8px;
+  padding: 4px 8px 4px 4px;
   border-radius: var(--radius-ctrl);
   background: var(--well);
   border: 1px solid var(--line);
@@ -437,7 +446,8 @@ function onClickGameRow(slot: GameSlotEntry, gameIdx: number, evt: MouseEvent) {
   text-align: left;
   transition:
     border-color var(--dur-fast) var(--ease-ui),
-    color var(--dur-fast) var(--ease-ui);
+    color var(--dur-fast) var(--ease-ui),
+    background-color var(--dur-fast) var(--ease-ui);
 }
 
 .slot-game-row:hover,
@@ -446,16 +456,23 @@ function onClickGameRow(slot: GameSlotEntry, gameIdx: number, evt: MouseEvent) {
   color: var(--text);
 }
 
-.slot-monogram {
-  min-width: 34px;
-  padding: 2px 5px;
+.slot-art-frame {
+  position: relative;
+  display: block;
+  width: 48px;
+  height: 26px;
   border-radius: 4px;
-  background: var(--panel-2);
+  overflow: hidden;
   border: 1px solid var(--line);
-  text-align: center;
-  font-size: 10px;
-  font-weight: 600;
-  color: var(--text);
+  background: var(--scope-bg);
+  flex-shrink: 0;
+}
+
+.slot-art-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 
 .slot-game-title {

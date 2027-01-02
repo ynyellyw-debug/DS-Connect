@@ -3,10 +3,10 @@ import { computed, nextTick, onMounted, onUnmounted, ref, useId, watch } from "v
 import { t } from "../i18n";
 import type { CurveMode, ProfileState } from "../types";
 import { buildAreaFillPath, buildSmoothSplinePath, type Point2D } from "../utils/diagramGeometry";
+import { resolveGameArtwork } from "../utils/gameArtwork";
 import {
   applyProfileSelectionToDraft,
   createModalDraft,
-  deriveGameMonogram,
   isModalDraftDirty,
   parseGameTagsInput,
   SLOT_IDS,
@@ -115,7 +115,7 @@ const activeGameTitle = computed(() => {
   return list[Math.min(Math.max(draft.value.activeGameIndex, 0), list.length - 1)] ?? list[0];
 });
 
-const gameMonogram = computed(() => deriveGameMonogram(activeGameTitle.value));
+const activeGameArtwork = computed(() => resolveGameArtwork(activeGameTitle.value));
 
 const isCurrentSlotOnNow = computed(
   () => !!draft.value && props.activeSlotId === draft.value.slotId
@@ -154,7 +154,7 @@ const gyroModeReadout = computed(() => {
 
 // Live preview spark curve inside Left Visual Card driven directly from buffered draft
 const PREVIEW_W = 260;
-const PREVIEW_H = 148;
+const PREVIEW_H = 88;
 const previewSamples = computed<Point2D[]>(() => {
   if (!draft.value || !selectedProfileObj.value) return [];
   const dz = Math.max(0, Math.min(0.25, draft.value.deadzoneInner));
@@ -359,56 +359,65 @@ onUnmounted(() => window.removeEventListener("keydown", onKeyDown));
           :aria-label="activeGameTitle"
           tabindex="-1"
         >
-          <!-- LEFT COLUMN: Hero Card + 3-Stat Architectural Row (Omah Pawon layout) -->
+          <!-- LEFT COLUMN: Omah Pawon Hero Cover + Mini Curve + 3-Stat Footer -->
           <aside class="pawon-left">
             <div class="pawon-hero-card">
-              <div class="pawon-hero-top">
-                <span class="pill" :class="isCurrentSlotOnNow ? 'ok' : ''">
-                  <span class="status-dot" :class="isCurrentSlotOnNow ? 'ok' : ''"></span>
-                  {{ isCurrentSlotOnNow ? t("slots.onNow") : draft.slotId }}
-                </span>
-                <span class="monogram-chip mono">{{ gameMonogram }}</span>
-              </div>
-
-              <div class="pawon-hero-visual">
-                <svg :viewBox="`0 0 ${PREVIEW_W} ${PREVIEW_H}`" class="pawon-spark-svg" aria-hidden="true">
-                  <defs>
-                    <linearGradient :id="`pk-${uid}`" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stop-color="var(--coral)" stop-opacity="0.28" />
-                      <stop offset="100%" stop-color="var(--ice)" stop-opacity="0.02" />
-                    </linearGradient>
-                  </defs>
-                  <line
-                    v-for="frac in [0.25, 0.5, 0.75]"
-                    :key="'pgx' + frac"
-                    :x1="16 + (PREVIEW_W - 32) * frac"
-                    y1="12"
-                    :x2="16 + (PREVIEW_W - 32) * frac"
-                    :y2="PREVIEW_H - 12"
-                    stroke="var(--scope-grid)"
-                    stroke-opacity="0.32"
-                    stroke-width="0.6"
-                  />
-                  <line
-                    v-for="frac in [0.25, 0.5, 0.75]"
-                    :key="'pgy' + frac"
-                    x1="16"
-                    :y1="12 + (PREVIEW_H - 24) * frac"
-                    :x2="PREVIEW_W - 16"
-                    :y2="12 + (PREVIEW_H - 24) * frac"
-                    stroke="var(--scope-grid)"
-                    stroke-opacity="0.32"
-                    stroke-width="0.6"
-                  />
-                  <line x1="16" :y1="PREVIEW_H - 12" :x2="PREVIEW_W - 16" y2="12" stroke="var(--scope-dash)" stroke-dasharray="3 3" stroke-width="1" />
-                  <path v-if="previewAreaPath" :d="previewAreaPath" :fill="`url(#pk-${uid})`" />
-                  <path v-if="previewSplinePath" :d="previewSplinePath" fill="none" stroke="var(--coral)" stroke-width="2.2" stroke-linecap="round" />
-                </svg>
-                <div class="pawon-hero-caption">
-                  <span class="pawon-game-display">{{ activeGameTitle }}</span>
-                  <span class="pawon-profile-sub">{{ draft.profileName }}</span>
+              <div class="pawon-art-banner">
+                <img
+                  class="pawon-art-img"
+                  :src="activeGameArtwork.src"
+                  :alt="activeGameTitle"
+                />
+                <div class="pawon-art-scrim" aria-hidden="true"></div>
+                <div class="pawon-hero-overlay">
+                  <span class="pill pawon-float-pill" :class="isCurrentSlotOnNow ? 'ok' : ''">
+                    <span class="status-dot" :class="isCurrentSlotOnNow ? 'ok' : ''"></span>
+                    {{ isCurrentSlotOnNow ? t("slots.onNow") : draft.slotId }}
+                  </span>
+                  <span class="monogram-chip mono">{{ activeGameArtwork.monogram }}</span>
                 </div>
               </div>
+
+              <div class="pawon-hero-caption">
+                <span class="pawon-game-display">{{ activeGameTitle }}</span>
+                <span class="pawon-profile-sub">{{ draft.profileName }}</span>
+              </div>
+
+              <svg :viewBox="`0 0 ${PREVIEW_W} ${PREVIEW_H}`" class="pawon-spark-svg" aria-hidden="true">
+                <defs>
+                  <linearGradient :id="`pk-${uid}`" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stop-color="var(--ice)" stop-opacity="0.22" />
+                    <stop offset="100%" stop-color="var(--ice)" stop-opacity="0.01" />
+                  </linearGradient>
+                </defs>
+                <line
+                  v-for="frac in [0.25, 0.5, 0.75]"
+                  :key="'pgx' + frac"
+                  :x1="16 + (PREVIEW_W - 32) * frac"
+                  y1="10"
+                  :x2="16 + (PREVIEW_W - 32) * frac"
+                  :y2="PREVIEW_H - 10"
+                  stroke="var(--scope-grid)"
+                  stroke-opacity="0.35"
+                  stroke-dasharray="2 3"
+                  stroke-width="0.7"
+                />
+                <line
+                  v-for="frac in [0.25, 0.5, 0.75]"
+                  :key="'pgy' + frac"
+                  x1="16"
+                  :y1="10 + (PREVIEW_H - 20) * frac"
+                  :x2="PREVIEW_W - 16"
+                  :y2="10 + (PREVIEW_H - 20) * frac"
+                  stroke="var(--scope-grid)"
+                  stroke-opacity="0.35"
+                  stroke-dasharray="2 3"
+                  stroke-width="0.7"
+                />
+                <line x1="16" :y1="PREVIEW_H - 10" :x2="PREVIEW_W - 16" y2="10" stroke="var(--scope-dash)" stroke-dasharray="3 3" stroke-width="1" />
+                <path v-if="previewAreaPath" :d="previewAreaPath" :fill="`url(#pk-${uid})`" />
+                <path v-if="previewSplinePath" :d="previewSplinePath" fill="none" stroke="var(--scope-ink)" stroke-width="2" stroke-linecap="round" />
+              </svg>
             </div>
 
             <div class="pawon-stats-trio">
@@ -723,7 +732,7 @@ onUnmounted(() => window.removeEventListener("keydown", onKeyDown));
   flex-direction: column;
   justify-content: space-between;
   min-height: 0;
-  gap: 8px;
+  gap: 10px;
   flex: 1;
   padding: 12px;
   border-radius: 12px;
@@ -731,38 +740,68 @@ onUnmounted(() => window.removeEventListener("keydown", onKeyDown));
   border: 1px solid var(--line-hi);
 }
 
-.pawon-hero-top {
+.pawon-art-banner {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 9px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  background: var(--scope-bg);
+  flex-shrink: 0;
+}
+
+.pawon-art-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.pawon-art-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    to bottom,
+    rgba(9, 12, 16, 0.55) 0%,
+    rgba(9, 12, 16, 0) 45%,
+    rgba(9, 12, 16, 0.72) 100%
+  );
+  pointer-events: none;
+}
+
+.pawon-hero-overlay {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  right: 8px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
 }
 
+.pawon-float-pill {
+  backdrop-filter: blur(6px);
+  background: rgba(11, 14, 19, 0.78);
+}
+
 .monogram-chip {
   padding: 3px 8px;
   border-radius: var(--radius-ctrl);
-  background: var(--well);
-  border: 1px solid var(--line);
-  color: var(--text-2);
-  font-size: 11px;
+  background: rgba(11, 14, 19, 0.78);
+  backdrop-filter: blur(6px);
+  border: 1px solid var(--line-hi);
+  color: var(--text);
+  font-size: 10.5px;
   font-weight: 600;
-}
-
-.pawon-hero-visual {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 14px;
 }
 
 .pawon-spark-svg {
   width: 100%;
-  max-width: 268px;
   height: auto;
   border-radius: 8px;
-  background: var(--scope-bg);
+  background: var(--scope-dish);
   border: 1px solid var(--line);
 }
 
