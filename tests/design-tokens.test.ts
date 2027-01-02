@@ -352,3 +352,62 @@ test("nier-yorha theme concept is registered as 8th light-parchment entry withou
     assert.ok(dict["studio.concept.nier-yorha.tagline"]?.trim().length > 0);
   }
 });
+
+test("main.ts loads IBM Plex Sans 500/600 fonts and imports nier.css after persona3.css", () => {
+  const mainSrc = fs.readFileSync(path.join(rootDir, "src/main.ts"), "utf8");
+  assert.match(mainSrc, /@fontsource\/ibm-plex-sans\/500\.css/);
+  assert.match(mainSrc, /@fontsource\/ibm-plex-sans\/600\.css/);
+  const baseIdx = mainSrc.indexOf('import "./styles.css"');
+  const p3Idx = mainSrc.indexOf('import "./styles/persona3.css"');
+  const nierIdx = mainSrc.indexOf('import "./styles/nier.css"');
+  assert.ok(baseIdx !== -1 && p3Idx > baseIdx && nierIdx > p3Idx, "nier.css must import after styles.css & persona3.css");
+});
+
+test("nier.css isolates selectors strictly, enforces important surface/radius/DualRangeSlider, non-clobbering dividers, contrast, JA safety, and upright SVGs", () => {
+  const css = fs.readFileSync(path.join(rootDir, "src/styles/nier.css"), "utf8");
+
+  assert.match(css, /:root\[data-theme="nier-yorha"\]\[data-radius="sharp"\][\s\S]*--radius-frame:\s*0px\s*!important/);
+  assert.match(css, /:root\[data-theme="nier-yorha"\]\[data-surface="glass"\][\s\S]*--panel:\s*rgba\([^)]+\)\s*!important/);
+  assert.match(css, /:root\[data-theme="nier-yorha"\]\s+input\[type="range"\]:not\(\.thumb-input\)::-webkit-slider-runnable-track/);
+  assert.match(css, /:root\[data-theme="nier-yorha"\]\s+input\[type="range"\]\.thumb-input::-webkit-slider-runnable-track[\s\S]*border:\s*none/);
+  assert.match(css, /:root\[data-theme="nier-yorha"\]\s+:is\(\.slider-track,\s*\.slider-track:hover,\s*\.slider-track:focus-within\)\s+\.track-fill[\s\S]*background:\s*var\(--nier-charcoal\)/);
+  assert.match(css, /:root\[data-theme="nier-yorha"\]\s+\.strip-block:not\(:last-child\)\s*\{[\s\S]*border-bottom-color:/);
+  assert.match(css, /:root\[data-theme="nier-yorha"\]\s+:is\(\.tel-cell,\s*\.sig-card\)\s*\{\s*border-right-color:/);
+  assert.doesNotMatch(css, /:root\[data-theme="nier-yorha"\]\s+:is\(\.tel-cell,\s*\.sig-card\)\s*\{[^}]*border-right:\s/);
+  assert.match(css, /:root\[data-theme="nier-yorha"\]\s+\.topbar-theme-chip\s+\.theme-dot[\s\S]*background:\s*#e06c50\s*!important/);
+  assert.match(css, /:root\[data-theme="nier-yorha"\]\s+:is\(\.pawon-float-pill,\s*\.monogram-chip\)[\s\S]*backdrop-filter:\s*none/);
+  assert.match(css, /:root\[data-theme="nier-yorha"\]\s+:is\([^)]*\.theme-quick-btn[^)]*\)\.just-applied[\s\S]*background:\s*var\(--nier-charcoal\)\s*!important/);
+  assert.match(css, /:root\[data-theme="nier-yorha"\]\s+\.concept-row\.just-applied[\s\S]*background:\s*#c8c2aa\s*!important/);
+  assert.match(css, /:root\[data-theme="nier-yorha"\]\s+:is\(\.btn-primary\.just-applied,\s*\.btn-accent\.just-applied,\s*\.concept-row\.active\.just-applied\s+\.concept-state\)[\s\S]*background:\s*#9e3b25\s*!important/);
+  assert.match(css, /:root\[data-theme="nier-yorha"\]\s+\.slot-game-row\.current\s+\.status-dot\.ok[\s\S]*background:\s*#e06c50/);
+  assert.match(css, /:root\[data-theme="nier-yorha"\]\[data-lang="ja"\][\s\S]*font-style:\s*normal[\s\S]*line-break:\s*strict[\s\S]*font-synthesis-weight:\s*none[\s\S]*text-shadow:\s*none/);
+  assert.match(css, /:root\[data-theme="nier-yorha"\]\s+\.home-center-stage[\s\S]*min-width:\s*0/);
+  assert.match(css, /:root\[data-theme="nier-yorha"\]\s+\.vis-top[\s\S]*flex-wrap:\s*wrap/);
+  assert.match(css, /:root\[data-theme="nier-yorha"\]\s+\.vis-footer[\s\S]*flex-wrap:\s*wrap/);
+  assert.match(css, /@media\s*\(max-width:\s*1200px\)[\s\S]*\.topbar-profile-chip[\s\S]*max-width:\s*132px/);
+
+  for (const sel of [
+    ".curve-svg", ".dish-svg", ".dot-matrix-svg", ".pawon-spark-svg", ".wheel-svg",
+    ".scope-svg", ".vel-svg", ".cal-radar", ".bz-svg", ".gauge-svg",
+    ".gimbal-svg", ".wave-svg", ".mod-chart", ".hero-ds5-svg", ".ds5-canvas-el",
+  ]) {
+    assert.ok(css.includes(sel), `Expected geometry protection rule for ${sel}`);
+  }
+
+  const stripped = css
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/@media\s*[^{]+\{/g, "");
+  const ruleHeaders = [...stripped.matchAll(/(?:^|\})\s*([^{}@]+)\{/g)]
+    .map((m) => m[1].trim())
+    .filter(Boolean);
+  assert.ok(ruleHeaders.length > 10, "Expected substantive NieR YoRHa selector rules");
+  for (const header of ruleHeaders) {
+    for (const part of splitTopLevelCommas(header)) {
+      assert.match(
+        part,
+        /^:root\[data-theme="nier-yorha"\]/,
+        `Unscoped selector leaks outside NieR YoRHa theme: ${part}`,
+      );
+    }
+  }
+});
