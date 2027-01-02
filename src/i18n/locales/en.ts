@@ -511,6 +511,8 @@ export const en = {
   "studio.concept.persona5.tagline": "Stark ink obsidian, phantom crimson slashes, inverted CONFIG plates",
   "studio.concept.persona3.arch": "Hydro-kinetic shard topbar, midnight abyss",
   "studio.concept.persona3.tagline": "Deep abyss navy, electric cyan refraction, P3 Reload CONFIG plates",
+  "studio.concept.nier-yorha.arch": "YoRHa Bunker topbar, warm tactical parchment",
+  "studio.concept.nier-yorha.tagline": "Warm parchment beige, double-rule Bunker hairlines, OS plug-in chip plates",
 } as const;
 
 export type MessageKey = keyof typeof en;

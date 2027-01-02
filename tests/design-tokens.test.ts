@@ -326,3 +326,29 @@ test("persona3.css Pro review fixes: WCAG AA crimson flash contrast and non-clob
   assert.match(css, /:root\[data-theme="persona3"\]\s+:is\(\.tel-cell,\s*\.sig-card\)\s*\{\s*border-right-color:/);
   assert.doesNotMatch(css, /:root\[data-theme="persona3"\]\s+:is\(\.tel-cell,\s*\.sig-card\)\s*\{[^}]*border-right:\s/);
 });
+
+test("nier-yorha theme concept is registered as 8th light-parchment entry without displacing Obsidian Studio", () => {
+  assert.equal(DEFAULT_DESIGN_PREFS.themeId, "obsidian-studio");
+  assert.equal(THEME_CONCEPTS[0]?.id, "obsidian-studio");
+
+  const nier = THEME_CONCEPTS.find((c) => c.id === "nier-yorha");
+  assert.ok(nier, "Expected nier-yorha entry in THEME_CONCEPTS");
+  assert.equal(THEME_CONCEPTS[7]?.id, "nier-yorha");
+  assert.equal(nier.name, "NieR YoRHa");
+  assert.equal(nier.colorScheme, "light");
+  assert.equal(nier.typoVoice, "sans");
+  assert.deepEqual(nier.recommended, { layout: "topbar", surface: "elevated", radius: "sharp" });
+  assert.equal(nier.tokens.chassis, "#d6d0b8");
+  assert.equal(nier.tokens.panel, "#ebe6d3");
+  assert.equal(nier.tokens.coral, "#9e3b25");
+  assert.equal(nier.tokens.ice, "#225c6e");
+  assert.equal(nier.tokens.ok, "#2f6f3e");
+  assert.equal(nier.tokens.sliderFill, "#454239");
+  assert.equal(nier.tokens.scopeInk, "#35332d");
+  assert.equal(nier.tokens.cardShadow, "3px 3px 0 rgba(69, 66, 57, 0.28)");
+
+  for (const dict of [en, id, ja]) {
+    assert.ok(dict["studio.concept.nier-yorha.arch"]?.trim().length > 0);
+    assert.ok(dict["studio.concept.nier-yorha.tagline"]?.trim().length > 0);
+  }
+});

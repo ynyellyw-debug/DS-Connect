@@ -7,7 +7,8 @@ export type ThemeId =
   | "instrument-mono"
   | "paper-swiss"
   | "persona5"
-  | "persona3";
+  | "persona3"
+  | "nier-yorha";
 
 export type LayoutMode = "console" | "floating" | "compact" | "topbar";
 export type SurfaceMode = "matte" | "elevated" | "glass";
@@ -387,6 +388,51 @@ export const THEME_CONCEPTS: ThemeConcept[] = [
       scopeDash: "rgba(255, 71, 126, 0.45)",
       scopeRing: "rgba(148, 209, 255, 0.36)",
       cardShadow: "4px 4px 0 #004e98",
+    },
+  },
+  {
+    id: "nier-yorha",
+    name: "NieR YoRHa",
+    tagline: "Warm parchment beige, double-rule Bunker hairlines, OS plug-in chip plates",
+    architectureNote: "YoRHa Bunker topbar, warm tactical parchment",
+    taglineKey: "studio.concept.nier-yorha.tagline",
+    archKey: "studio.concept.nier-yorha.arch",
+    colorScheme: "light",
+    typoVoice: "sans",
+    recommended: { layout: "topbar", surface: "elevated", radius: "sharp" },
+    tokens: {
+      chassis: "#d6d0b8",
+      chassisFx:
+        "linear-gradient(rgba(69, 66, 57, 0.055) 1px, transparent 1px), linear-gradient(90deg, rgba(69, 66, 57, 0.055) 1px, transparent 1px), linear-gradient(165deg, #dfd9c3 0%, #cfc9b0 100%)",
+      chassisFxSize: "24px 24px, 24px 24px, 100% 100%",
+      chassisFxRepeat: "repeat, repeat, no-repeat",
+      benchFx: "radial-gradient(rgba(69, 66, 57, 0.07) 1px, transparent 1px)",
+      benchFxSize: "16px 16px",
+      benchFxRepeat: "repeat",
+      logoFilter: "invert(0.91) sepia(0.24) saturate(1.45) hue-rotate(-6deg) contrast(1.18)",
+      panel: "#ebe6d3",
+      panel2: "#c8c2aa",
+      well: "#dfd9c3",
+      line: "rgba(69, 66, 57, 0.24)",
+      lineHi: "rgba(69, 66, 57, 0.72)",
+      text: "#35332d",
+      text2: "#4d493f",
+      muted: "#5c574b",
+      inkDark: "#f4f1ea",
+      solidLight: "#454239",
+      coral: "#9e3b25",
+      ice: "#225c6e",
+      ok: "#2f6f3e",
+      warn: "#9e4a12",
+      sliderTrack: "rgba(69, 66, 57, 0.24)",
+      sliderFill: "#454239",
+      scopeBg: "#e3dec8",
+      scopeDish: "#dad4bc",
+      scopeInk: "#35332d",
+      scopeGrid: "rgba(53, 51, 45, 0.14)",
+      scopeDash: "rgba(158, 59, 37, 0.48)",
+      scopeRing: "rgba(53, 51, 45, 0.36)",
+      cardShadow: "3px 3px 0 rgba(69, 66, 57, 0.28)",
     },
   },
 ];

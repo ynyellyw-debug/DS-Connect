@@ -513,4 +513,6 @@ export const ja: Record<MessageKey, string> = {
   "studio.concept.persona5.tagline": "漆黒インク、ファントムクリムゾンの斜線、反転する CONFIG バー",
   "studio.concept.persona3.arch": "ハイドロシャード上部バー・深海ネイビー",
   "studio.concept.persona3.tagline": "深海の紺、エレクトリックシアンの屈折、P3R風 CONFIG プレート",
+  "studio.concept.nier-yorha.arch": "ヨルハ・バンカー上部バー、温かみのある戦術パーチメント",
+  "studio.concept.nier-yorha.tagline": "温かな羊皮紙ベージュ、バンカー二重罫線、プラグインチップ型パネル",
 };
