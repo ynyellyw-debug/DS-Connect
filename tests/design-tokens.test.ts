@@ -586,3 +586,74 @@ test("zzz-hdd theme concept is registered as 10th cassette-futurism CRT entry wi
     assert.ok(dict["studio.concept.zzz-hdd.tagline"]?.trim().length > 0);
   }
 });
+
+test("main.ts loads Space Grotesk 500/700 fonts and imports zzz.css after evangelion.css", () => {
+  const mainSrc = fs.readFileSync(path.join(rootDir, "src/main.ts"), "utf8");
+  assert.match(mainSrc, /@fontsource\/space-grotesk\/500\.css/);
+  assert.match(mainSrc, /@fontsource\/space-grotesk\/700\.css/);
+  const baseIdx = mainSrc.indexOf('import "./styles.css"');
+  const evaIdx = mainSrc.indexOf('import "./styles/evangelion.css"');
+  const zzzIdx = mainSrc.indexOf('import "./styles/zzz.css"');
+  assert.ok(baseIdx !== -1 && evaIdx > baseIdx && zzzIdx > evaIdx, "zzz.css must import after styles.css & evangelion.css");
+});
+
+test("zzz.css isolates selectors strictly, enforces molded soft radius, Frost blur clear, CRT wing bezels, AAA orange/lime ink, DualRangeSlider 4px, and JA rules", () => {
+  const css = fs.readFileSync(path.join(rootDir, "src/styles/zzz.css"), "utf8");
+
+  assert.match(css, /:root\[data-theme="zzz-hdd"\]\[data-radius="soft"\]\s*\{[^}]*--radius-frame:\s*12px\s*!important/);
+  assert.match(css, /:root\[data-theme="zzz-hdd"\]\[data-surface="glass"\]\s*\{[^}]*--panel:\s*rgba\([^)]+\)\s*!important/);
+  assert.match(css, /:root\[data-theme="zzz-hdd"\]\[data-surface="glass"\]\s+:is\(\.topbar-shell,\s*\.bench,\s*\.oled-stage,\s*\.strip,\s*\.pawon-backdrop\)\s*\{[^}]*backdrop-filter:\s*none/);
+  assert.match(css, /:root\[data-theme="zzz-hdd"\]\s+\.dot-matrix-btn\s*\{[^}]*background:\s*var\(--scope-dish\)/);
+  assert.match(css, /:root\[data-theme="zzz-hdd"\]\s+input\[type="range"\]:not\(\.thumb-input\)::-webkit-slider-runnable-track/);
+  assert.match(css, /:root\[data-theme="zzz-hdd"\]\s+input\[type="range"\]\.thumb-input::-webkit-slider-runnable-track\s*\{[^}]*height:\s*4px[^}]*background:\s*transparent[^}]*border:\s*none/);
+  assert.match(css, /:root\[data-theme="zzz-hdd"\]\s+:is\(\.slider-track,\s*\.slider-track:hover,\s*\.slider-track:focus-within\)\s+\.track-fill\s*\{[^}]*background:\s*var\(--zzz-lime\)/);
+  assert.match(css, /:root\[data-theme="zzz-hdd"\]\s+\.strip-block:not\(:last-child\)\s*\{[^}]*border-bottom-color:/);
+  assert.match(css, /:root\[data-theme="zzz-hdd"\]\s+:is\(\.tel-cell,\s*\.sig-card\)\s*\{\s*border-right-color:/);
+  assert.doesNotMatch(css, /:root\[data-theme="zzz-hdd"\]\s+:is\(\.tel-cell,\s*\.sig-card\)\s*\{[^}]*border-right:\s/);
+  assert.match(css, /:root\[data-theme="zzz-hdd"\]\s+:is\(\.telemetry-strip\s+\.tel-cell:first-child,\s*\.signal-summary\s+\.sig-card:first-child\)\s*\{[^}]*padding-left:\s*8px/);
+  assert.match(css, /:root\[data-theme="zzz-hdd"\]\s+\.topbar-theme-chip\s+\.theme-dot\s*\{[^}]*background:\s*#ff7b1c\s*!important/);
+  assert.match(css, /:root\[data-theme="zzz-hdd"\]\s+\.topbar-theme-chip\.just-applied\s+\.theme-dot\s*\{[^}]*background:\s*var\(--zzz-ink\)\s*!important/);
+  assert.match(css, /:root\[data-theme="zzz-hdd"\]\s+:is\(\.pawon-float-pill,\s*\.monogram-chip\)\s*\{[^}]*backdrop-filter:\s*none/);
+  assert.match(css, /:root\[data-theme="zzz-hdd"\]\s+:is\(\.btn-primary,\s*\.btn-accent\)\s*\{[^}]*background:\s*var\(--zzz-lime\)[^}]*color:\s*var\(--zzz-ink\)/);
+  assert.match(css, /:root\[data-theme="zzz-hdd"\]\s+:is\(\.preset-chips\s+\.btn-primary,\s*\.btn\.btn-selected\)\s*\{[^}]*background:\s*var\(--panel-2\)/);
+  assert.match(css, /:root\[data-theme="zzz-hdd"\]\s+\.btn-primary:disabled\s*\{[^}]*background:\s*var\(--panel-2\)/);
+  assert.match(css, /:root\[data-theme="zzz-hdd"\]\s+\.switch-pill\[aria-checked="true"\]\s+\.switch-thumb\s*\{[^}]*background:\s*var\(--zzz-ink\)/);
+  assert.match(css, /:root\[data-theme="zzz-hdd"\]\s+:is\(\.concept-row\.active,\s*\.concept-row\.just-applied\)\s+:is\(\.concept-arch,\s*\.concept-desc\)\s*\{[^}]*color:\s*var\(--zzz-white\)/);
+  assert.match(css, /:root\[data-theme="zzz-hdd"\]\s+\.lang-card\.active\s+:is\(\.lang-badge,\s*\.lang-sample\)\s*\{[^}]*color:\s*var\(--zzz-lime\)/);
+  assert.match(css, /:root\[data-theme="zzz-hdd"\]\s+:is\([^)]*\.lang-card[^)]*\)\.just-applied\s*\{[^}]*background:\s*var\(--zzz-orange\)\s*!important[^}]*color:\s*var\(--zzz-ink\)\s*!important/);
+  assert.match(css, /:root\[data-theme="zzz-hdd"\]\s+\.lang-card\.just-applied\s+:is\(\.lang-badge,\s*\.lang-sample\)\s*\{[^}]*color:\s*var\(--zzz-ink\)\s*!important/);
+  assert.match(css, /:root\[data-theme="zzz-hdd"\]\s+\.concept-row\.just-applied\s*\{[^}]*background:\s*var\(--zzz-flash-row\)\s*!important/);
+  assert.match(css, /:root\[data-theme="zzz-hdd"\]\s+\.pill:not\(\.mono\)/);
+  assert.match(css, /:root\[data-theme="zzz-hdd"\]\[data-lang="ja"\]\s+:is\((?:[^()]|\([^)]*\))+\)\s*\{[^}]*font-style:\s*normal[^}]*line-break:\s*strict[^}]*font-synthesis-weight:\s*none[^}]*text-shadow:\s*none/);
+  assert.match(css, /:root\[data-theme="zzz-hdd"\]\[data-lang="ja"\]\[data-typo="mono"\]\s+:is\((?:[^()]|\([^)]*\))+\)\s*\{[^}]*font-family:\s*var\(--mono\)/);
+  assert.match(css, /:root\[data-theme="zzz-hdd"\]\s+\.home-center-stage\s*\{[^}]*min-width:\s*0/);
+  assert.match(css, /:root\[data-theme="zzz-hdd"\]\s+\.vis-top\s*\{[^}]*flex-wrap:\s*wrap/);
+  assert.match(css, /:root\[data-theme="zzz-hdd"\]\s+\.vis-footer\s*\{[^}]*flex-wrap:\s*wrap/);
+  assert.match(css, /:root\[data-theme="zzz-hdd"\]\s+\.err-badge\s*\{[^}]*white-space:\s*normal/);
+  assert.match(css, /@media\s*\(max-width:\s*1200px\)\s*\{[^@]*\.topbar-profile-chip\s*\{[^}]*max-width:\s*132px/);
+
+  for (const sel of [
+    ".curve-svg", ".dish-svg", ".dot-matrix-svg", ".pawon-spark-svg", ".wheel-svg",
+    ".scope-svg", ".vel-svg", ".cal-radar", ".bz-svg", ".gauge-svg",
+    ".gimbal-svg", ".wave-svg", ".mod-chart", ".hero-ds5-svg", ".ds5-canvas-el",
+  ]) {
+    assert.ok(css.includes(sel), `Expected geometry protection rule for ${sel}`);
+  }
+
+  const stripped = css
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/@media\s*[^{]+\{/g, "");
+  const ruleHeaders = [...stripped.matchAll(/(?:^|\})\s*([^{}@]+)\{/g)]
+    .map((m) => m[1].trim())
+    .filter(Boolean);
+  assert.ok(ruleHeaders.length > 10, "Expected substantive ZZZ Phaethon selector rules");
+  for (const header of ruleHeaders) {
+    for (const part of splitTopLevelCommas(header)) {
+      assert.match(
+        part,
+        /^:root\[data-theme="zzz-hdd"\]/,
+        `Unscoped selector leaks outside ZZZ Phaethon theme: ${part}`,
+      );
+    }
+  }
+});
