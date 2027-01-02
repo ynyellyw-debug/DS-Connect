@@ -13,13 +13,11 @@ import {
 } from "./utils/profileGameMeta";
 import ProfileSettingsModal from "./components/ProfileSettingsModal.vue";
 import {
-  applyDraftPatchToProfile,
+  executeSaveModalDraftSequence,
   loadSlotDeck,
-  parseGameTagsInput,
   reconcileSlotDeck,
   resolveSlotForProfileSwitch,
   saveSlotDeck,
-  syncPrimaryGameToLegacyMap,
   type GameSlotEntry,
   type ProfileSlotModalDraft,
   type SlotId,
@@ -116,6 +114,7 @@ const activeGameLabel = computed(() =>
 const slotDeck = ref<GameSlotEntry[]>([]);
 const activeSlotId = ref<SlotId | null>("P1");
 const modalSlotId = ref<SlotId | null>(null);
+const isModalSaving = ref(false);
 const modalSlot = computed(
   () => slotDeck.value.find((s) => s.slotId === modalSlotId.value) ?? null
 );
@@ -198,43 +197,42 @@ async function commitModalProfileToBackend(
   }
 }
 
-async function onSaveModalDraft(draft: ProfileSlotModalDraft) {
-  if (!store.value) return;
-  await flushDiskSave();
-  const targetIdx = store.value.profiles.findIndex((p) => p.name === draft.profileName);
-  const switchedProfile = targetIdx >= 0 && targetIdx !== store.value.active_index;
-  if (switchedProfile) {
-    store.value = await invoke<ProfileStoreSnapshot>("switch_profile", { index: targetIdx });
+async function onSaveModalDraft(draft: ProfileSlotModalDraft, nextSlotId?: SlotId) {
+  if (!store.value || isModalSaving.value) return;
+  isModalSaving.value = true;
+  try {
+    const res = await executeSaveModalDraftSequence({
+      draft,
+      nextSlotId,
+      store: store.value,
+      slotDeck: slotDeck.value,
+      legacyGameMap: profileGameMap.value,
+      flushDiskSave,
+      switchProfile: (idx) => invoke<ProfileStoreSnapshot>("switch_profile", { index: idx }),
+      commitProfile: commitModalProfileToBackend,
+      openSlotModal: (slotId) => onOpenSlotModal(slotId),
+    });
+    if (!res.saved || !res.profileName || !res.nextDeck || !res.nextLegacyMap) {
+      return;
+    }
+    if (res.nextStore) {
+      store.value = res.nextStore;
+    }
+    slotDeck.value = res.nextDeck;
+    profileGameMap.value = res.nextLegacyMap;
+    if (!nextSlotId) {
+      if (res.nextActiveSlotId !== undefined) {
+        activeSlotId.value = res.nextActiveSlotId;
+      }
+      modalSlotId.value = null;
+    }
+    notifyApplied(
+      t("modal.savedToast", { slot: draft.slotId, profile: res.profileName }),
+      `slot-save:${draft.slotId}`
+    );
+  } finally {
+    isModalSaving.value = false;
   }
-  const activeIdx = store.value.active_index;
-  const currentProf = store.value.profiles[activeIdx];
-  if (!currentProf) return;
-
-  const flags = applyDraftPatchToProfile(currentProf, draft);
-  await commitModalProfileToBackend(currentProf, flags, switchedProfile);
-
-  const parsedGames = parseGameTagsInput(draft.gamesText, currentProf.name);
-  const safeGameIdx = Math.max(0, Math.min(parsedGames.length - 1, draft.activeGameIndex));
-  const nextDeck = slotDeck.value.map((entry) =>
-    entry.slotId === draft.slotId
-      ? {
-          ...entry,
-          profileName: currentProf.name,
-          games: parsedGames,
-          activeGameIndex: safeGameIdx,
-        }
-      : entry
-  );
-  slotDeck.value = nextDeck;
-  saveSlotDeck(nextDeck);
-
-  const updatedEntry = nextDeck.find((e) => e.slotId === draft.slotId);
-  if (updatedEntry) {
-    profileGameMap.value = syncPrimaryGameToLegacyMap(profileGameMap.value, updatedEntry);
-  }
-  activeSlotId.value = resolveSlotForProfileSwitch(nextDeck, draft.slotId, currentProf.name);
-  modalSlotId.value = null;
-  notifyApplied(`${draft.slotId} · ${currentProf.name}`, `slot-save:${draft.slotId}`);
 }
 
 async function onModalCloneProfile(sourceProfileName: string) {
@@ -1021,7 +1019,6 @@ async function renameActiveProfileDirect(newName: string) {
       { type: "rename", from: prevName, to: trimmed },
       store.value.profiles
     );
-    saveSlotDeck(slotDeck.value);
   }
   notifyApplied(`Renamed Profile: ${trimmed}`, "profile-rename");
 }
@@ -1030,6 +1027,11 @@ async function applyQuickProfileKind(kind: string) {
   await flushDiskSave();
   store.value = await invoke<ProfileStoreSnapshot>("create_quick_profile", { kind });
   await refreshCurveSamples();
+  activeSlotId.value = resolveSlotForProfileSwitch(
+    slotDeck.value,
+    activeSlotId.value,
+    store.value.profiles[store.value.active_index]?.name ?? ""
+  );
   notifyApplied(
     kind === "casual" ? "Created Casual Friendly (DS5)" : "Created FPS Aim Assist+",
     "profile-new"
@@ -1055,6 +1057,11 @@ async function onCreateProfile() {
     });
   }
   await refreshCurveSamples();
+  activeSlotId.value = resolveSlotForProfileSwitch(
+    slotDeck.value,
+    activeSlotId.value,
+    store.value.profiles[store.value.active_index]?.name ?? ""
+  );
   notifyApplied(`Created Profile: ${nextName}`, "profile-new");
 }
 
@@ -1072,13 +1079,22 @@ async function onCloneProfileAt(index: number) {
   while (existing.has(candidate)) {
     candidate = `${base} Copy ${copyIdx++}`;
   }
+  const prevCount = store.value.profiles.length;
   store.value = await invoke<ProfileStoreSnapshot>("create_profile", { name: candidate });
+  await refreshCurveSamples();
+  activeSlotId.value = resolveSlotForProfileSwitch(
+    slotDeck.value,
+    activeSlotId.value,
+    store.value.profiles[store.value.active_index]?.name ?? ""
+  );
+  if (store.value.profiles.length <= prevCount) {
+    return;
+  }
   profileGameMap.value = reconcileProfileGameMap(profileGameMap.value, {
     type: "clone",
     from: srcName,
     to: candidate,
   });
-  await refreshCurveSamples();
   notifyApplied(`Cloned Profile: ${candidate}`, "profile-new");
 }
 
@@ -1100,7 +1116,6 @@ async function onDeleteProfile() {
       { type: "delete", name: deletedName, remainingNames },
       store.value.profiles
     );
-    saveSlotDeck(slotDeck.value);
     activeSlotId.value = resolveSlotForProfileSwitch(
       slotDeck.value,
       activeSlotId.value,
@@ -2549,6 +2564,7 @@ onUnmounted(() => {
         :slots="slotDeck"
         :profiles="store.profiles"
         :active-slot-id="activeSlotId"
+        :saving="isModalSaving"
         @close="modalSlotId = null"
         @switch-modal-slot="onSwitchModalSlot"
         @save-apply="onSaveModalDraft"

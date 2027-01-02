@@ -156,10 +156,20 @@ test("primary templates use t() instead of leftover hardcoded UI strings", () =>
     "modal.bitZones",
     "modal.gyroAa",
     "modal.gameTagsLabel",
+    "modal.deadzoneShort",
+    "modal.prevSlotAria",
+    "modal.nextSlotAria",
+    "modal.savedToast",
     "curveEd.rawByte",
   ]) {
     assert.ok(k in en && k in id && k in ja, `missing new key ${k} across locales`);
   }
+  const modSrc = fs.readFileSync(path.join(root, "components", "AnalogModulePanel.vue"), "utf8");
+  assert.doesNotMatch(modSrc, /\bByte\s*\{\{/, "AnalogModulePanel hover HUD must localize raw byte via t('curveEd.rawByte')");
+  const modalSrc = fs.readFileSync(path.join(root, "components", "ProfileSettingsModal.vue"), "utf8");
+  assert.doesNotMatch(modalSrc, /return "Bypass"|aria-label="Previous slot"|aria-label="Next slot"|>Deadzone<\/span>/);
+  const appSrc = fs.readFileSync(path.join(root, "App.vue"), "utf8");
+  assert.match(appSrc, /modal\.savedToast/);
   assert.ok(fs.readFileSync(path.join(root, "components", "GyroPanel.vue"), "utf8").includes("t("));
   assert.ok(fs.readFileSync(path.join(root, "components", "DualSenseHeroStage.vue"), "utf8").includes("t("));
   assert.ok(homeSrc.includes("t("));

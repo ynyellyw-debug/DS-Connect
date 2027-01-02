@@ -203,7 +203,7 @@ function onClickGameRow(slot: GameSlotEntry, gameIdx: number, evt: MouseEvent) {
 
           <div class="slot-games-list">
             <button
-              v-for="(gameName, gIdx) in slot.games.slice(0, 2)"
+              v-for="(gameName, gIdx) in slot.games"
               :key="`${slot.slotId}-${gIdx}-${gameName}`"
               type="button"
               class="slot-game-row"
@@ -419,7 +419,7 @@ function onClickGameRow(slot: GameSlotEntry, gameIdx: number, evt: MouseEvent) {
 .slot-games-list {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 4px;
 }
 
 .slot-game-row {
@@ -428,7 +428,7 @@ function onClickGameRow(slot: GameSlotEntry, gameIdx: number, evt: MouseEvent) {
   align-items: center;
   gap: 8px;
   width: 100%;
-  padding: 6px 8px;
+  padding: 5px 8px;
   border-radius: var(--radius-ctrl);
   background: var(--well);
   border: 1px solid var(--line);

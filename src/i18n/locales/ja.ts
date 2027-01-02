@@ -504,6 +504,9 @@ export const ja: Record<MessageKey, string> = {
   "modal.saveAndSwitch": "保存して切替",
   "modal.discardAndSwitch": "破棄",
   "modal.savedToast": "{slot} を保存: {profile}",
+  "modal.deadzoneShort": "デッドゾーン",
+  "modal.prevSlotAria": "前のスロット",
+  "modal.nextSlotAria": "次のスロット",
   "curveEd.rawByte": "値 {val}",
   "curveEd.addOnCurveHint": "カーソルで倍率表示・カスタム時は線クリックで点追加",
 };

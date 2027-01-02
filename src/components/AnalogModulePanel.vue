@@ -1729,7 +1729,7 @@ const recommendedPresetLabel = computed(() => {
             />
             <rect :x="PAD_L + 8" :y="PAD_T + 8" width="194" height="18" rx="4" fill="var(--scope-dish)" fill-opacity="0.94" stroke="var(--scope-grid)" />
             <text :x="PAD_L + 15" :y="PAD_T + 20" fill="var(--scope-ink)" font-size="9" class="mono">
-              {{ Math.round(compHoverReadout.x * 100) }}% → {{ Math.round(compHoverReadout.y * 100) }}% · ×{{ compHoverReadout.slope.toFixed(2) }} · Byte {{ compHoverReadout.rawByte }}
+              {{ Math.round(compHoverReadout.x * 100) }}% → {{ Math.round(compHoverReadout.y * 100) }}% · ×{{ compHoverReadout.slope.toFixed(2) }} · {{ t("curveEd.rawByte", { val: compHoverReadout.rawByte }) }}
             </text>
           </g>
           <text :x="PAD_L" :y="H - 7" class="mod-axis">{{ t("module.rest0") }}</text>
@@ -1998,7 +1998,7 @@ const recommendedPresetLabel = computed(() => {
               />
               <rect :x="PAD_L + 8" :y="PAD_T + 8" width="194" height="18" rx="4" fill="var(--scope-dish)" fill-opacity="0.94" stroke="var(--scope-grid)" />
               <text :x="PAD_L + 15" :y="PAD_T + 20" fill="var(--scope-ink)" font-size="9" class="mono">
-                {{ Math.round(triggerHoverReadout.x * 100) }}% → {{ Math.round(triggerHoverReadout.y * 100) }}% · ×{{ triggerHoverReadout.slope.toFixed(2) }} · Byte {{ triggerHoverReadout.rawByte }}
+                {{ Math.round(triggerHoverReadout.x * 100) }}% → {{ Math.round(triggerHoverReadout.y * 100) }}% · ×{{ triggerHoverReadout.slope.toFixed(2) }} · {{ t("curveEd.rawByte", { val: triggerHoverReadout.rawByte }) }}
               </text>
             </g>
             <text :x="PAD_L" :y="H - 7" class="mod-axis">{{ t("module.rest0") }}</text>

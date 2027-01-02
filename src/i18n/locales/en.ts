@@ -502,6 +502,9 @@ export const en = {
   "modal.saveAndSwitch": "Save & Switch",
   "modal.discardAndSwitch": "Discard",
   "modal.savedToast": "{slot} saved: {profile}",
+  "modal.deadzoneShort": "Deadzone",
+  "modal.prevSlotAria": "Previous slot",
+  "modal.nextSlotAria": "Next slot",
   "curveEd.rawByte": "Byte {val}",
   "curveEd.addOnCurveHint": "Hover for live gain · Click spline in Custom to add point",
 } as const;

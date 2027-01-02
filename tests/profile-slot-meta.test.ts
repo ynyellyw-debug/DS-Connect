@@ -8,11 +8,13 @@ import {
   applyProfileSelectionToDraft,
   createModalDraft,
   deriveGameMonogram,
+  executeSaveModalDraftSequence,
   isModalDraftDirty,
   loadSlotDeck,
   parseGameTagsInput,
   reconcileSlotDeck,
   resolveSlotForProfileSwitch,
+  syncPrimaryGameToLegacyMap,
   togglePointAdjInDraft,
   updateYRecoilInDraft,
 } from "../src/utils/profileSlotMeta.ts";
@@ -157,4 +159,84 @@ test("parseGameTagsInput and deriveGameMonogram sanitize 1..3 tags cleanly", () 
   assert.equal(deriveGameMonogram("Fortnite"), "FN");
   assert.equal(deriveGameMonogram("Delta Force"), "DF");
   assert.equal(deriveGameMonogram("Valorant"), "VA");
+});
+
+test("applyDraftPatchToProfile clamps anti_inner >= inner and syncPrimaryGameToLegacyMap persists primary game", () => {
+  const boot = createPreviewBootstrap();
+  const slotDeck = loadSlotDeck(boot.store.profiles, boot.store.active_index, {});
+  const target = structuredClone(boot.store.profiles[0]);
+  target.right_stick.deadzone.inner = 0.01;
+  target.right_stick.deadzone.anti_inner = 0.02;
+
+  const draft = createModalDraft(slotDeck[0], target);
+  draft.deadzoneInner = 0.14;
+  draft.gamesText = "Apex Legends, Arena";
+  draft.activeGameIndex = 1;
+  applyDraftPatchToProfile(target, draft);
+  assert.equal(target.right_stick.deadzone.inner, 0.14);
+  assert.equal(target.right_stick.deadzone.anti_inner, 0.14);
+
+  const updatedSlot = { ...slotDeck[0], games: ["Apex Legends", "Arena"], activeGameIndex: 1 };
+  const nextLegacy = syncPrimaryGameToLegacyMap({}, updatedSlot);
+  assert.equal(nextLegacy[updatedSlot.profileName]?.game, "Arena");
+});
+
+test("executeSaveModalDraftSequence commits sequentially before switching slot and aborts cleanly if profile is missing", async () => {
+  const boot = createPreviewBootstrap();
+  const store = structuredClone(boot.store);
+  const deck = loadSlotDeck(store.profiles, store.active_index, {});
+  const events: string[] = [];
+
+  const missingDraft = createModalDraft(deck[0], store.profiles[0]);
+  missingDraft.profileName = "NonExistent Profile XYZ";
+  const aborted = await executeSaveModalDraftSequence({
+    draft: missingDraft,
+    store,
+    slotDeck: deck,
+    legacyGameMap: {},
+    flushDiskSave: async () => {
+      events.push("flush");
+    },
+    switchProfile: async () => {
+      events.push("switch");
+      return store;
+    },
+    commitProfile: async () => {
+      events.push("commit");
+    },
+    openSlotModal: async (slotId) => {
+      events.push(`open:${slotId}`);
+    },
+  });
+  assert.equal(aborted.saved, false);
+  assert.deepEqual(events, [], "missing profileName must abort before flushing or mutating backend");
+
+  events.length = 0;
+  const targetDraft = createModalDraft(deck[0], store.profiles[0]);
+  targetDraft.deadzoneInner = 0.09;
+  targetDraft.gamesText = "Apex Legends, Ranked";
+  const savedThenSwitched = await executeSaveModalDraftSequence({
+    draft: targetDraft,
+    nextSlotId: "P2",
+    store,
+    slotDeck: deck,
+    legacyGameMap: {},
+    flushDiskSave: async () => {
+      events.push("flush");
+    },
+    switchProfile: async (idx) => {
+      events.push(`switch:${idx}`);
+      store.active_index = idx;
+      return store;
+    },
+    commitProfile: async () => {
+      events.push("commit");
+    },
+    openSlotModal: async (slotId) => {
+      events.push(`open:${slotId}`);
+    },
+  });
+  assert.equal(savedThenSwitched.saved, true);
+  assert.equal(savedThenSwitched.keepOpenForSlot, "P2");
+  assert.deepEqual(events, ["flush", "commit", "open:P2"]);
 });

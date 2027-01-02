@@ -504,6 +504,9 @@ export const id: Record<MessageKey, string> = {
   "modal.saveAndSwitch": "Simpan & Pindah",
   "modal.discardAndSwitch": "Abaikan",
   "modal.savedToast": "{slot} tersimpan: {profile}",
+  "modal.deadzoneShort": "Deadzone",
+  "modal.prevSlotAria": "Slot sebelumnya",
+  "modal.nextSlotAria": "Slot berikutnya",
   "curveEd.rawByte": "Byte {val}",
   "curveEd.addOnCurveHint": "Arahkan kursor untuk gain · Klik kurva di Kustom untuk tambah titik",
 };

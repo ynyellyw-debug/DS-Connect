@@ -190,6 +190,76 @@ export function buildDeviationBandPath(
   return cmds.join(" ");
 }
 
+/**
+ * Splits normalized response samples against the `1:1` identity diagonal
+ * into boost (`y > x`) and attenuation (`y < x`) closed SVG envelopes with
+ * exact linear crossing interpolation at `y = x`.
+ */
+export function buildSignedDeviationPaths(
+  samples: readonly Point2D[],
+  mapX: (normX: number) => number,
+  mapY: (normY: number) => number,
+): { boostPath: string; dampPath: string } {
+  if (samples.length < 2) return { boostPath: "", dampPath: "" };
+
+  const expanded: Point2D[] = [samples[0]];
+  for (let i = 0; i < samples.length - 1; i++) {
+    const a = samples[i];
+    const b = samples[i + 1];
+    const da = a.y - a.x;
+    const db = b.y - b.x;
+    if ((da > 1e-6 && db < -1e-6) || (da < -1e-6 && db > 1e-6)) {
+      const t = da / (da - db);
+      const cx = a.x + (b.x - a.x) * t;
+      expanded.push({ x: cx, y: cx });
+    }
+    expanded.push(b);
+  }
+
+  const boostPolys: string[] = [];
+  const dampPolys: string[] = [];
+  const flushRun = (run: Point2D[], sign: 1 | -1) => {
+    if (run.length < 2) return;
+    const curvePts = run.map((p) => ({ x: mapX(p.x), y: mapY(p.y) }));
+    const diagPts = run.map((p) => ({ x: mapX(p.x), y: mapY(p.x) }));
+    const poly = buildDeviationBandPath(curvePts, diagPts);
+    if (poly) {
+      if (sign === 1) boostPolys.push(poly);
+      else dampPolys.push(poly);
+    }
+  };
+
+  let curRun: Point2D[] = [];
+  let curSign: 0 | 1 | -1 = 0;
+  for (let i = 0; i < expanded.length - 1; i++) {
+    const a = expanded[i];
+    const b = expanded[i + 1];
+    const midDelta = (a.y + b.y) * 0.5 - (a.x + b.x) * 0.5;
+    const segSign: 0 | 1 | -1 = Math.abs(midDelta) <= 1e-4 ? 0 : midDelta > 0 ? 1 : -1;
+    if (segSign === 0) {
+      if (curSign !== 0) {
+        flushRun(curRun, curSign);
+        curRun = [];
+        curSign = 0;
+      }
+      continue;
+    }
+    if (segSign === curSign) {
+      curRun.push(b);
+    } else {
+      if (curSign !== 0) flushRun(curRun, curSign);
+      curSign = segSign;
+      curRun = [a, b];
+    }
+  }
+  if (curSign !== 0) flushRun(curRun, curSign);
+
+  return {
+    boostPath: boostPolys.join(" "),
+    dampPath: dampPolys.join(" "),
+  };
+}
+
 export interface TickArcMark {
   index: number;
   pct: number;

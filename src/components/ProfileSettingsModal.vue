@@ -27,12 +27,13 @@ const props = defineProps<{
   slots: readonly GameSlotEntry[];
   profiles: readonly ProfileState[];
   activeSlotId: SlotId | null;
+  saving?: boolean;
 }>();
 
 const emit = defineEmits<{
   close: [];
   "switch-modal-slot": [slotId: SlotId];
-  "save-apply": [draft: ProfileSlotModalDraft];
+  "save-apply": [draft: ProfileSlotModalDraft, nextSlotId?: SlotId];
   "clone-profile": [sourceProfileName: string];
   "open-full-curve": [draft: ProfileSlotModalDraft | null];
 }>();
@@ -41,6 +42,7 @@ const dialogRef = ref<HTMLElement | null>(null);
 const initialSnapshot = ref<ProfileSlotModalDraft | null>(null);
 const draft = ref<ProfileSlotModalDraft | null>(null);
 const pendingSlotTarget = ref<SlotId | null>(null);
+let previousFocusedEl: HTMLElement | null = null;
 
 function resolveProfileByName(name: string): ProfileState | null {
   return props.profiles.find((p) => p.name === name) ?? props.profiles[0] ?? null;
@@ -67,8 +69,22 @@ function hydrateDraftFromProps() {
 
 watch(
   () => [props.open, props.slot?.slotId] as const,
-  () => {
+  ([isOpen], oldPair) => {
+    const wasOpen = oldPair?.[0] ?? false;
     hydrateDraftFromProps();
+    if (isOpen && !wasOpen) {
+      previousFocusedEl = document.activeElement as HTMLElement | null;
+      void nextTick(() => {
+        const focusables = getModalFocusableElements();
+        (focusables[0] ?? dialogRef.value)?.focus();
+      });
+    } else if (!isOpen && wasOpen) {
+      const target = previousFocusedEl;
+      previousFocusedEl = null;
+      if (target && target.isConnected) {
+        void nextTick(() => target.focus());
+      }
+    }
   },
   { immediate: true }
 );
@@ -113,8 +129,8 @@ const rightDzPct = computed(() =>
 );
 
 const rcReadout = computed(() => {
-  if (!draft.value || !selectedProfileObj.value) return "Bypass";
-  if (!draft.value.rcEnabled) return "Bypass";
+  if (!draft.value || !selectedProfileObj.value) return t("home.bitZonesOff");
+  if (!draft.value.rcEnabled) return t("home.bitZonesOff");
   const rc = selectedProfileObj.value.right_stick.rc_filter;
   return rc.mode === "advanced"
     ? `${Math.round(rc.idle_value)} → ${Math.round(rc.max_speed_value)}`
@@ -159,7 +175,18 @@ const previewSamples = computed<Point2D[]>(() => {
     } else if (cType === "convex") {
       y = 1 - Math.pow(1 - u, 1 + curv * 1.45);
     } else if (cType === "custom") {
-      y = 0.5 * u + 0.5 * Math.pow(u, 1.35);
+      const cps = selectedProfileObj.value.right_stick.control_points;
+      if (cps.length > 0) {
+        const full = [{ x: 0, y: 0 }, ...cps, { x: 1, y: 1 }];
+        let idx = 0;
+        while (idx < full.length - 2 && full[idx + 1].x < u) idx++;
+        const a = full[idx];
+        const b = full[idx + 1];
+        const span = Math.max(1e-6, b.x - a.x);
+        y = Math.max(0, Math.min(1, a.y + ((u - a.x) / span) * (b.y - a.y)));
+      } else {
+        y = u;
+      }
     }
     pts.push({ x, y: dz + (1 - dz) * y });
   }
@@ -206,12 +233,13 @@ function onTogglePointAdj(checked: boolean) {
 }
 
 function onRequestClose() {
+  if (props.saving) return;
   pendingSlotTarget.value = null;
   emit("close");
 }
 
 function onCycleSlot(delta: -1 | 1) {
-  if (!draft.value) return;
+  if (!draft.value || props.saving) return;
   const curIdx = SLOT_IDS.indexOf(draft.value.slotId);
   const nextSlot = SLOT_IDS[(curIdx + delta + SLOT_IDS.length) % SLOT_IDS.length];
   if (isDirty.value) {
@@ -223,20 +251,22 @@ function onCycleSlot(delta: -1 | 1) {
 
 function confirmPendingSlot(saveFirst: boolean) {
   const target = pendingSlotTarget.value;
-  if (!target || !draft.value) return;
-  if (saveFirst) {
-    emit("save-apply", { ...draft.value });
-  }
+  if (!target || !draft.value || props.saving) return;
   pendingSlotTarget.value = null;
+  if (saveFirst) {
+    emit("save-apply", { ...draft.value }, target);
+    return;
+  }
   emit("switch-modal-slot", target);
 }
 
 function onSaveApply() {
-  if (!draft.value) return;
+  if (!draft.value || props.saving) return;
   emit("save-apply", { ...draft.value });
 }
 
 function onOpenFullCurve() {
+  if (props.saving) return;
   if (!draft.value) {
     emit("open-full-curve", null);
     return;
@@ -245,7 +275,7 @@ function onOpenFullCurve() {
 }
 
 function onCloneSourceProfile() {
-  if (!draft.value) return;
+  if (!draft.value || props.saving) return;
   emit("clone-profile", draft.value.profileName);
 }
 
@@ -265,11 +295,47 @@ watch(
   }
 );
 
+function getModalFocusableElements(): HTMLElement[] {
+  if (!dialogRef.value) return [];
+  const selectors = [
+    "button:not(:disabled)",
+    "[href]",
+    "input:not(:disabled)",
+    "select:not(:disabled)",
+    "textarea:not(:disabled)",
+    '[tabindex]:not([tabindex="-1"])',
+  ].join(", ");
+  return Array.from(dialogRef.value.querySelectorAll<HTMLElement>(selectors)).filter(
+    (el) => el.offsetParent !== null || el === document.activeElement
+  );
+}
+
 function onKeyDown(ev: KeyboardEvent) {
   if (!props.open) return;
   if (ev.key === "Escape") {
     ev.preventDefault();
     onRequestClose();
+    return;
+  }
+  if (ev.key === "Tab") {
+    const focusables = getModalFocusableElements();
+    if (focusables.length === 0) {
+      ev.preventDefault();
+      dialogRef.value?.focus();
+      return;
+    }
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    const active = document.activeElement as HTMLElement | null;
+    if (ev.shiftKey) {
+      if (!active || active === first || !dialogRef.value?.contains(active)) {
+        ev.preventDefault();
+        last.focus();
+      }
+    } else if (!active || active === last || !dialogRef.value?.contains(active)) {
+      ev.preventDefault();
+      first.focus();
+    }
   }
 }
 
@@ -348,7 +414,7 @@ onUnmounted(() => window.removeEventListener("keydown", onKeyDown));
             <div class="pawon-stats-trio">
               <div class="pawon-stat-cell">
                 <strong>{{ rightDzPct }}% / {{ leftDzPct }}%</strong>
-                <span>Deadzone</span>
+                <span>{{ t("modal.deadzoneShort") }}</span>
               </div>
               <div class="pawon-stat-cell">
                 <strong>{{ rcReadout }}</strong>
@@ -382,10 +448,11 @@ onUnmounted(() => window.removeEventListener("keydown", onKeyDown));
             <div class="pawon-scroll-body">
               <!-- Assigned Backend Profile (<select> across all N profiles) -->
               <div class="pawon-section">
-                <label class="pawon-sec-label">
+                <label class="pawon-sec-label" :for="`prof-${uid}`">
                   {{ t("modal.boundProfile", { count: String(profiles.length) }) }}
                 </label>
                 <select
+                  :id="`prof-${uid}`"
                   class="pawon-select"
                   :value="draft.profileName"
                   @change="onSelectBoundProfile(($event.target as HTMLSelectElement).value)"
@@ -560,8 +627,9 @@ onUnmounted(() => window.removeEventListener("keydown", onKeyDown));
 
               <!-- Game Slot Tags (Omah Pawon Catatan) -->
               <div class="pawon-section">
-                <label class="pawon-sec-label">{{ t("modal.gameTagsLabel") }}</label>
+                <label class="pawon-sec-label" :for="`tags-${uid}`">{{ t("modal.gameTagsLabel") }}</label>
                 <input
+                  :id="`tags-${uid}`"
                   v-model="draft.gamesText"
                   type="text"
                   maxlength="110"
@@ -575,10 +643,10 @@ onUnmounted(() => window.removeEventListener("keydown", onKeyDown));
             <div v-if="pendingSlotTarget && isDirty" class="pawon-dirty-bar">
               <span>{{ t("modal.unsavedMsg", { slot: draft.slotId }) }}</span>
               <div class="pawon-dirty-actions">
-                <button type="button" class="btn btn-sm btn-primary" @click="confirmPendingSlot(true)">
+                <button type="button" class="btn btn-sm btn-primary" :disabled="saving" @click="confirmPendingSlot(true)">
                   {{ t("modal.saveAndSwitch") }}
                 </button>
-                <button type="button" class="btn btn-sm" @click="confirmPendingSlot(false)">
+                <button type="button" class="btn btn-sm" :disabled="saving" @click="confirmPendingSlot(false)">
                   {{ t("modal.discardAndSwitch") }}
                 </button>
               </div>
@@ -587,19 +655,19 @@ onUnmounted(() => window.removeEventListener("keydown", onKeyDown));
             <!-- Sticky Action Footer (Omah Pawon CAD cadence) -->
             <footer class="pawon-footer">
               <div class="pawon-slot-stepper">
-                <button type="button" class="step-btn" aria-label="Previous slot" @click="onCycleSlot(-1)">‹</button>
+                <button type="button" class="step-btn" :disabled="saving" :aria-label="t('modal.prevSlotAria')" @click="onCycleSlot(-1)">‹</button>
                 <span class="mono pawon-slot-pill">{{ draft.slotId }}</span>
-                <button type="button" class="step-btn" aria-label="Next slot" @click="onCycleSlot(1)">›</button>
+                <button type="button" class="step-btn" :disabled="saving" :aria-label="t('modal.nextSlotAria')" @click="onCycleSlot(1)">›</button>
               </div>
 
               <div class="pawon-footer-btns">
-                <button type="button" class="btn btn-sm" @click="onCloneSourceProfile">
+                <button type="button" class="btn btn-sm" :disabled="saving" @click="onCloneSourceProfile">
                   {{ t("modal.cloneSlot") }}
                 </button>
-                <button type="button" class="btn btn-sm" @click="onOpenFullCurve">
+                <button type="button" class="btn btn-sm" :disabled="saving" @click="onOpenFullCurve">
                   {{ isDirty ? t("modal.saveOpenCurve") : t("modal.openCurve") }}
                 </button>
-                <button type="button" class="btn btn-accent" @click="onSaveApply">
+                <button type="button" class="btn btn-accent" :disabled="saving" @click="onSaveApply">
                   {{ t("modal.saveApply") }}
                 </button>
               </div>

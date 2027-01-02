@@ -7,8 +7,9 @@ import {
   buildDeadzoneBands,
   buildDeadzoneWedgePath,
   buildDeviationBandPath,
-  buildSmoothSplinePath,
   buildPolarDotMatrix,
+  buildSignedDeviationPaths,
+  buildSmoothSplinePath,
   computeLocalSlope,
   computeTickArcMarks,
   evaluateCurveHoverAt,
@@ -202,6 +203,28 @@ test("buildPolarDotMatrix lays out concentric rings cleanly and illuminates dots
   const farLeft = rightDots.filter((d) => d.x < 40);
   assert.ok(brightRight.length > 0 && brightRight[0].glow > 0.6);
   assert.ok(farLeft.length > 0 && farLeft.every((d) => d.glow < 0.1));
+});
+
+test("buildSignedDeviationPaths splits boost (above 1:1) and damp (below 1:1) across S-curve crossing", () => {
+  const sCurve = [
+    { x: 0, y: 0 },
+    { x: 0.25, y: 0.12 },
+    { x: 0.5, y: 0.5 },
+    { x: 0.75, y: 0.88 },
+    { x: 1, y: 1 },
+  ];
+  const mapX = (x) => 10 + x * 100;
+  const mapY = (y) => 110 - y * 100;
+  const signed = buildSignedDeviationPaths(sCurve, mapX, mapY);
+  assert.ok(signed.boostPath.startsWith("M") && signed.boostPath.endsWith("Z"));
+  assert.ok(signed.dampPath.startsWith("M") && signed.dampPath.endsWith("Z"));
+
+  const linear = [
+    { x: 0, y: 0 },
+    { x: 0.5, y: 0.5 },
+    { x: 1, y: 1 },
+  ];
+  assert.deepEqual(buildSignedDeviationPaths(linear, mapX, mapY), { boostPath: "", dampPath: "" });
 });
 
 

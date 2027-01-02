@@ -1,4 +1,4 @@
-import type { CurveMode, GyroOutputMode, OutputMode, ProfileState } from "../types";
+import type { CurveMode, GyroOutputMode, OutputMode, ProfileState, ProfileStoreSnapshot } from "../types";
 import { inferGameForProfileName, setProfileGame, type ProfileGameMeta } from "./profileGameMeta.ts";
 
 export type SlotId = "P1" | "P2" | "P3" | "P4";
@@ -416,4 +416,103 @@ export function syncPrimaryGameToLegacyMap(
   const activeGame = slot.games[slot.activeGameIndex] ?? slot.games[0];
   if (!activeGame) return legacyMap;
   return setProfileGame(legacyMap, slot.profileName, activeGame);
+}
+
+export interface SaveModalDraftDeps {
+  draft: ProfileSlotModalDraft;
+  nextSlotId?: SlotId;
+  store: ProfileStoreSnapshot;
+  slotDeck: readonly GameSlotEntry[];
+  legacyGameMap: Record<string, ProfileGameMeta>;
+  flushDiskSave: () => Promise<void>;
+  switchProfile: (index: number) => Promise<ProfileStoreSnapshot>;
+  commitProfile: (
+    target: ProfileState,
+    flags: { stickChanged: boolean; gyroChanged: boolean; outputModeChanged: boolean },
+    switchedProfile: boolean
+  ) => Promise<void>;
+  openSlotModal: (slotId: SlotId) => Promise<void>;
+}
+
+export interface SaveModalDraftResult {
+  saved: boolean;
+  profileName?: string;
+  nextStore?: ProfileStoreSnapshot;
+  nextDeck?: GameSlotEntry[];
+  nextLegacyMap?: Record<string, ProfileGameMeta>;
+  nextActiveSlotId?: SlotId | null;
+  keepOpenForSlot?: SlotId;
+}
+
+/**
+ * Executes the atomic Save & Apply (or Save & Switch) draft pipeline sequentially:
+ * aborts without side-effects if `draft.profileName` no longer exists, commits hardware
+ * IPC updates before opening any pending next slot, and updates local deck metadata.
+ */
+export async function executeSaveModalDraftSequence(
+  deps: SaveModalDraftDeps
+): Promise<SaveModalDraftResult> {
+  const targetIdx = deps.store.profiles.findIndex((p) => p.name === deps.draft.profileName);
+  if (targetIdx < 0) {
+    return { saved: false };
+  }
+
+  await deps.flushDiskSave();
+  let latestStore = deps.store;
+  const switchedProfile = targetIdx !== latestStore.active_index;
+  if (switchedProfile) {
+    latestStore = await deps.switchProfile(targetIdx);
+  }
+
+  const activeProf = latestStore.profiles[latestStore.active_index];
+  const currentProf =
+    activeProf && activeProf.name === deps.draft.profileName
+      ? activeProf
+      : latestStore.profiles.find((p) => p.name === deps.draft.profileName);
+  if (!currentProf) {
+    return { saved: false };
+  }
+
+  const flags = applyDraftPatchToProfile(currentProf, deps.draft);
+  await deps.commitProfile(currentProf, flags, switchedProfile);
+
+  const parsedGames = parseGameTagsInput(deps.draft.gamesText, currentProf.name);
+  const safeGameIdx = Math.max(0, Math.min(parsedGames.length - 1, deps.draft.activeGameIndex));
+  const nextDeck = deps.slotDeck.map((entry) =>
+    entry.slotId === deps.draft.slotId
+      ? {
+          ...entry,
+          profileName: currentProf.name,
+          games: parsedGames,
+          activeGameIndex: safeGameIdx,
+        }
+      : entry
+  );
+  saveSlotDeck(nextDeck);
+
+  const updatedEntry = nextDeck.find((e) => e.slotId === deps.draft.slotId);
+  const nextLegacyMap = updatedEntry
+    ? syncPrimaryGameToLegacyMap(deps.legacyGameMap, updatedEntry)
+    : deps.legacyGameMap;
+
+  if (deps.nextSlotId) {
+    await deps.openSlotModal(deps.nextSlotId);
+    return {
+      saved: true,
+      profileName: currentProf.name,
+      nextStore: latestStore,
+      nextDeck,
+      nextLegacyMap,
+      keepOpenForSlot: deps.nextSlotId,
+    };
+  }
+
+  return {
+    saved: true,
+    profileName: currentProf.name,
+    nextStore: latestStore,
+    nextDeck,
+    nextLegacyMap,
+    nextActiveSlotId: resolveSlotForProfileSwitch(nextDeck, deps.draft.slotId, currentProf.name),
+  };
 }

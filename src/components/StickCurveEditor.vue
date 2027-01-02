@@ -5,7 +5,7 @@ import type { CurveMode, CurvePoint, DeadzoneConfig } from "../types";
 import {
   buildAreaFillPath,
   buildDeadzoneBands,
-  buildDeviationBandPath,
+  buildSignedDeviationPaths,
   buildSmoothSplinePath,
   computeLocalSlope,
   evaluateCurveHoverAt,
@@ -80,12 +80,9 @@ const livePointXY = computed(() => ({
 }));
 
 const areaFillPath = computed(() => buildAreaFillPath(props.samples, PAD_L, PW, PAD_T, PH));
-const deviationBandPath = computed(() => {
-  if (props.samples.length < 2) return "";
-  const refPts = props.samples.map((s) => ({ x: toSvgX(s.x), y: toSvgY(s.x) }));
-  const valPts = props.samples.map((s) => ({ x: toSvgX(s.x), y: toSvgY(s.y) }));
-  return buildDeviationBandPath(refPts, valPts);
-});
+const signedDeviationPaths = computed(() =>
+  buildSignedDeviationPaths(props.samples, toSvgX, toSvgY),
+);
 
 const dzBands = computed(() => {
   const norm = buildDeadzoneBands(props.deadzone, 0, 1);
@@ -328,7 +325,18 @@ function updateSelectedCoord(axis: "x" | "y", pctVal: number) {
         </g>
 
         <path v-if="areaFillPath" :d="areaFillPath" :fill="`url(#${gradId})`" />
-        <path v-if="deviationBandPath" :d="deviationBandPath" fill="var(--ice)" fill-opacity="0.11" />
+        <path
+          v-if="signedDeviationPaths.boostPath"
+          :d="signedDeviationPaths.boostPath"
+          fill="var(--coral)"
+          fill-opacity="0.13"
+        />
+        <path
+          v-if="signedDeviationPaths.dampPath"
+          :d="signedDeviationPaths.dampPath"
+          fill="var(--ice)"
+          fill-opacity="0.13"
+        />
 
         <line
           v-if="deadzone.anti_inner > 0"

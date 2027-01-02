@@ -64,7 +64,7 @@ test("Task 4 diagrams compile cleanly with smooth splines, polar dot-matrix, and
   const curveEd = compileSfcCheck("src/components/StickCurveEditor.vue");
   assert.match(curveEd.src, /buildSmoothSplinePath/);
   assert.match(curveEd.src, /evaluateCurveHoverAt/);
-  assert.match(curveEd.src, /buildDeviationBandPath/);
+  assert.match(curveEd.src, /buildSignedDeviationPaths/);
   assert.match(curveEd.src, /linearSegmentsOnly/);
   assert.match(curveEd.src, /hoverNormX/);
   assert.match(curveEd.src, /rawByte/);
@@ -96,6 +96,35 @@ test("App.vue wires Stick Labs P1-P4 Home slots, Omah Pawon modal, and slot deck
   assert.match(appSrc, /loadSlotDeck/);
   assert.match(appSrc, /reconcileSlotDeck/);
   assert.match(appSrc, /resolveSlotForProfileSwitch/);
+  assert.match(appSrc, /executeSaveModalDraftSequence/);
+});
+
+test("Review hardening: modal traps Tab focus + atomic save-switch, 3 Home game slots, signed curve bands, and clone slot reconcile", () => {
+  const home = compileSfcCheck("src/components/HomeOverviewPanel.vue");
+  assert.doesNotMatch(home.src, /\.slice\(0,\s*2\)/, "Home slot must display all 3 allowed slot games");
+
+  const modal = compileSfcCheck("src/components/ProfileSettingsModal.vue");
+  assert.match(modal.src, /ev\.key === "Tab"/);
+  assert.match(modal.src, /:for="`prof-\$\{uid\}`"/);
+  assert.match(modal.src, /:for="`tags-\$\{uid\}`"/);
+  const confirmFn = modal.src.match(/function confirmPendingSlot[\s\S]*?\n\}/);
+  assert.ok(confirmFn, "confirmPendingSlot function found");
+  assert.match(confirmFn[0], /if\s*\(saveFirst\)\s*\{\s*emit\("save-apply",\s*\{\s*\.\.\.draft\.value\s*\},\s*target\);\s*return;\s*\}/);
+
+  const curveEd = compileSfcCheck("src/components/StickCurveEditor.vue");
+  assert.match(curveEd.src, /buildSignedDeviationPaths/);
+
+  const appSrc = fs.readFileSync(path.join(rootDir, "src/App.vue"), "utf8");
+  const cloneMatch = appSrc.match(/async function onCloneProfileAt[\s\S]*?\n\}/);
+  assert.ok(cloneMatch, "onCloneProfileAt found");
+  assert.match(cloneMatch[0], /resolveSlotForProfileSwitch/);
+  assert.match(cloneMatch[0], /prevCount/);
+  const createMatch = appSrc.match(/async function onCreateProfile[\s\S]*?\n\}/);
+  assert.ok(createMatch, "onCreateProfile found");
+  assert.match(createMatch[0], /resolveSlotForProfileSwitch/);
+  const quickMatch = appSrc.match(/async function applyQuickProfileKind[\s\S]*?\n\}/);
+  assert.ok(quickMatch, "applyQuickProfileKind found");
+  assert.match(quickMatch[0], /resolveSlotForProfileSwitch/);
 });
 
 test("runConfigureProfileSequence awaits async profile switch before navigating away from Home", async () => {
