@@ -221,3 +221,15 @@ test("persona5.css fixes just-applied white/yellow contrast, JA kanji title shad
   assert.match(css, /:root\[data-theme="persona5"\]\s+\.home-center-stage[\s\S]*min-width:\s*0/);
   assert.match(css, /@media\s*\(max-width:\s*1140px\)[\s\S]*\.topbar-profile-chip[\s\S]*max-width:\s*132px/);
 });
+
+test("persona5.css Pro review fixes: important radius/glass tokens, DualRangeSlider track, nested strips, yellow theme dot, zero modal blur", () => {
+  const css = fs.readFileSync(path.join(rootDir, "src/styles/persona5.css"), "utf8");
+  assert.match(css, /:root\[data-theme="persona5"\]\[data-radius="sharp"\][\s\S]*--radius-frame:\s*2px\s*!important/);
+  assert.match(css, /:root\[data-theme="persona5"\]\[data-surface="glass"\][\s\S]*--panel:\s*rgba\([^)]+\)\s*!important/);
+  assert.match(css, /:root\[data-theme="persona5"\]\s+input\[type="range"\]:not\(\.thumb-input\)::-webkit-slider-runnable-track/);
+  assert.match(css, /:root\[data-theme="persona5"\]\s+input\[type="range"\]\.thumb-input::-webkit-slider-runnable-track[\s\S]*border:\s*none/);
+  assert.match(css, /:root\[data-theme="persona5"\]\s+\.slider-track\s+\.track-fill[\s\S]*background:\s*var\(--p5-red\)/);
+  assert.doesNotMatch(css, /:is\([^)]*(?:\.strip-block|\.tel-cell|\.sig-card)[^)]*\)\s*\{[^}]*box-shadow:\s*var\(--p5-shadow-blk\)/);
+  assert.match(css, /:root\[data-theme="persona5"\]\s+\.topbar-theme-chip\s+\.theme-dot[\s\S]*background:\s*var\(--p5-star\)\s*!important/);
+  assert.match(css, /:root\[data-theme="persona5"\]\s+:is\(\.pawon-float-pill,\s*\.monogram-chip\)[\s\S]*backdrop-filter:\s*none/);
+});
