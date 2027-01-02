@@ -2950,13 +2950,13 @@ onUnmounted(() => {
               </div>
             </div>
 
-            <div style="display: flex; align-items: center; gap: 12px">
-              <div style="display: grid; grid-template-columns: 20px 60px 20px; grid-template-rows: 18px 60px 18px; align-items: center; justify-items: center; gap: 3px; flex-shrink: 0">
-                <div />
-                <button class="btn" style="padding: 1px 6px; font-size: 9.5px" title="Nudge Up 0.25%" @click="nudgePointAdj(0, -0.0025)">▲</button>
-                <div />
-                <button class="btn" style="padding: 4px 3px; font-size: 9.5px" title="Nudge Left 0.25%" @click="nudgePointAdj(-0.0025, 0)">◀</button>
-                <svg viewBox="-16 -16 32 32" width="60" height="60" style="background: var(--scope-bg); border: 1px solid var(--line); border-radius: 50%">
+            <div class="pa-workspace">
+              <div class="pa-dpad">
+                <div aria-hidden="true" />
+                <button type="button" class="btn pa-nudge-btn" title="Nudge Up 0.25%" @click="nudgePointAdj(0, -0.0025)">▲</button>
+                <div aria-hidden="true" />
+                <button type="button" class="btn pa-nudge-btn" title="Nudge Left 0.25%" @click="nudgePointAdj(-0.0025, 0)">◀</button>
+                <svg class="pa-radar-svg" viewBox="-16 -16 32 32" width="64" height="64">
                   <circle cx="0" cy="0" r="13.5" fill="none" stroke="var(--scope-grid)" stroke-width="0.6" />
                   <circle cx="0" cy="0" r="6.75" fill="none" stroke="var(--scope-grid)" stroke-dasharray="1.2,1.2" stroke-width="0.6" />
                   <circle cx="0" cy="0" r="3.375" fill="none" stroke="var(--scope-grid)" stroke-dasharray="0.9,1.2" stroke-width="0.45" />
@@ -2969,13 +2969,13 @@ onUnmounted(() => {
                     :fill="pointAdj().enabled ? 'var(--coral)' : 'var(--muted)'"
                   />
                 </svg>
-                <button class="btn" style="padding: 4px 3px; font-size: 9.5px" title="Nudge Right 0.25%" @click="nudgePointAdj(0.0025, 0)">▶</button>
-                <div />
-                <button class="btn" style="padding: 1px 6px; font-size: 9.5px" title="Nudge Down 0.25% (Anti-Recoil)" @click="nudgePointAdj(0, 0.0025)">▼</button>
-                <div />
+                <button type="button" class="btn pa-nudge-btn" title="Nudge Right 0.25%" @click="nudgePointAdj(0.0025, 0)">▶</button>
+                <div aria-hidden="true" />
+                <button type="button" class="btn pa-nudge-btn" title="Nudge Down 0.25% (Anti-Recoil)" @click="nudgePointAdj(0, 0.0025)">▼</button>
+                <div aria-hidden="true" />
               </div>
 
-              <div style="flex: 1; display: flex; flex-direction: column; gap: 5px; min-width: 0">
+              <div class="pa-sliders">
                 <div class="field-row" style="font-size: 11px; flex-wrap: nowrap">
                   <span class="field-label" style="white-space: nowrap">
                     {{ t("stick.rawBias") }}
@@ -3045,48 +3045,48 @@ onUnmounted(() => {
               </div>
             </div>
 
-            <div class="seg-group" style="margin-top: 2px; grid-template-columns: repeat(4, minmax(0, 1fr))">
+            <div class="seg-group pa-mode-row">
               <button
+                type="button"
                 class="seg-btn"
-                style="padding: 4px; font-size: 11px"
                 :class="{ active: pointAdj().mode === 'always' }"
-                @click="pointAdj().mode = 'always'; syncStickConfig(true); notifyApplied('Point Adj Mode: Always')"
+                @click="pointAdj().mode = 'always'; syncStickConfig(true); notifyApplied(`${t('stick.pointAdj')}: ${t('stick.modeAlways')}`)"
               >
-                Always
+                {{ t("stick.modeAlways") }}
               </button>
               <button
+                type="button"
                 class="seg-btn"
-                style="padding: 4px; font-size: 11px"
                 :class="{ active: pointAdj().mode === 'while_ads' }"
-                @click="pointAdj().mode = 'while_ads'; syncStickConfig(true); notifyApplied('Point Adj Mode: While ADS')"
+                @click="pointAdj().mode = 'while_ads'; syncStickConfig(true); notifyApplied(`${t('stick.pointAdj')}: ${t('stick.modeAds')}`)"
               >
-                While ADS
+                {{ t("stick.modeAds") }}
               </button>
               <button
+                type="button"
                 class="seg-btn"
-                style="padding: 4px; font-size: 11px"
                 :class="{ active: pointAdj().mode === 'while_firing' }"
-                @click="pointAdj().mode = 'while_firing'; syncStickConfig(true); notifyApplied('Point Adj Mode: While Fire')"
+                @click="pointAdj().mode = 'while_firing'; syncStickConfig(true); notifyApplied(`${t('stick.pointAdj')}: ${t('stick.modeFiring')}`)"
               >
-                While Fire
+                {{ t("stick.modeFiring") }}
               </button>
               <button
+                type="button"
                 class="seg-btn"
-                style="padding: 4px; font-size: 11px"
                 :class="{ active: pointAdj().mode === 'ads_and_firing' }"
-                @click="pointAdj().mode = 'ads_and_firing'; syncStickConfig(true); notifyApplied('Point Adj Mode: ADS + Fire')"
+                @click="pointAdj().mode = 'ads_and_firing'; syncStickConfig(true); notifyApplied(`${t('stick.pointAdj')}: ${t('stick.modeAdsFire')}`)"
               >
-                ADS+Fire
+                {{ t("stick.modeAdsFire") }}
               </button>
             </div>
 
-            <div class="seg-group" style="margin-top: 2px; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; padding: 3px">
+            <div class="pa-presets-row">
               <button
-                class="seg-btn"
-                style="padding: 5px 4px; font-size: 11px"
+                type="button"
+                class="btn btn-sm pa-preset-btn"
                 title="0.8% AA Drift Lock (Always)"
                 :class="{
-                  active: pointAdj().enabled && Math.abs(pointAdj().y_offset - 0.008) < 0.001 && pointAdj().mode === 'always',
+                  'btn-selected': pointAdj().enabled && Math.abs(pointAdj().y_offset - 0.008) < 0.001 && pointAdj().mode === 'always',
                   'just-applied': appliedFlashKey === 'pa:aa',
                 }"
                 @click="pointAdj().enabled = true; pointAdj().x_offset = 0; pointAdj().y_offset = 0.008; pointAdj().mode = 'always'; syncStickConfig(true); notifyApplied('Point Adj Applied: 0.8% AA Drift', 'pa:aa')"
@@ -3094,11 +3094,11 @@ onUnmounted(() => {
                 0.8% AA
               </button>
               <button
-                class="seg-btn"
-                style="padding: 5px 4px; font-size: 11px"
+                type="button"
+                class="btn btn-sm pa-preset-btn"
                 title="2.5% Light Anti-Recoil (While Firing)"
                 :class="{
-                  active: pointAdj().enabled && Math.abs(pointAdj().y_offset - 0.025) < 0.001 && pointAdj().mode === 'while_firing',
+                  'btn-selected': pointAdj().enabled && Math.abs(pointAdj().y_offset - 0.025) < 0.001 && pointAdj().mode === 'while_firing',
                   'just-applied': appliedFlashKey === 'pa:light',
                 }"
                 @click="pointAdj().enabled = true; pointAdj().x_offset = 0; pointAdj().y_offset = 0.025; pointAdj().mode = 'while_firing'; syncStickConfig(true); notifyApplied('Point Adj Applied: 2.5% Light', 'pa:light')"
@@ -3106,11 +3106,11 @@ onUnmounted(() => {
                 2.5% Light
               </button>
               <button
-                class="seg-btn"
-                style="padding: 5px 4px; font-size: 11px"
+                type="button"
+                class="btn btn-sm pa-preset-btn"
                 title="4.8% SMG Beam (While Firing)"
                 :class="{
-                  active: pointAdj().enabled && Math.abs(pointAdj().y_offset - 0.048) < 0.001 && pointAdj().mode === 'while_firing',
+                  'btn-selected': pointAdj().enabled && Math.abs(pointAdj().y_offset - 0.048) < 0.001 && pointAdj().mode === 'while_firing',
                   'just-applied': appliedFlashKey === 'pa:smg',
                 }"
                 @click="pointAdj().enabled = true; pointAdj().x_offset = 0; pointAdj().y_offset = 0.048; pointAdj().mode = 'while_firing'; syncStickConfig(true); notifyApplied('Point Adj Applied: 4.8% SMG Beam', 'pa:smg')"
@@ -3118,11 +3118,11 @@ onUnmounted(() => {
                 4.8% SMG
               </button>
               <button
-                class="seg-btn"
-                style="padding: 5px 4px; font-size: 11px"
+                type="button"
+                class="btn btn-sm pa-preset-btn"
                 title="6.5% Zero-Recoil (While Firing)"
                 :class="{
-                  active: pointAdj().enabled && Math.abs(pointAdj().y_offset - 0.065) < 0.001 && pointAdj().mode === 'while_firing',
+                  'btn-selected': pointAdj().enabled && Math.abs(pointAdj().y_offset - 0.065) < 0.001 && pointAdj().mode === 'while_firing',
                   'just-applied': appliedFlashKey === 'pa:zero',
                 }"
                 @click="pointAdj().enabled = true; pointAdj().x_offset = 0; pointAdj().y_offset = 0.065; pointAdj().mode = 'while_firing'; syncStickConfig(true); notifyApplied('Point Adj Applied: 6.5% Zero-Recoil', 'pa:zero')"

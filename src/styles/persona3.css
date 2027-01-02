@@ -285,6 +285,20 @@
   box-shadow: 3px 3px 0 var(--p3-magenta);
 }
 
+:root[data-theme="persona3"] :is(.preset-chips .btn-primary, .btn.btn-selected) {
+  background: var(--p3-paper);
+  border-color: var(--p3-cyan);
+  color: var(--p3-navy-deep);
+  font-weight: 700;
+  box-shadow: inset 0 -2px 0 var(--p3-magenta), 2px 2px 0 var(--p3-cobalt);
+}
+
+:root[data-theme="persona3"] :is(.preset-chips .btn-primary, .btn.btn-selected):hover:not(:disabled) {
+  background: var(--p3-cyan);
+  border-color: var(--p3-paper);
+  color: var(--p3-navy-deep);
+}
+
 /* Home Stage: Tartarus Hydro Wings & Upright Aligned P1-P4 Shard Dock */
 :root[data-theme="persona3"] .home-shell {
   padding: 2px 6px 6px;

@@ -182,3 +182,33 @@ test("computeRangePct calculates clamped track fill percentages across signed an
   assert.equal(computeRangePct(Number.NaN, 0, 100), "0%");
   assert.equal(computeRangePct(5, 10, 10), "0%");
 });
+
+test("Point Adjustment uses dedicated 24px square .pa-dpad buttons (min-height: 0), separate preset grid, and localized mode labels", () => {
+  const styles = fs.readFileSync(path.join(rootDir, "src/styles.css"), "utf8");
+  assert.match(styles, /\.pa-dpad\s*\{[\s\S]*grid-template-columns:\s*24px\s+64px\s+24px/);
+  assert.match(styles, /\.btn\.pa-nudge-btn\s*\{[\s\S]*min-height:\s*0/);
+  assert.match(styles, /\.btn\.pa-nudge-btn\s*\{[\s\S]*width:\s*24px/);
+  assert.match(styles, /\.btn\.pa-nudge-btn\s*\{[\s\S]*height:\s*24px/);
+  assert.match(styles, /\.pa-presets-row\s*\{[\s\S]*grid-template-columns:\s*repeat\(4,\s*minmax\(0,\s*1fr\)\)/);
+
+  const { src } = compileSfcCheck("src/App.vue");
+  const paBlock = src.match(/<!-- GAMESIR-STYLE POINT ADJUSTMENT[\s\S]*?<\/div>\s*<\/section>/);
+  assert.ok(paBlock, "Point Adjustment section must exist in App.vue");
+  assert.match(paBlock[0], /class="pa-workspace"/);
+  assert.match(paBlock[0], /class="pa-dpad"/);
+  assert.match(paBlock[0], /class="btn pa-nudge-btn"/);
+  assert.match(paBlock[0], /class="pa-radar-svg"/);
+  assert.match(paBlock[0], /class="seg-group pa-mode-row"/);
+  assert.match(paBlock[0], /t\(["']stick\.modeAlways["']\)/);
+  assert.match(paBlock[0], /t\(["']stick\.modeAds["']\)/);
+  assert.match(paBlock[0], /t\(["']stick\.modeFiring["']\)/);
+  assert.match(paBlock[0], /t\(["']stick\.modeAdsFire["']\)/);
+  assert.match(paBlock[0], /class="pa-presets-row"/);
+  assert.match(paBlock[0], /btn btn-sm pa-preset-btn/);
+  assert.doesNotMatch(paBlock[0], /grid-template-rows:\s*18px\s+60px\s+18px/);
+
+  for (const sheet of ["src/styles/persona3.css", "src/styles/persona5.css", "src/styles/nier.css", "src/styles/evangelion.css", "src/styles/zzz.css"]) {
+    const css = fs.readFileSync(path.join(rootDir, sheet), "utf8");
+    assert.match(css, /\.btn\.btn-selected/, `${sheet} must style .btn.btn-selected so active Point Adj / curve presets stand out`);
+  }
+});
