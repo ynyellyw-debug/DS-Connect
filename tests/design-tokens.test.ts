@@ -258,3 +258,57 @@ test("persona3 theme concept is registered as 7th entry without displacing Obsid
     assert.ok(dict["studio.concept.persona3.tagline"]?.trim().length > 0);
   }
 });
+
+test("main.ts loads Chakra Petch 600/700 fonts and imports persona3.css after styles.css", () => {
+  const mainSrc = fs.readFileSync(path.join(rootDir, "src/main.ts"), "utf8");
+  assert.match(mainSrc, /@fontsource\/chakra-petch\/600\.css/);
+  assert.match(mainSrc, /@fontsource\/chakra-petch\/700\.css/);
+  const baseIdx = mainSrc.indexOf('import "./styles.css"');
+  const p5Idx = mainSrc.indexOf('import "./styles/persona5.css"');
+  const p3Idx = mainSrc.indexOf('import "./styles/persona3.css"');
+  assert.ok(baseIdx !== -1 && p5Idx > baseIdx && p3Idx > p5Idx, "persona3.css must import after styles.css & persona5.css");
+});
+
+test("persona3.css isolates selectors strictly, enforces important surface/radius/DualRangeSlider, guards JA & compact topbar, disables blur, and keeps SVGs upright", () => {
+  const css = fs.readFileSync(path.join(rootDir, "src/styles/persona3.css"), "utf8");
+
+  assert.match(css, /:root\[data-theme="persona3"\]\[data-radius="sharp"\][\s\S]*--radius-frame:\s*1px\s*!important/);
+  assert.match(css, /:root\[data-theme="persona3"\]\[data-surface="glass"\][\s\S]*--panel:\s*rgba\([^)]+\)\s*!important/);
+  assert.match(css, /:root\[data-theme="persona3"\]\s+input\[type="range"\]:not\(\.thumb-input\)::-webkit-slider-runnable-track/);
+  assert.match(css, /:root\[data-theme="persona3"\]\s+input\[type="range"\]\.thumb-input::-webkit-slider-runnable-track[\s\S]*border:\s*none/);
+  assert.match(css, /:root\[data-theme="persona3"\]\s+:is\(\.slider-track,\s*\.slider-track:hover,\s*\.slider-track:focus-within\)\s+\.track-fill[\s\S]*background:\s*var\(--p3-cyan\)/);
+  assert.doesNotMatch(css, /:is\([^)]*(?:\.strip-block|\.tel-cell|\.sig-card)[^)]*\)\s*\{[^}]*box-shadow:\s*var\(--p3-shadow-shard\)/);
+  assert.match(css, /:root\[data-theme="persona3"\]\s+\.topbar-theme-chip\s+\.theme-dot[\s\S]*background:\s*var\(--p3-magenta\)\s*!important/);
+  assert.match(css, /:root\[data-theme="persona3"\]\s+:is\(\.pawon-float-pill,\s*\.monogram-chip\)[\s\S]*backdrop-filter:\s*none/);
+  assert.match(css, /:root\[data-theme="persona3"\]\s+:is\([^)]*\.theme-quick-btn[^)]*\)\.just-applied[\s\S]*background:\s*var\(--p3-navy-deep\)\s*!important/);
+  assert.match(css, /:root\[data-theme="persona3"\]\s+\.concept-row\.just-applied[\s\S]*background:\s*var\(--p3-paper\)\s*!important/);
+  assert.match(css, /:root\[data-theme="persona3"\]\s+\.slot-game-row\.current\s+\.status-dot\.ok[\s\S]*background:\s*#d91b4c/);
+  assert.match(css, /:root\[data-theme="persona3"\]\[data-lang="ja"\][\s\S]*font-style:\s*normal[\s\S]*line-break:\s*strict[\s\S]*font-synthesis-weight:\s*none[\s\S]*text-shadow:\s*none/);
+  assert.match(css, /:root\[data-theme="persona3"\]\s+\.home-center-stage[\s\S]*min-width:\s*0/);
+  assert.match(css, /@media\s*\(max-width:\s*1140px\)[\s\S]*\.topbar-profile-chip[\s\S]*max-width:\s*132px/);
+
+  for (const sel of [
+    ".curve-svg", ".dish-svg", ".dot-matrix-svg", ".pawon-spark-svg", ".wheel-svg",
+    ".scope-svg", ".vel-svg", ".cal-radar", ".bz-svg", ".gauge-svg",
+    ".gimbal-svg", ".wave-svg", ".mod-chart", ".hero-ds5-svg", ".ds5-canvas-el",
+  ]) {
+    assert.ok(css.includes(sel), `Expected geometry protection rule for ${sel}`);
+  }
+
+  const stripped = css
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/@media\s*[^{]+\{/g, "");
+  const ruleHeaders = [...stripped.matchAll(/(?:^|\})\s*([^{}@]+)\{/g)]
+    .map((m) => m[1].trim())
+    .filter(Boolean);
+  assert.ok(ruleHeaders.length > 10, "Expected substantive Persona 3 selector rules");
+  for (const header of ruleHeaders) {
+    for (const part of splitTopLevelCommas(header)) {
+      assert.match(
+        part,
+        /^:root\[data-theme="persona3"\]/,
+        `Unscoped selector leaks outside Persona 3 theme: ${part}`,
+      );
+    }
+  }
+});
