@@ -169,11 +169,16 @@ onMounted(() => {
       </div>
       <div class="tel-cell">
         <span class="tel-k">DS5 MCU Fresh Samples</span>
-        <span class="tel-v" style="color: var(--ok)">{{ telemetry?.mcu_hz ?? 0 }} Hz</span>
+        <span class="tel-v"><span class="status-dot ok" style="margin-right: 6px"></span>{{ telemetry?.mcu_hz ?? 0 }} Hz</span>
       </div>
       <div class="tel-cell">
         <span class="tel-k">HIDUSBF Kernel Driver</span>
-        <span class="tel-v" :style="{ color: status?.driver_file_exists && status?.service_installed ? 'var(--ok)' : 'var(--warn)' }">
+        <span class="tel-v">
+          <span
+            class="status-dot"
+            style="margin-right: 6px"
+            :class="status?.driver_file_exists && status?.service_installed ? 'ok' : 'warn'"
+          ></span>
           {{
             !status
               ? "Probing..."

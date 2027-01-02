@@ -106,6 +106,21 @@ const selectedSide = ref<StickSide>("right");
 const selectedTrigSide = ref<StickSide>("right");
 const selectedSwitchGroup = ref<SwitchGroupKey>("face");
 
+const SHORT_SUBS: Record<AnalogModuleKind, string> = {
+  gulikit_linear_tmr: "Stock (~70gf)",
+  alps_pot_ori: "OEM Pot (~70gf)",
+  ksilver_js13pro_plus: "Balanced (~68gf)",
+  aknes_hallpi_v7: "Crisp (~65gf)",
+  ginfull_rs13_tmr: "Light Spring (~52gf)",
+  standard_hall: "Hall (~62gf)",
+  custom: "Manual / Probe",
+};
+
+function moduleTensionMeta(p: ModulePresetInfo): string {
+  const txt = typeof p.tension === "string" ? p.tension.trim() : "";
+  return txt || SHORT_SUBS[p.kind] || "Calibrated";
+}
+
 const SHORT_LABELS: Record<AnalogModuleKind, string> = {
   gulikit_linear_tmr: "GuliKit TMR",
   alps_pot_ori: "DS5 Pot Ori",
@@ -294,10 +309,10 @@ function applyMeasuredResult(mode: "preset" | "custom") {
 }
 
 // SVG Transfer & Stiction Chart Geometry
-const W = 420;
-const H = 200;
-const PAD_L = 36;
-const PAD_R = 16;
+const W = 680;
+const H = 205;
+const PAD_L = 42;
+const PAD_R = 20;
 const PAD_T = 16;
 const PAD_B = 26;
 const GW = W - PAD_L - PAD_R;
@@ -848,11 +863,11 @@ const recommendedPresetLabel = computed(() => {
             @click="applyPreset(p)"
           >
             <span class="mod-preset-name">{{ SHORT_LABELS[p.kind] }}</span>
-            <span class="mod-preset-meta">{{ p.tension }}</span>
+            <span class="mod-preset-meta">{{ moduleTensionMeta(p) }}</span>
           </button>
           <button
             type="button"
-            class="mod-preset-card"
+            class="mod-preset-card mod-preset-wide"
             :class="{
               active: activeMod.kind === 'custom',
               'just-applied': appliedFlashKey === 'hw-preset:custom',
@@ -860,8 +875,8 @@ const recommendedPresetLabel = computed(() => {
             :title="activeMod.kind"
             @click="selectCustomKind"
           >
-            <span class="mod-preset-name">Custom</span>
-            <span class="mod-preset-meta">Manual / Probe</span>
+            <span class="mod-preset-name">{{ t("stick.curveCustom") }}</span>
+            <span class="mod-preset-meta">{{ SHORT_SUBS.custom }}</span>
           </button>
         </div>
         <div v-if="activePresetInfo" class="mod-arch-note">
@@ -1111,11 +1126,11 @@ const recommendedPresetLabel = computed(() => {
             </button>
             <button
               type="button"
-              class="mod-preset-card"
+              class="mod-preset-card mod-preset-wide"
               :class="{ active: activeTrigHw.kind === 'custom', 'just-applied': appliedFlashKey === 'trig-hw:custom' }"
               @click="selectTriggerCustomKind"
             >
-              <span class="mod-preset-name">Custom</span>
+              <span class="mod-preset-name">{{ t("stick.curveCustom") }}</span>
               <span class="mod-preset-meta">{{ activeTrigHw.snap_binary ? "Binary Snap" : "Manual Analog" }}</span>
             </button>
           </div>
@@ -1418,11 +1433,11 @@ const recommendedPresetLabel = computed(() => {
             </button>
             <button
               type="button"
-              class="mod-preset-card"
+              class="mod-preset-card mod-preset-wide"
               :class="{ active: activeSwitchGroupCfg.kind === 'custom', 'just-applied': appliedFlashKey === 'sw-hw:custom' }"
               @click="selectSwitchCustomKind"
             >
-              <span class="mod-preset-name">Custom</span>
+              <span class="mod-preset-name">{{ t("stick.curveCustom") }}</span>
               <span class="mod-preset-meta">0 ms Press Edge</span>
             </button>
           </div>
@@ -2019,8 +2034,10 @@ const recommendedPresetLabel = computed(() => {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 1px;
-  padding: 5px 8px;
+  justify-content: center;
+  gap: 2px;
+  min-height: 46px;
+  padding: 7px 10px;
   border-radius: var(--radius-ctrl);
   background: var(--well);
   border: 1px solid var(--line);
@@ -2034,6 +2051,14 @@ const recommendedPresetLabel = computed(() => {
     transform var(--dur-fast) var(--ease-ui);
 }
 
+.mod-preset-card.mod-preset-wide {
+  grid-column: 1 / -1;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 36px;
+}
+
 .mod-preset-card:hover {
   border-color: var(--line-hi);
   color: var(--text);
@@ -2044,20 +2069,22 @@ const recommendedPresetLabel = computed(() => {
 }
 
 .mod-preset-card.active {
-  background: var(--solid-light);
-  border-color: var(--solid-light);
-  color: var(--ink-dark);
+  background: var(--panel-2);
+  border-color: var(--line-hi);
+  box-shadow: inset 0 1px 0 var(--bevel-hi), inset 3px 0 0 var(--coral);
+  color: var(--text);
 }
 
 .mod-preset-name {
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
   line-height: 1.25;
 }
 
 .mod-preset-meta {
-  font-family: var(--mono);
-  font-size: 10px;
+  font-family: var(--ui-font);
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
   opacity: 0.78;
 }
 
@@ -2125,7 +2152,7 @@ const recommendedPresetLabel = computed(() => {
 
 .mod-chart {
   width: 100%;
-  max-height: 210px;
+  height: auto;
   display: block;
 }
 

@@ -425,7 +425,7 @@ const routeLabel = computed(() => {
       <div class="strip-block" v-if="showStickSection">
         <div class="card-title">
           <span>Stick Fusion (Virtual DS4)</span>
-          <span class="field-val" style="color: var(--ice)">AA Preserved</span>
+          <span class="pill"><span class="status-dot info"></span>AA Preserved</span>
         </div>
         <div class="field">
           <div class="field-row">
@@ -523,7 +523,7 @@ const routeLabel = computed(() => {
       <div class="strip-block" v-if="showMouseSection">
         <div class="card-title">
           <span>PC Hardware Mouse (SendInput)</span>
-          <span class="field-val" style="color: var(--coral)">Sub-Pixel</span>
+          <span class="pill"><span class="status-dot coral"></span>Sub-Pixel</span>
         </div>
         <div class="field">
           <div class="field-row">
@@ -775,13 +775,13 @@ const routeLabel = computed(() => {
         </div>
         <div class="tel-cell">
           <span class="tel-k">Stick Fusion Δ</span>
-          <span class="tel-v" style="color: var(--ice)">
+          <span class="tel-v">
             {{ (gyroOut.stick_dx * 100).toFixed(1) }}%, {{ (gyroOut.stick_dy * 100).toFixed(1) }}%
           </span>
         </div>
         <div class="tel-cell">
           <span class="tel-k">PC Mouse Emit</span>
-          <span class="tel-v" style="color: var(--coral)">
+          <span class="tel-v">
             {{ gyroOut.mouse_dx }}, {{ gyroOut.mouse_dy }} px
           </span>
         </div>

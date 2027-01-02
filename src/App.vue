@@ -3,7 +3,14 @@ import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, shallowRef
 import { type UnlistenFn } from "@tauri-apps/api/event";
 import { invoke, listen } from "./utils/tauriBridge";
 import DualRangeSlider from "./components/DualRangeSlider.vue";
-import MiniDualSenseMonitor from "./components/MiniDualSenseMonitor.vue";
+import HomeOverviewPanel from "./components/HomeOverviewPanel.vue";
+import {
+  getProfileGame,
+  loadProfileGameMap,
+  reconcileProfileGameMap,
+  setProfileGame,
+  type ProfileGameMeta,
+} from "./utils/profileGameMeta";
 import NavIcon from "./components/NavIcon.vue";
 import StickCurveEditor from "./components/StickCurveEditor.vue";
 import StickVisualizer from "./components/StickVisualizer.vue";
@@ -22,14 +29,15 @@ const StickCalibrationPanel = defineAsyncComponent(() => import("./components/St
 const StickFilterPanel = defineAsyncComponent(() => import("./components/StickFilterPanel.vue"));
 import { LOCALE_OPTIONS, locale, setLocale, t } from "./i18n";
 import {
-  PRIMARY_RAIL_ITEMS,
+  DEFAULT_BOOT_TAB,
+  PRIMARY_TOPBAR_ITEMS,
   resolveDeepLinkRoute,
   SETTINGS_TABS,
   type AppTabId,
   type DeepLinkKind,
   type HardwareSubTabId,
-  type PrimaryRailItem,
   type SettingsTabId,
+  type TopbarNavItem,
 } from "./utils/settingsRoute";
 import {
   applyDesignPrefsToRoot,
@@ -76,7 +84,7 @@ const modulePresets = ref<ModulePresetInfo[]>([]);
 const triggerPresets = ref<TriggerPresetInfo[]>([]);
 const switchPresets = ref<SwitchPresetInfo[]>([]);
 const lastModuleProbeResult = ref<ModuleProbeResult | null>(null);
-const activeTab = ref<AppTabId>("sticks");
+const activeTab = ref<AppTabId>(DEFAULT_BOOT_TAB);
 const settingsTab = ref<SettingsTabId>("general");
 const hardwareSubTab = ref<HardwareSubTabId>("sticks");
 
@@ -87,48 +95,44 @@ function openSettingsTarget(target: DeepLinkKind) {
   hardwareSubTab.value = res.hardwareSubTab;
 }
 
-function selectRailItem(item: PrimaryRailItem) {
-  if (item.stickSide) {
-    void selectStickChannel(item.stickSide);
-    return;
-  }
+const profileGameMap = ref<Record<string, ProfileGameMeta>>(loadProfileGameMap());
+const activeGameLabel = computed(() =>
+  profile.value ? getProfileGame(profileGameMap.value, profile.value.name) : "FPS"
+);
+
+function onUpdateProfileGame(profileName: string, gameTag: string) {
+  profileGameMap.value = setProfileGame(profileGameMap.value, profileName, gameTag);
+  notifyApplied(`${t("home.gameLabel")}: ${getProfileGame(profileGameMap.value, profileName)}`, "profile-game");
+}
+
+function selectTopbarItem(item: TopbarNavItem) {
   activeTab.value = item.tab;
 }
 
-function isRailItemActive(item: PrimaryRailItem): boolean {
-  if (item.stickSide) {
-    return activeTab.value === "sticks" && activeSide.value === item.stickSide;
-  }
+function isTopbarItemActive(item: TopbarNavItem): boolean {
   return activeTab.value === item.tab;
 }
 
-function railItemTag(item: PrimaryRailItem): string {
-  const p = profile.value;
-  if (!p) return "";
-  switch (item.id) {
-    case "right_stick":
-      return t("nav.dzTag", { pct: Math.round(p.right_stick.deadzone.inner * 100) });
-    case "left_stick":
-      return t("nav.dzTag", { pct: Math.round(p.left_stick.deadzone.inner * 100) });
-    case "triggers":
-      return p.right_trigger.turbo_enabled
-        ? t("nav.turboTag", { hz: Math.round(p.right_trigger.turbo_rate_hz ?? 20) })
-        : p.right_trigger.hair_mode === "off"
-          ? t("nav.analogTag")
-          : t("nav.hairTag", { pct: Math.round(p.right_trigger.actuation_point * 100) });
-    case "bumpers":
-      return p.right_bumper.turbo_enabled
-        ? t("nav.turboTag", { hz: Math.round(p.right_bumper.turbo_rate_hz ?? 20) })
-        : p.right_bumper.stabilizer_enabled
-          ? t("nav.antiDropTag")
-          : t("nav.rawTag");
-    case "gyro":
-      return gyroNavTag.value;
-    case "lightbar":
-      return lightbarNavTag.value;
-    case "settings":
-      return `${locale.value.toUpperCase()} · ${activeThemeConcept.value.id === "instrument-mono" ? "Mono" : activeThemeConcept.value.name.split(" ")[0]}`;
+function onNavigateFromHome(
+  target:
+    | { tab: "sticks"; side: "left" | "right"; section?: "curve" | "filters" | "bitzones" }
+    | { tab: "triggers" | "bumpers" | "gyro" | "lightbar" | "settings" }
+) {
+  if (target.tab === "sticks") {
+    void selectStickChannel(target.side);
+    if (target.section) stickSection.value = target.section;
+    return;
   }
+  if (target.tab === "settings") {
+    openSettingsTarget("general");
+    return;
+  }
+  activeTab.value = target.tab;
+}
+
+function topbarBrandStatus(): string {
+  if (!telemetry.value?.connected) return t("hw.simulator");
+  return `${telemetry.value.polling_hz || 0} Hz`;
 }
 
 function cycleNextLocale() {
@@ -288,8 +292,6 @@ function isSameVisualTelemetry(a: TelemetryFrame | null, b: TelemetryFrame): boo
 }
 
 const saveStatus = ref<"saved" | "saving">("saved");
-const editingName = ref(false);
-const draftName = ref("");
 const selectedFilterPreset = ref<string>("");
 const editingFilterName = ref(false);
 const draftFilterName = ref("");
@@ -848,10 +850,18 @@ async function renameActiveProfileDirect(newName: string) {
   if (!store.value) return;
   const trimmed = newName.trim();
   if (!trimmed) return;
+  const prevName = store.value.profiles[store.value.active_index]?.name;
   store.value = await invoke<ProfileStoreSnapshot>("rename_profile", {
     index: store.value.active_index,
     name: trimmed,
   });
+  if (prevName && prevName !== trimmed) {
+    profileGameMap.value = reconcileProfileGameMap(profileGameMap.value, {
+      type: "rename",
+      from: prevName,
+      to: trimmed,
+    });
+  }
   notifyApplied(`Renamed Profile: ${trimmed}`, "profile-rename");
 }
 
@@ -865,16 +875,9 @@ async function applyQuickProfileKind(kind: string) {
   );
 }
 
-async function onProfileSelectChange(rawVal: string) {
-  if (rawVal.startsWith("quick:")) {
-    await applyQuickProfileKind(rawVal.slice(6));
-    return;
-  }
-  await onSwitchProfile(Number(rawVal));
-}
-
 async function onCreateProfile() {
   await flushDiskSave();
+  const prevName = profile.value?.name;
   const maxTreshold = (store.value?.profiles ?? []).reduce((acc, p) => {
     const m = /Steady Beam Treshold\s+(\d+)/i.exec(p.name);
     return m ? Math.max(acc, Number(m[1])) : acc;
@@ -883,32 +886,54 @@ async function onCreateProfile() {
   store.value = await invoke<ProfileStoreSnapshot>("create_profile", {
     name: nextName,
   });
+  if (prevName) {
+    profileGameMap.value = reconcileProfileGameMap(profileGameMap.value, {
+      type: "clone",
+      from: prevName,
+      to: nextName,
+    });
+  }
   await refreshCurveSamples();
   notifyApplied(`Created Profile: ${nextName}`, "profile-new");
 }
 
-function startRename() {
-  if (!profile.value) return;
-  draftName.value = profile.value.name;
-  editingName.value = true;
-}
-
-async function commitRename() {
-  if (!store.value || !editingName.value) return;
-  editingName.value = false;
-  if (!draftName.value.trim()) return;
-  store.value = await invoke<ProfileStoreSnapshot>("rename_profile", {
-    index: store.value.active_index,
-    name: draftName.value,
+async function onCloneProfileAt(index: number) {
+  await flushDiskSave();
+  const srcName = store.value?.profiles[index]?.name;
+  if (!store.value || !srcName) return;
+  if (store.value.active_index !== index) {
+    store.value = await invoke<ProfileStoreSnapshot>("switch_profile", { index });
+  }
+  const base = srcName.replace(/\s+Copy(\s+\d+)?$/i, "");
+  let copyIdx = 2;
+  let candidate = `${base} Copy`;
+  const existing = new Set(store.value.profiles.map((p) => p.name));
+  while (existing.has(candidate)) {
+    candidate = `${base} Copy ${copyIdx++}`;
+  }
+  store.value = await invoke<ProfileStoreSnapshot>("create_profile", { name: candidate });
+  profileGameMap.value = reconcileProfileGameMap(profileGameMap.value, {
+    type: "clone",
+    from: srcName,
+    to: candidate,
   });
-  notifyApplied(`Renamed Profile: ${draftName.value.trim()}`, "profile-rename");
+  await refreshCurveSamples();
+  notifyApplied(`Cloned Profile: ${candidate}`, "profile-new");
 }
 
 async function onDeleteProfile() {
   if (!store.value || store.value.profiles.length <= 1) return;
+  const deletedName = store.value.profiles[store.value.active_index]?.name ?? "";
   store.value = await invoke<ProfileStoreSnapshot>("delete_profile", {
     index: store.value.active_index,
   });
+  if (deletedName) {
+    profileGameMap.value = reconcileProfileGameMap(profileGameMap.value, {
+      type: "delete",
+      name: deletedName,
+      remainingNames: store.value.profiles.map((p) => p.name),
+    });
+  }
   await refreshCurveSamples();
   notifyApplied("Profile Deleted", "profile-del");
 }
@@ -2139,173 +2164,139 @@ onUnmounted(() => {
 
 <template>
   <div class="console-frame">
-    <!-- HARDWARE NAVIGATION RAIL / TOPBAR -->
-    <aside class="hw-rail">
-      <div class="brand">
-        <div class="brand-id">
-          <img class="brand-logo" src="/logo.png" alt="DS Connect" width="28" height="28" />
-          <div>
-            <div class="brand-title">{{ t("app.title") }}</div>
-            <div class="brand-sub">{{ t("app.subtitle") }}</div>
-          </div>
-        </div>
+    <!-- TOP-BAR WORKSPACE NAVIGATION -->
+    <header class="topbar-shell">
+      <div class="topbar-brand">
+        <img class="brand-logo" src="/logo.png" alt="DS Connect" width="26" height="26" />
+        <span class="brand-title">{{ t("app.title") }}</span>
+        <button
+          v-if="telemetry"
+          type="button"
+          class="topbar-chip"
+          style="height: 24px; padding: 0 8px; font-size: 11px"
+          :title="`USB Host: ${telemetry.polling_hz} Hz · MCU: ${telemetry.mcu_hz ?? 0} Hz · Monitor: ${telemetry.monitor_hz ?? 60} Hz`"
+          @click="openSettingsTarget('usb')"
+        >
+          <span class="status-dot" :class="telemetry.connected ? 'ok' : ''"></span>
+          <span>{{ topbarBrandStatus() }}</span>
+        </button>
       </div>
 
-      <div class="hw-unit" v-if="telemetry">
-        <div class="hw-top">
-          <span class="hw-name">
-            {{ telemetry.connected ? telemetry.device_name : t("hw.simulator") }}
-          </span>
-          <span
-            class="hw-rate"
-            style="cursor: pointer"
-            :title="`Host USB Poll: ${telemetry.polling_hz} Hz · MCU Fresh: ${telemetry.mcu_hz ?? 0} Hz · Monitor: ${telemetry.monitor_hz ?? 60} Hz${telemetry.firmware_info ? ` · FW ${telemetry.firmware_info.fw_version} (${telemetry.firmware_info.hw_info})` : ''}`"
-            @click="openSettingsTarget('usb')"
-          >
-            {{ telemetry.polling_hz || 0 }} Hz
-          </span>
-        </div>
-        <div class="hw-badges">
-          <div class="hw-badge" :class="telemetry.vigem_available ? 'ok' : 'warn'">
-            {{ telemetry.vigem_available ? t("hw.vigemOk") : t("hw.vigemOff") }}
-          </div>
-          <div class="hw-badge" :class="telemetry.hidhide_detected ? 'ok' : 'warn'">
-            {{ telemetry.hidhide_detected ? t("hw.hidhideOk") : t("hw.hidhideOff") }}
-          </div>
-        </div>
-      </div>
-
-      <nav class="rail-nav" v-if="profile" aria-label="Primary channels">
-        <template v-for="item in PRIMARY_RAIL_ITEMS" :key="item.id">
-          <div v-if="item.id === 'settings'" class="rail-divider" aria-hidden="true"></div>
-          <button
-            type="button"
-            class="rail-btn"
-            :class="{ active: isRailItemActive(item) }"
-            @click="selectRailItem(item)"
-          >
-            <span class="rail-btn-main"><NavIcon :name="item.icon" /><span>{{ t(item.labelKey) }}</span></span>
-            <span class="rail-tag">{{ railItemTag(item) }}</span>
-          </button>
-        </template>
+      <nav class="topbar-nav" v-if="profile" aria-label="Primary sections">
+        <button
+          v-for="item in PRIMARY_TOPBAR_ITEMS"
+          :key="item.id"
+          type="button"
+          class="topbar-tab"
+          :class="{ active: isTopbarItemActive(item) }"
+          @click="selectTopbarItem(item)"
+        >
+          <NavIcon :name="item.icon" />
+          <span>{{ t(item.labelKey) }}</span>
+        </button>
       </nav>
 
-      <div class="rail-spacer"></div>
+      <div class="topbar-right">
+        <button
+          v-if="profile"
+          type="button"
+          class="topbar-chip"
+          :title="t('home.openProfileManager')"
+          @click="openSettingsTarget('general')"
+        >
+          <span class="status-dot coral"></span>
+          <span>{{ profile.name }}</span>
+          <span class="topbar-chip-sub">· {{ activeGameLabel }}</span>
+        </button>
 
-      <MiniDualSenseMonitor :telemetry="telemetry" />
+        <button
+          type="button"
+          class="theme-quick-btn"
+          :class="{ 'just-applied': appliedFlashKey === 'topbar-lang' }"
+          :title="t('topbar.langTitle')"
+          @click="cycleNextLocale()"
+        >
+          <NavIcon name="globe" />
+          <span>{{ locale.toUpperCase() }}</span>
+        </button>
 
-      <div class="profile-dock" v-if="store && profile">
-        <div class="field-row profile-dock-status">
-          <span class="field-label" style="font-size: 11px">{{ t("profile.activeLabel") }}</span>
-          <span
-            class="mono"
-            style="font-size: 11px; font-weight: 500"
-            :style="{ color: saveStatus === 'saved' ? 'var(--ok)' : 'var(--ice)' }"
-            :title="store.storage_path"
-          >
-            {{ saveStatus === "saved" ? t("profile.saved") : t("profile.saving") }}
-          </span>
-        </div>
-
-        <div v-if="!editingName" class="field" style="gap: 6px">
-          <select
-            aria-label="Active profile"
-            :value="String(store.active_index)"
-            @change="onProfileSelectChange(($event.target as HTMLSelectElement).value)"
-          >
-            <option v-for="(p, i) in store.profiles" :key="i" :value="String(i)">
-              {{ p.name }}
-            </option>
-            <optgroup :label="t('profile.quickSetup')">
-              <option value="quick:casual">{{ t("profile.quickCasual") }}</option>
-              <option value="quick:fps_aa">{{ t("profile.quickFpsAa") }}</option>
-            </optgroup>
-          </select>
-          <div class="profile-dock-actions">
-            <button class="btn btn-sm" :class="{ 'just-applied': appliedFlashKey === 'profile-new' }" @click="onCreateProfile">{{ t("profile.new") }}</button>
-            <button class="btn btn-sm" :class="{ 'just-applied': appliedFlashKey === 'profile-rename' }" @click="startRename">{{ t("profile.rename") }}</button>
-            <button class="btn btn-sm" :class="{ 'just-applied': appliedFlashKey === 'profile-del' }" :disabled="store.profiles.length <= 1" @click="onDeleteProfile">{{ t("profile.delete") }}</button>
-          </div>
-        </div>
-
-        <div v-else class="field-row">
-          <input
-            v-model="draftName"
-            aria-label="Profile name"
-            style="flex: 1; min-width: 0; background: var(--panel); border: 1px solid var(--coral); border-radius: var(--radius-ctrl); padding: 5px 8px"
-            @keyup.enter="commitRename"
-            @keyup.esc="editingName = false"
-          />
-          <button class="btn btn-primary btn-sm" @click="commitRename">{{ t("profile.confirmOk") }}</button>
-          <button class="btn btn-sm" @click="editingName = false">{{ t("profile.cancel") }}</button>
-        </div>
-
-        <div class="seg-group profile-dock-mode" style="margin-top: 2px">
-          <button
-            class="seg-btn"
-            :class="{ active: profile.output_mode === 'virtual_ds4' }"
-            @click="setOutputMode('virtual_ds4')"
-          >
-            {{ t("profile.virtualDs4") }}
-          </button>
-          <button
-            class="seg-btn"
-            :class="{ active: profile.output_mode === 'native_pass_through' }"
-            @click="setOutputMode('native_pass_through')"
-          >
-            {{ t("profile.passThru") }}
-          </button>
-        </div>
-
-        <div v-if="telemetry?.last_error" class="pill warn" style="font-size: 10.5px">
-          {{ telemetry.last_error }}
-        </div>
+        <button
+          class="theme-quick-btn"
+          :class="{ 'just-applied': appliedFlashKey === 'theme-next' }"
+          :title="t('topbar.themeTitle')"
+          @click="activeTab === 'settings' && settingsTab === 'appearance' ? cycleNextConcept() : openSettingsTarget('appearance')"
+        >
+          <span class="theme-dot" style="background: var(--coral)"></span>
+          <span>{{ activeTab === 'settings' && settingsTab === 'appearance' ? t('topbar.nextTheme') : activeThemeConcept.name }}</span>
+        </button>
       </div>
-    </aside>
+    </header>
 
     <!-- RIGHT MAIN BENCH -->
     <main class="bench" v-if="store && profile && activeStick && activeTrigger">
-      <header class="bench-topbar">
+      <header class="bench-topbar" v-if="activeTab !== 'home'">
         <div
           v-if="activeTab === 'sticks'"
-          class="seg-group"
-          style="grid-template-columns: repeat(5, auto)"
+          class="topbar-stick-row"
         >
-          <button
-            class="seg-btn"
-            :class="{ active: stickSection === 'curve' }"
-            @click="stickSection = 'curve'"
+          <div class="seg-group" style="width: auto">
+            <button
+              type="button"
+              class="seg-btn"
+              :class="{ active: activeSide === 'right' }"
+              @click="selectStickChannel('right')"
+            >
+              {{ t("nav.rightStick") }}
+            </button>
+            <button
+              type="button"
+              class="seg-btn"
+              :class="{ active: activeSide === 'left' }"
+              @click="selectStickChannel('left')"
+            >
+              {{ t("nav.leftStick") }}
+            </button>
+          </div>
+          <div
+            class="seg-group"
+            style="grid-template-columns: repeat(5, auto)"
           >
-            {{ t("stickTab.curve") }}
-          </button>
-          <button
-            class="seg-btn"
-            :class="{ active: stickSection === 'filters' }"
-            @click="stickSection = 'filters'"
-          >
-            {{ t("stickTab.filters") }}
-          </button>
-          <button
-            class="seg-btn"
-            :class="{ active: stickSection === 'angle' }"
-            @click="stickSection = 'angle'"
-          >
-            {{ t("stickTab.angle") }}
-          </button>
-          <button
-            class="seg-btn"
-            :class="{ active: stickSection === 'bitzones' }"
-            @click="stickSection = 'bitzones'"
-          >
-            {{ t("stickTab.bitzones") }}
-          </button>
-          <button
-            class="seg-btn"
-            :class="{ active: stickSection === 'calibration' }"
-            @click="stickSection = 'calibration'"
-          >
-            {{ t("stickTab.calibrate") }}
-          </button>
+            <button
+              class="seg-btn"
+              :class="{ active: stickSection === 'curve' }"
+              @click="stickSection = 'curve'"
+            >
+              {{ t("stickTab.curve") }}
+            </button>
+            <button
+              class="seg-btn"
+              :class="{ active: stickSection === 'filters' }"
+              @click="stickSection = 'filters'"
+            >
+              {{ t("stickTab.filters") }}
+            </button>
+            <button
+              class="seg-btn"
+              :class="{ active: stickSection === 'angle' }"
+              @click="stickSection = 'angle'"
+            >
+              {{ t("stickTab.angle") }}
+            </button>
+            <button
+              class="seg-btn"
+              :class="{ active: stickSection === 'bitzones' }"
+              @click="stickSection = 'bitzones'"
+            >
+              {{ t("stickTab.bitzones") }}
+            </button>
+            <button
+              class="seg-btn"
+              :class="{ active: stickSection === 'calibration' }"
+              @click="stickSection = 'calibration'"
+            >
+              {{ t("stickTab.calibrate") }}
+            </button>
+          </div>
         </div>
 
         <div v-else-if="activeTab === 'triggers'" class="seg-group">
@@ -2360,47 +2351,44 @@ onUnmounted(() => {
             <span>{{ t("topbar.feelLabel") }} <strong>{{ activeTrigger.physical_stop }}</strong></span>
           </div>
           <div class="bench-meta" v-else-if="activeTab === 'gyro'">
-            <span>{{ t("topbar.routeLabel") }} <strong style="color: var(--ice)">{{ gyroNavTag }}</strong></span>
+            <span>{{ t("topbar.routeLabel") }} <strong>{{ gyroNavTag }}</strong></span>
             <span>{{ t("topbar.stepLabel") }} <strong>{{ gyroOut.sample_dt_ms.toFixed(2) }} ms</strong></span>
           </div>
           <div class="bench-meta" v-else-if="activeTab === 'lightbar'">
-            <span>{{ t("topbar.modeLabel") }} <strong style="color: var(--ice)">{{ lightbarNavTag }}</strong></span>
+            <span>{{ t("topbar.modeLabel") }} <strong>{{ lightbarNavTag }}</strong></span>
             <span>{{ t("topbar.brightLabel") }} <strong>{{ Math.round(activeLightbar.brightness_pct) }}%</strong></span>
           </div>
           <div class="bench-meta" v-else-if="activeTab === 'settings'">
             <span>R/L <strong>{{ moduleShortTagForSide('right') }} / {{ moduleShortTagForSide('left') }}</strong></span>
-            <span>USB <strong style="color: var(--ice)">{{ usbPollingTag }}</strong></span>
+            <span>USB <strong>{{ usbPollingTag }}</strong></span>
           </div>
 
           <div class="bench-meta" v-if="telemetry" :title="`Display VBlank: ${telemetry.monitor_hz || 60} Hz · Host Poll: ${telemetry.polling_hz} Hz · MCU: ${telemetry.mcu_hz ?? 0} Hz`">
-            <span>{{ t("topbar.monLabel") }} <strong style="color: var(--ok)">{{ telemetry.monitor_hz || 60 }} Hz</strong></span>
+            <span>{{ t("topbar.monLabel") }} <strong>{{ telemetry.monitor_hz || 60 }} Hz</strong></span>
           </div>
-
-          <button
-            type="button"
-            class="theme-quick-btn mono"
-            :class="{ 'just-applied': appliedFlashKey === 'topbar-lang' }"
-            :title="t('topbar.langTitle')"
-            @click="cycleNextLocale()"
-          >
-            <NavIcon name="globe" />
-            <span>{{ locale.toUpperCase() }}</span>
-          </button>
-
-          <button
-            class="theme-quick-btn"
-            :class="{ 'just-applied': appliedFlashKey === 'theme-next' }"
-            :title="t('topbar.themeTitle')"
-            @click="activeTab === 'settings' && settingsTab === 'appearance' ? cycleNextConcept() : openSettingsTarget('appearance')"
-          >
-            <span class="theme-dot" style="background: var(--coral)"></span>
-            <span>{{ activeTab === 'settings' && settingsTab === 'appearance' ? t('topbar.nextTheme') : activeThemeConcept.name }}</span>
-          </button>
         </div>
       </header>
 
+      <!-- WORKSPACE: HOME OVERVIEW & PER-GAME PROFILES -->
+      <HomeOverviewPanel
+        v-if="activeTab === 'home'"
+        key="home"
+        :store="store"
+        :profile="profile"
+        :active-index="store.active_index"
+        :telemetry="telemetry"
+        :game-map="profileGameMap"
+        :applied-flash-key="appliedFlashKey"
+        @select-profile="onSwitchProfile"
+        @clone-profile="onCloneProfileAt"
+        @create-profile="onCreateProfile"
+        @update-game="onUpdateProfileGame"
+        @set-output-mode="setOutputMode"
+        @navigate-tool="onNavigateFromHome"
+      />
+
       <!-- WORKSPACE: STICKS -> CURVE & GEOMETRY -->
-      <div class="bench-workspace" v-if="activeTab === 'sticks' && stickSection === 'curve'" key="sticks-curve">
+      <div class="bench-workspace" v-else-if="activeTab === 'sticks' && stickSection === 'curve'" key="sticks-curve">
         <section class="strip">
           <div class="ctrl-card">
             <div class="card-title">
@@ -3708,6 +3696,8 @@ onUnmounted(() => {
         :presets="gyroPresets"
         :connected="!!telemetry?.connected"
         :applied-flash-key="appliedFlashKey"
+        :game-map="profileGameMap"
+        :save-status="saveStatus"
         @sync="syncGyroConfig"
         @apply-preset="applyGyroPreset"
         @start-cal="startGyroCalibration"
@@ -3724,6 +3714,8 @@ onUnmounted(() => {
         :config="activeLightbar"
         :telemetry="telemetry"
         :applied-flash-key="appliedFlashKey"
+        :game-map="profileGameMap"
+        :save-status="saveStatus"
         @sync="syncLightbarConfig"
         @notify="(msg, fk) => notifyApplied(msg, fk ?? '')"
         @inspect-zone="onInspectHairlineZone"
@@ -3747,6 +3739,8 @@ onUnmounted(() => {
         :hardware-switches="activeHardwareSwitches"
         :last-probe-result="lastModuleProbeResult"
         :applied-flash-key="appliedFlashKey"
+        :game-map="profileGameMap"
+        :save-status="saveStatus"
         @update:subTab="(tb: SettingsTabId) => { settingsTab = tb; }"
         @update:hardwareSubTab="(hb: HardwareSubTabId) => { hardwareSubTab = hb; }"
         @update:prefs="onUpdateDesignPrefs"

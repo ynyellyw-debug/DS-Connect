@@ -355,8 +355,8 @@ const motionModes: Array<{ id: MotionMode; label: string }> = [
 
 .zone-chip:hover {
   color: var(--text);
-  border-color: var(--coral-border);
-  background: var(--accent-soft);
+  border-color: var(--line-hi);
+  background: var(--panel-2);
 }
 
 .zone-chip:active {
@@ -450,11 +450,11 @@ const motionModes: Array<{ id: MotionMode; label: string }> = [
 }
 
 .concept-row:hover {
-  background: var(--accent-soft);
+  background: var(--panel);
 }
 
 .concept-row.active {
-  background: var(--well);
+  background: var(--panel-2);
 }
 
 .swatch-trio {
@@ -508,9 +508,9 @@ const motionModes: Array<{ id: MotionMode; label: string }> = [
 }
 
 .concept-row.active .concept-state {
-  color: var(--coral);
-  border-color: var(--coral-border);
-  background: var(--coral-soft);
+  color: var(--text);
+  border-color: var(--line-hi);
+  background: var(--well);
   font-weight: 500;
 }
 

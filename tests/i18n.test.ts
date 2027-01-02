@@ -120,7 +120,9 @@ test("primary templates use t() instead of leftover hardcoded Indonesian UI stri
   const root = path.resolve(import.meta.dirname, "..", "src");
   const files = [
     path.join(root, "App.vue"),
-    path.join(root, "components", "MiniDualSenseMonitor.vue"),
+    path.join(root, "components", "DualSenseHeroStage.vue"),
+    path.join(root, "components", "HomeOverviewPanel.vue"),
+    path.join(root, "components", "SettingsHubPanel.vue"),
     path.join(root, "components", "StickBitZonesPanel.vue"),
     path.join(root, "components", "StickAnglePanel.vue"),
     path.join(root, "components", "AnalogModulePanel.vue"),
@@ -130,5 +132,6 @@ test("primary templates use t() instead of leftover hardcoded Indonesian UI stri
     const src = fs.readFileSync(f, "utf8");
     assert.equal(forbidden.test(src), false, `leftover hardcoded string found in ${path.basename(f)}`);
   }
-  assert.ok(fs.readFileSync(path.join(root, "components", "MiniDualSenseMonitor.vue"), "utf8").includes("t("));
+  assert.ok(fs.readFileSync(path.join(root, "components", "DualSenseHeroStage.vue"), "utf8").includes("t("));
+  assert.ok(fs.readFileSync(path.join(root, "components", "HomeOverviewPanel.vue"), "utf8").includes("t("));
 });

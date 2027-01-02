@@ -3,7 +3,6 @@ import test from "node:test";
 
 import {
   DEFAULT_BOOT_TAB,
-  PRIMARY_RAIL_ITEMS,
   PRIMARY_TOPBAR_ITEMS,
   SETTINGS_HARDWARE_SUBTABS,
   SETTINGS_TABS,
@@ -16,8 +15,6 @@ test("DEFAULT_BOOT_TAB boots to home and PRIMARY_TOPBAR_ITEMS exposes 7 horizont
     PRIMARY_TOPBAR_ITEMS.map((item) => item.id),
     ["home", "sticks", "triggers", "bumpers", "gyro", "lightbar", "settings"],
   );
-  // Transitional rail check removed once App.vue finishes migrating in Task 4
-  assert.equal(PRIMARY_RAIL_ITEMS.length, 7);
 });
 
 test("SETTINGS_TABS and SETTINGS_HARDWARE_SUBTABS expose 3 and 4 structured tabs", () => {

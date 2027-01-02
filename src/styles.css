@@ -286,11 +286,8 @@ select:focus-visible,
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
-  overflow-y: visible;
-  overflow-x: auto;
-}
 
-:root[data-surface="glass"] .hw-rail,
+:root[data-surface="glass"] .topbar-shell,
 :root[data-surface="glass"] .bench,
 :root[data-surface="glass"] .oled-stage,
 :root[data-surface="glass"] .strip {
@@ -298,7 +295,7 @@ select:focus-visible,
   -webkit-backdrop-filter: blur(16px) saturate(1.16);
 }
 
-body.app-inactive :is(.hw-rail, .bench, .oled-stage, .strip) {
+body.app-inactive :is(.topbar-shell, .bench, .oled-stage, .strip) {
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
   transition: none !important;
@@ -657,11 +654,18 @@ body.app-inactive :is(.hw-rail, .bench, .oled-stage, .strip) {
   align-items: center;
   justify-content: space-between;
   gap: 8px 12px;
-  padding-bottom: 12px;
+  padding-bottom: 10px;
   border-bottom: 1px solid var(--line);
   flex-shrink: 0;
   flex-wrap: wrap;
   min-width: 0;
+}
+
+.topbar-stick-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
 }
 
 .bench-topbar .seg-group {
