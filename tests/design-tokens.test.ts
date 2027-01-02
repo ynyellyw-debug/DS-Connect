@@ -285,7 +285,10 @@ test("persona3.css isolates selectors strictly, enforces important surface/radiu
   assert.match(css, /:root\[data-theme="persona3"\]\s+\.slot-game-row\.current\s+\.status-dot\.ok[\s\S]*background:\s*#d91b4c/);
   assert.match(css, /:root\[data-theme="persona3"\]\[data-lang="ja"\][\s\S]*font-style:\s*normal[\s\S]*line-break:\s*strict[\s\S]*font-synthesis-weight:\s*none[\s\S]*text-shadow:\s*none/);
   assert.match(css, /:root\[data-theme="persona3"\]\s+\.home-center-stage[\s\S]*min-width:\s*0/);
-  assert.match(css, /@media\s*\(max-width:\s*1140px\)[\s\S]*\.topbar-profile-chip[\s\S]*max-width:\s*132px/);
+  assert.match(css, /@media\s*\(max-width:\s*1200px\)[\s\S]*\.topbar-profile-chip[\s\S]*max-width:\s*132px/);
+  assert.match(css, /:root\[data-theme="persona3"\]\s+\.topbar-profile-chip[\s\S]*max-width:\s*164px/);
+  assert.match(css, /:root\[data-theme="persona3"\]\s+\.vis-top[\s\S]*flex-wrap:\s*wrap/);
+  assert.match(css, /:root\[data-theme="persona3"\]\s+\.vis-actions[\s\S]*flex-shrink:\s*1/);
 
   for (const sel of [
     ".curve-svg", ".dish-svg", ".dot-matrix-svg", ".pawon-spark-svg", ".wheel-svg",

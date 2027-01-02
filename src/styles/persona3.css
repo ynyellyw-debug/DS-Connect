@@ -129,14 +129,14 @@
   position: relative;
   height: auto;
   min-height: 30px;
-  padding: 4px 13px;
+  padding: 4px 10px;
   border-bottom: none;
   border-radius: 0;
   color: #cbe6ff;
   background: rgba(0, 229, 255, 0.06);
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 600;
-  clip-path: polygon(9px 0%, 100% 0%, calc(100% - 9px) 100%, 0% 100%);
+  clip-path: polygon(7px 0%, 100% 0%, calc(100% - 7px) 100%, 0% 100%);
   transition: background-color var(--dur-fast) var(--ease-ui), color var(--dur-fast) var(--ease-ui), transform var(--dur-fast) var(--ease-ui);
 }
 
@@ -191,6 +191,10 @@
 :root[data-theme="persona3"] .topbar-theme-chip .theme-dot {
   background: var(--p3-magenta) !important;
   border: 1px solid var(--p3-navy-deep);
+}
+
+:root[data-theme="persona3"] .topbar-profile-chip {
+  max-width: 164px;
 }
 
 /* Outer Card Shards & Inner Hairline Dividers (No Nested Heavy Boxes) */
@@ -508,10 +512,39 @@
   clip-path: polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%);
 }
 
-/* Curve Workbench Chrome & Presets */
+/* Curve & Dish Workbench Chrome & Presets */
 :root[data-theme="persona3"] :is(.curve-top, .vis-top) {
   padding-bottom: 6px;
   border-bottom: 1.5px solid rgba(0, 229, 255, 0.30);
+}
+
+:root[data-theme="persona3"] .vis-top {
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+:root[data-theme="persona3"] .vis-actions {
+  min-width: 0;
+  max-width: 100%;
+  flex-shrink: 1;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+:root[data-theme="persona3"] .vis-actions .btn-sm {
+  padding: 3px 7px;
+  font-size: 11px;
+}
+
+:root[data-theme="persona3"] .err-badge {
+  white-space: normal;
+  font-size: 10px;
+}
+
+:root[data-theme="persona3"] .vis-footer {
+  flex-wrap: wrap;
+  gap: 4px;
+  font-size: 10px;
 }
 
 :root[data-theme="persona3"] .curve-hud-pill {
@@ -651,8 +684,8 @@
   }
 }
 
-/* Compact 1020x700 Topbar Fit Across All Languages */
-@media (max-width: 1140px) {
+/* Compact 1020x700 & Simulator Topbar Fit Across All Languages */
+@media (max-width: 1200px) {
   :root[data-theme="persona3"] .topbar-shell {
     gap: 6px;
     padding: 0 8px;
