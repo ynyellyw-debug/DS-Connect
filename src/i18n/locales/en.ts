@@ -509,6 +509,8 @@ export const en = {
   "curveEd.addOnCurveHint": "Hover inspect · Custom: click curve",
   "studio.concept.persona5.arch": "Extreme Zine topbar, paper-cut collage",
   "studio.concept.persona5.tagline": "Stark ink obsidian, phantom crimson slashes, inverted CONFIG plates",
+  "studio.concept.persona3.arch": "Hydro-kinetic shard topbar, midnight abyss",
+  "studio.concept.persona3.tagline": "Deep abyss navy, electric cyan refraction, P3 Reload CONFIG plates",
 } as const;
 
 export type MessageKey = keyof typeof en;

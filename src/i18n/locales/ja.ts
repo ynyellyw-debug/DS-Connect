@@ -511,4 +511,6 @@ export const ja: Record<MessageKey, string> = {
   "curveEd.addOnCurveHint": "カーソル計測 · カスタム線クリック",
   "studio.concept.persona5.arch": "エクストリーム・ジン上部バー・切抜きコラージュ",
   "studio.concept.persona5.tagline": "漆黒インク、ファントムクリムゾンの斜線、反転する CONFIG バー",
+  "studio.concept.persona3.arch": "ハイドロシャード上部バー・深海ネイビー",
+  "studio.concept.persona3.tagline": "深海の紺、エレクトリックシアンの屈折、P3R風 CONFIG プレート",
 };

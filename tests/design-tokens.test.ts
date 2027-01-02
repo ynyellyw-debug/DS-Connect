@@ -233,3 +233,28 @@ test("persona5.css Pro review fixes: important radius/glass tokens, DualRangeSli
   assert.match(css, /:root\[data-theme="persona5"\]\s+\.topbar-theme-chip\s+\.theme-dot[\s\S]*background:\s*var\(--p5-star\)\s*!important/);
   assert.match(css, /:root\[data-theme="persona5"\]\s+:is\(\.pawon-float-pill,\s*\.monogram-chip\)[\s\S]*backdrop-filter:\s*none/);
 });
+
+test("persona3 theme concept is registered as 7th entry without displacing Obsidian Studio or Persona 5", () => {
+  assert.equal(DEFAULT_DESIGN_PREFS.themeId, "obsidian-studio");
+  assert.equal(THEME_CONCEPTS[0]?.id, "obsidian-studio");
+
+  const p3 = THEME_CONCEPTS.find((c) => c.id === "persona3");
+  assert.ok(p3, "Expected persona3 entry in THEME_CONCEPTS");
+  assert.equal(THEME_CONCEPTS[6]?.id, "persona3");
+  assert.equal(p3.name, "Persona 3");
+  assert.equal(p3.colorScheme, "dark");
+  assert.equal(p3.typoVoice, "sans");
+  assert.deepEqual(p3.recommended, { layout: "topbar", surface: "elevated", radius: "sharp" });
+  assert.equal(p3.tokens.chassis, "#061124");
+  assert.equal(p3.tokens.coral, "#00e5ff");
+  assert.equal(p3.tokens.ice, "#ff477e");
+  assert.equal(p3.tokens.ok, "#2ce6ff");
+  assert.equal(p3.tokens.warn, "#f0c420");
+  assert.equal(p3.tokens.sliderFill, "#00e5ff");
+  assert.equal(p3.tokens.cardShadow, "4px 4px 0 #004e98");
+
+  for (const dict of [en, id, ja]) {
+    assert.ok(dict["studio.concept.persona3.arch"]?.trim().length > 0);
+    assert.ok(dict["studio.concept.persona3.tagline"]?.trim().length > 0);
+  }
+});

@@ -511,4 +511,6 @@ export const id: Record<MessageKey, string> = {
   "curveEd.addOnCurveHint": "Arahkan kursor · Kustom: klik kurva",
   "studio.concept.persona5.arch": "Zine ekstrem atas, kolase potongan kertas",
   "studio.concept.persona5.tagline": "Hitam tinta pekat, sayatan merah crimson, panel CONFIG terbalik",
+  "studio.concept.persona3.arch": "Bilah shard hydro-kinetik, biru malam",
+  "studio.concept.persona3.tagline": "Biru gelap samudra, bias cyan elektrik, panel CONFIG ala P3 Reload",
 };

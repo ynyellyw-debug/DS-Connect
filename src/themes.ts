@@ -6,7 +6,8 @@ export type ThemeId =
   | "nordic-pane"
   | "instrument-mono"
   | "paper-swiss"
-  | "persona5";
+  | "persona5"
+  | "persona3";
 
 export type LayoutMode = "console" | "floating" | "compact" | "topbar";
 export type SurfaceMode = "matte" | "elevated" | "glass";
@@ -341,6 +342,51 @@ export const THEME_CONCEPTS: ThemeConcept[] = [
       scopeDash: "rgba(230, 0, 18, 0.45)",
       scopeRing: "rgba(255, 255, 255, 0.34)",
       cardShadow: "4px 4px 0 #000000",
+    },
+  },
+  {
+    id: "persona3",
+    name: "Persona 3",
+    tagline: "Deep abyss navy, electric cyan refraction, P3 Reload CONFIG plates",
+    architectureNote: "Hydro-kinetic shard topbar, midnight abyss",
+    taglineKey: "studio.concept.persona3.tagline",
+    archKey: "studio.concept.persona3.arch",
+    colorScheme: "dark",
+    typoVoice: "sans",
+    recommended: { layout: "topbar", surface: "elevated", radius: "sharp" },
+    tokens: {
+      chassis: "#061124",
+      chassisFx:
+        "linear-gradient(128deg, rgba(0, 229, 255, 0.14) 0%, rgba(0, 102, 204, 0.10) 26%, transparent 26.2%, transparent 66%, rgba(0, 229, 255, 0.08) 66%, rgba(0, 229, 255, 0.08) 72%, transparent 72%), radial-gradient(rgba(125, 211, 252, 0.09) 1px, transparent 1px), linear-gradient(170deg, #091d3e 0%, #061124 58%, #030914 100%)",
+      chassisFxSize: "100% 100%, 14px 14px, 100% 100%",
+      chassisFxRepeat: "no-repeat, repeat, no-repeat",
+      benchFx: "radial-gradient(rgba(0, 229, 255, 0.045) 1px, transparent 1px)",
+      benchFxSize: "16px 16px",
+      benchFxRepeat: "repeat",
+      logoFilter: "drop-shadow(1px 1px 0 #00e5ff)",
+      panel: "#0b1b36",
+      panel2: "#10284d",
+      well: "#040c1b",
+      line: "rgba(125, 211, 252, 0.24)",
+      lineHi: "rgba(0, 229, 255, 0.85)",
+      text: "#ffffff",
+      text2: "#cbe6ff",
+      muted: "#84add6",
+      inkDark: "#050d1c",
+      solidLight: "#ffffff",
+      coral: "#00e5ff",
+      ice: "#ff477e",
+      ok: "#2ce6ff",
+      warn: "#f0c420",
+      sliderTrack: "rgba(148, 209, 255, 0.24)",
+      sliderFill: "#00e5ff",
+      scopeBg: "#040c1b",
+      scopeDish: "#081730",
+      scopeInk: "#ffffff",
+      scopeGrid: "rgba(0, 229, 255, 0.12)",
+      scopeDash: "rgba(255, 71, 126, 0.45)",
+      scopeRing: "rgba(148, 209, 255, 0.36)",
+      cardShadow: "4px 4px 0 #004e98",
     },
   },
 ];
