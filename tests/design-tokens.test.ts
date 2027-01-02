@@ -468,3 +468,69 @@ test("evangelion-magi theme concept is registered as 9th CRT emergency entry wit
     assert.ok(dict["studio.concept.evangelion-magi.tagline"]?.trim().length > 0);
   }
 });
+
+test("main.ts loads Shippori Mincho 800 font and imports evangelion.css after nier.css", () => {
+  const mainSrc = fs.readFileSync(path.join(rootDir, "src/main.ts"), "utf8");
+  assert.match(mainSrc, /@fontsource\/shippori-mincho\/800\.css/);
+  const baseIdx = mainSrc.indexOf('import "./styles.css"');
+  const nierIdx = mainSrc.indexOf('import "./styles/nier.css"');
+  const evaIdx = mainSrc.indexOf('import "./styles/evangelion.css"');
+  assert.ok(baseIdx !== -1 && nierIdx > baseIdx && evaIdx > nierIdx, "evangelion.css must import after styles.css & nier.css");
+});
+
+test("evangelion.css isolates selectors strictly, clears Frost blur, centers DualRangeSlider, secures AA contrast, enforces two-tier JA rules, and keeps SVGs upright", () => {
+  const css = fs.readFileSync(path.join(rootDir, "src/styles/evangelion.css"), "utf8");
+
+  assert.match(css, /:root\[data-theme="evangelion-magi"\]\[data-radius="sharp"\]\s*\{[^}]*--radius-frame:\s*0px\s*!important/);
+  assert.match(css, /:root\[data-theme="evangelion-magi"\]\[data-surface="glass"\]\s*\{[^}]*--panel:\s*rgba\([^)]+\)\s*!important/);
+  assert.match(css, /:root\[data-theme="evangelion-magi"\]\[data-surface="glass"\]\s+:is\(\.topbar-shell,\s*\.bench,\s*\.oled-stage,\s*\.strip,\s*\.pawon-backdrop\)\s*\{[^}]*backdrop-filter:\s*none/);
+  assert.match(css, /:root\[data-theme="evangelion-magi"\]\s+input\[type="range"\]:not\(\.thumb-input\)::-webkit-slider-runnable-track/);
+  assert.match(css, /:root\[data-theme="evangelion-magi"\]\s+input\[type="range"\]\.thumb-input::-webkit-slider-runnable-track\s*\{[^}]*height:\s*4px[^}]*border:\s*none/);
+  assert.match(css, /:root\[data-theme="evangelion-magi"\]\s+:is\(\.slider-track,\s*\.slider-track:hover,\s*\.slider-track:focus-within\)\s+\.track-fill\s*\{[^}]*background:\s*var\(--coral\)/);
+  assert.match(css, /:root\[data-theme="evangelion-magi"\]\s+\.strip-block:not\(:last-child\)\s*\{[^}]*border-bottom-color:/);
+  assert.match(css, /:root\[data-theme="evangelion-magi"\]\s+:is\(\.tel-cell,\s*\.sig-card\)\s*\{\s*border-right-color:/);
+  assert.doesNotMatch(css, /:root\[data-theme="evangelion-magi"\]\s+:is\(\.tel-cell,\s*\.sig-card\)\s*\{[^}]*border-right:\s/);
+  assert.match(css, /:root\[data-theme="evangelion-magi"\]\s+:is\(\.telemetry-strip\s+\.tel-cell:first-child,\s*\.signal-summary\s+\.sig-card:first-child\)\s*\{[^}]*padding-left:\s*8px/);
+  assert.match(css, /:root\[data-theme="evangelion-magi"\]\s+\.topbar-theme-chip\s+\.theme-dot\s*\{[^}]*background:\s*#ffcc00\s*!important/);
+  assert.match(css, /:root\[data-theme="evangelion-magi"\]\s+:is\(\.pawon-float-pill,\s*\.monogram-chip\)\s*\{[^}]*backdrop-filter:\s*none/);
+  assert.match(css, /:root\[data-theme="evangelion-magi"\]\s+:is\(\.concept-row\.active,\s*\.concept-row\.just-applied\)\s+:is\(\.concept-arch,\s*\.concept-desc\)\s*\{[^}]*color:\s*var\(--eva-cream\)/);
+  assert.match(css, /:root\[data-theme="evangelion-magi"\]\s+\.lang-card\.active\s+:is\(\.lang-badge,\s*\.lang-sample\)\s*\{[^}]*color:\s*var\(--eva-amber\)/);
+  assert.match(css, /:root\[data-theme="evangelion-magi"\]\s+:is\([^)]*\.lang-card[^)]*\)\.just-applied\s*\{[^}]*background:\s*var\(--eva-amber\)\s*!important/);
+  assert.match(css, /:root\[data-theme="evangelion-magi"\]\s+\.lang-card\.just-applied\s+:is\(\.lang-badge,\s*\.lang-sample\)\s*\{[^}]*color:\s*var\(--eva-void\)\s*!important/);
+  assert.match(css, /:root\[data-theme="evangelion-magi"\]\s+\.concept-row\.just-applied\s*\{[^}]*background:\s*var\(--eva-panel-deep\)\s*!important/);
+  assert.match(css, /:root\[data-theme="evangelion-magi"\]\s+:is\(\.btn-primary\.just-applied,\s*\.btn-accent\.just-applied,\s*\.concept-row\.active\.just-applied\s+\.concept-state\)\s*\{[^}]*background:\s*var\(--eva-alert-fill\)\s*!important/);
+  assert.match(css, /:root\[data-theme="evangelion-magi"\]\s+\.slot-game-row\.current\s+\.status-dot\.ok\s*\{[^}]*background:\s*var\(--eva-phosphor\)/);
+  assert.match(css, /:root\[data-theme="evangelion-magi"\]\[data-lang="ja"\]\s+:is\([^)]*\.concept-name-row\s+strong[^)]*\)\s*\{[^}]*font-family:\s*"Shippori Mincho"/);
+  assert.match(css, /:root\[data-theme="evangelion-magi"\]\[data-lang="ja"\]\s+:is\([^)]*\.topbar-tab[^)]*\)\s*\{[^}]*font-family:\s*"Noto Sans JP Variable"/);
+  assert.match(css, /:root\[data-theme="evangelion-magi"\]\[data-lang="ja"\]\[data-typo="mono"\]\s+:is\([^)]+\)\s*\{[^}]*font-family:\s*var\(--mono\)/);
+  assert.match(css, /:root\[data-theme="evangelion-magi"\]\s+\.home-center-stage\s*\{[^}]*min-width:\s*0/);
+  assert.match(css, /:root\[data-theme="evangelion-magi"\]\s+\.vis-top\s*\{[^}]*flex-wrap:\s*wrap/);
+  assert.match(css, /:root\[data-theme="evangelion-magi"\]\s+\.vis-footer\s*\{[^}]*flex-wrap:\s*wrap/);
+  assert.match(css, /:root\[data-theme="evangelion-magi"\]\s+\.err-badge\s*\{[^}]*white-space:\s*normal/);
+  assert.match(css, /@media\s*\(max-width:\s*1200px\)\s*\{[^@]*\.topbar-profile-chip\s*\{[^}]*max-width:\s*132px/);
+
+  for (const sel of [
+    ".curve-svg", ".dish-svg", ".dot-matrix-svg", ".pawon-spark-svg", ".wheel-svg",
+    ".scope-svg", ".vel-svg", ".cal-radar", ".bz-svg", ".gauge-svg",
+    ".gimbal-svg", ".wave-svg", ".mod-chart", ".hero-ds5-svg", ".ds5-canvas-el",
+  ]) {
+    assert.ok(css.includes(sel), `Expected geometry protection rule for ${sel}`);
+  }
+
+  const stripped = css
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/@media\s*[^{]+\{/g, "");
+  const ruleHeaders = [...stripped.matchAll(/(?:^|\})\s*([^{}@]+)\{/g)]
+    .map((m) => m[1].trim())
+    .filter(Boolean);
+  assert.ok(ruleHeaders.length > 10, "Expected substantive NERV MAGI selector rules");
+  for (const header of ruleHeaders) {
+    for (const part of splitTopLevelCommas(header)) {
+      assert.match(
+        part,
+        /^:root\[data-theme="evangelion-magi"\]/,
+        `Unscoped selector leaks outside NERV MAGI theme: ${part}`,
+      );
+    }
+  }
+});
