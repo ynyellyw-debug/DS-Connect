@@ -315,3 +315,14 @@ test("persona3.css isolates selectors strictly, enforces important surface/radiu
     }
   }
 });
+
+test("persona3.css Pro review fixes: WCAG AA crimson flash contrast and non-clobbering divider color overrides", () => {
+  const css = fs.readFileSync(path.join(rootDir, "src/styles/persona3.css"), "utf8");
+  assert.match(
+    css,
+    /:root\[data-theme="persona3"\]\s+:is\(\.btn-primary\.just-applied,\s*\.btn-accent\.just-applied,\s*\.concept-row\.active\.just-applied\s+\.concept-state\)[\s\S]*background:\s*var\(--p3-crimson-pill\)\s*!important/,
+  );
+  assert.match(css, /:root\[data-theme="persona3"\]\s+\.strip-block:not\(:last-child\)\s*\{[\s\S]*border-bottom-color:/);
+  assert.match(css, /:root\[data-theme="persona3"\]\s+:is\(\.tel-cell,\s*\.sig-card\)\s*\{\s*border-right-color:/);
+  assert.doesNotMatch(css, /:root\[data-theme="persona3"\]\s+:is\(\.tel-cell,\s*\.sig-card\)\s*\{[^}]*border-right:\s/);
+});

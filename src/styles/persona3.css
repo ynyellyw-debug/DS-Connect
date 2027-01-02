@@ -205,8 +205,8 @@
   box-shadow: var(--p3-shadow-shard);
 }
 
-:root[data-theme="persona3"] .strip-block {
-  border-bottom: 1px solid rgba(0, 229, 255, 0.24);
+:root[data-theme="persona3"] .strip-block:not(:last-child) {
+  border-bottom-color: rgba(0, 229, 255, 0.24);
   padding-bottom: 9px;
 }
 
@@ -215,7 +215,7 @@
 }
 
 :root[data-theme="persona3"] :is(.tel-cell, .sig-card) {
-  border-right: 1px solid rgba(125, 211, 252, 0.22);
+  border-right-color: rgba(125, 211, 252, 0.22);
 }
 
 :root[data-theme="persona3"] :is(.tel-cell:first-child, .sig-card:first-child) {
@@ -619,7 +619,7 @@
 }
 
 :root[data-theme="persona3"] :is(.btn-primary.just-applied, .btn-accent.just-applied, .concept-row.active.just-applied .concept-state) {
-  background: var(--p3-magenta) !important;
+  background: var(--p3-crimson-pill) !important;
   border-color: var(--p3-paper) !important;
   color: var(--p3-paper) !important;
 }
