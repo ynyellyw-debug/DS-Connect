@@ -657,3 +657,28 @@ test("zzz.css isolates selectors strictly, enforces molded soft radius, Frost bl
     }
   }
 });
+
+test("zzz.css Pro review fixes: matte zero-shadow keeps multi-shadow bar valid and concept-row frames last-child cleanly", () => {
+  const css = fs.readFileSync(path.join(rootDir, "src/styles/zzz.css"), "utf8");
+
+  assert.match(
+    css,
+    /:root\[data-theme="zzz-hdd"\]\[data-surface="matte"\]\s*\{[^}]*--zzz-shadow-blk:\s*0\s+0\s+0\s+0\s+transparent[^}]*--zzz-shadow-modal:\s*0\s+0\s+0\s+0\s+transparent/,
+  );
+  assert.doesNotMatch(
+    css,
+    /:root\[data-theme="zzz-hdd"\]\[data-surface="matte"\]\s*\{[^}]*:\s*none\s*;/,
+  );
+  assert.match(
+    css,
+    /:root\[data-theme="zzz-hdd"\]\s+\.concept-row\s*\{[^}]*border:\s*1px\s+solid\s+rgba\(/,
+  );
+  assert.match(
+    css,
+    /:root\[data-theme="zzz-hdd"\]\s+\.concept-row\.active\s*\{[^}]*border-color:\s*var\(--zzz-lime\)/,
+  );
+  assert.match(
+    css,
+    /:root\[data-theme="zzz-hdd"\]\s+\.concept-row:last-child\s*\{[^}]*border-bottom:\s*1px\s+solid/,
+  );
+});
