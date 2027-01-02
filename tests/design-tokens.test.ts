@@ -146,3 +146,68 @@ test("ThemeStudioPanel renders localized optional concept archKey/taglineKey saf
   assert.match(src, /concept\.archKey \? t\(concept\.archKey\) : concept\.architectureNote/);
   assert.match(src, /concept\.taglineKey \? t\(concept\.taglineKey\) : concept\.tagline/);
 });
+
+function splitTopLevelCommas(selectorList: string): string[] {
+  const out: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < selectorList.length; i++) {
+    const ch = selectorList[i];
+    if (ch === "(" || ch === "[") depth++;
+    else if (ch === ")" || ch === "]") depth = Math.max(0, depth - 1);
+    else if (ch === "," && depth === 0) {
+      out.push(selectorList.slice(start, i).trim());
+      start = i + 1;
+    }
+  }
+  const tail = selectorList.slice(start).trim();
+  if (tail) out.push(tail);
+  return out;
+}
+
+test("main.ts loads Persona 5 Fontsource fonts and imports persona5.css after styles.css", () => {
+  const mainSrc = fs.readFileSync(path.join(rootDir, "src/main.ts"), "utf8");
+  assert.match(mainSrc, /@fontsource\/archivo-black/);
+  assert.match(mainSrc, /@fontsource\/barlow-condensed\/600\.css/);
+  assert.match(mainSrc, /@fontsource\/barlow-condensed\/700\.css/);
+  assert.match(mainSrc, /@fontsource\/barlow-condensed\/800\.css/);
+  assert.match(mainSrc, /@fontsource\/dela-gothic-one/);
+  const baseIdx = mainSrc.indexOf('import "./styles.css"');
+  const p5Idx = mainSrc.indexOf('import "./styles/persona5.css"');
+  assert.ok(baseIdx !== -1 && p5Idx > baseIdx, "persona5.css must import strictly after styles.css");
+});
+
+test("persona5.css scopes every selector strictly, guards JA typography, avoids blur, and keeps plot SVGs unskewed", () => {
+  const p5CssPath = path.join(rootDir, "src/styles/persona5.css");
+  const css = fs.readFileSync(p5CssPath, "utf8");
+
+  assert.match(css, /:root\[data-theme="persona5"\]/);
+  assert.match(css, /:root\[data-theme="persona5"\]\[data-lang="ja"\][\s\S]*Dela Gothic One/);
+  assert.match(css, /:root\[data-theme="persona5"\]\[data-lang="ja"\][\s\S]*font-style:\s*normal/);
+  assert.match(css, /backdrop-filter:\s*none/);
+
+  for (const sel of [
+    ".curve-svg", ".dish-svg", ".dot-matrix-svg", ".pawon-spark-svg", ".wheel-svg",
+    ".scope-svg", ".vel-svg", ".cal-radar", ".bz-svg", ".gauge-svg",
+    ".gimbal-svg", ".wave-svg", ".mod-chart", ".hero-ds5-svg", ".ds5-canvas-el",
+  ]) {
+    assert.ok(css.includes(sel), `Expected geometry protection rule for ${sel}`);
+  }
+
+  const stripped = css
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/@media\s*[^{]+\{/g, "");
+  const ruleHeaders = [...stripped.matchAll(/(?:^|\})\s*([^{}@]+)\{/g)]
+    .map((m) => m[1].trim())
+    .filter(Boolean);
+  assert.ok(ruleHeaders.length > 10, "Expected substantive Persona 5 selector rules");
+  for (const header of ruleHeaders) {
+    for (const part of splitTopLevelCommas(header)) {
+      assert.match(
+        part,
+        /^:root\[data-theme="persona5"\]/,
+        `Unscoped selector leaks outside Persona 5 theme: ${part}`,
+      );
+    }
+  }
+});

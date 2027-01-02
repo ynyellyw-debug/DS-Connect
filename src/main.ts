@@ -1,8 +1,14 @@
 import "@fontsource-variable/geist";
 import "@fontsource-variable/jetbrains-mono";
 import "@fontsource-variable/noto-sans-jp";
+import "@fontsource/archivo-black";
+import "@fontsource/barlow-condensed/600.css";
+import "@fontsource/barlow-condensed/700.css";
+import "@fontsource/barlow-condensed/800.css";
+import "@fontsource/dela-gothic-one";
 import { createApp } from "vue";
 import "./styles.css";
+import "./styles/persona5.css";
 import { applyDesignPrefsToRoot, loadDesignPrefs } from "./themes";
 import { initLocale } from "./i18n";
 import { installGlobalRangeTrackSync, syncAllRangeInputs } from "./utils/rangeTrackSync";
