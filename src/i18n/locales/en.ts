@@ -515,6 +515,8 @@ export const en = {
   "studio.concept.nier-yorha.tagline": "Warm parchment beige, double-rule Bunker hairlines, OS plug-in chip plates",
   "studio.concept.evangelion-magi.arch": "NERV MAGI Emergency topbar, CRT hex void",
   "studio.concept.evangelion-magi.tagline": "Emergency crimson hazard bars, tactical amber corner locks, phosphor green traces",
+  "studio.concept.zzz-hdd.arch": "Phaethon HDD topbar, cassette CRT deck",
+  "studio.concept.zzz-hdd.tagline": "Molded matte bezels, acid volt lime pills, safety orange VHS cassette bays",
 } as const;
 
 export type MessageKey = keyof typeof en;

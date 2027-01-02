@@ -517,4 +517,6 @@ export const ja: Record<MessageKey, string> = {
   "studio.concept.nier-yorha.tagline": "温かな羊皮紙ベージュ、バンカー二重罫線、プラグインチップ型パネル",
   "studio.concept.evangelion-magi.arch": "NERV MAGI 緊急上部バー・CRT六角グリッド",
   "studio.concept.evangelion-magi.tagline": "緊急警告の赤い斜線、タクティカルアンバーのL字照準、燐光グリーン波形",
+  "studio.concept.zzz-hdd.arch": "パエトーンHDD上部バー・カセットCRTデッキ",
+  "studio.concept.zzz-hdd.tagline": "成型マットベゼル、ボルトライムピル、セーフティオレンジのVHSスロット",
 };

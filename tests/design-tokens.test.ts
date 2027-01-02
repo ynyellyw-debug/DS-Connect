@@ -558,3 +558,31 @@ test("evangelion.css Pro review fixes: seamless honeycomb lattice, centered 30px
     /:root\[data-theme="evangelion-magi"\]\s+input\[type="range"\]\.thumb-input::-webkit-slider-runnable-track\s*\{[^}]*background:\s*transparent/,
   );
 });
+
+test("zzz-hdd theme concept is registered as 10th cassette-futurism CRT entry without displacing Obsidian Studio", () => {
+  assert.equal(DEFAULT_DESIGN_PREFS.themeId, "obsidian-studio");
+  assert.equal(THEME_CONCEPTS[0]?.id, "obsidian-studio");
+
+  const zzz = THEME_CONCEPTS.find((c) => c.id === "zzz-hdd");
+  assert.ok(zzz, "Expected zzz-hdd entry in THEME_CONCEPTS");
+  assert.equal(THEME_CONCEPTS[9]?.id, "zzz-hdd");
+  assert.equal(zzz.name, "ZZZ Phaethon");
+  assert.equal(zzz.colorScheme, "dark");
+  assert.equal(zzz.typoVoice, "sans");
+  assert.deepEqual(zzz.recommended, { layout: "topbar", surface: "elevated", radius: "soft" });
+  assert.equal(zzz.tokens.chassis, "#121215");
+  assert.equal(zzz.tokens.panel, "#17171b");
+  assert.equal(zzz.tokens.panel2, "#212127");
+  assert.equal(zzz.tokens.well, "#0c0d10");
+  assert.equal(zzz.tokens.coral, "#ff7b1c");
+  assert.equal(zzz.tokens.ice, "#c8ff00");
+  assert.equal(zzz.tokens.ok, "#c8ff00");
+  assert.equal(zzz.tokens.warn, "#ffb800");
+  assert.equal(zzz.tokens.sliderFill, "#c8ff00");
+  assert.equal(zzz.tokens.scopeInk, "#f3f4f6");
+
+  for (const dict of [en, id, ja]) {
+    assert.ok(dict["studio.concept.zzz-hdd.arch"]?.trim().length > 0);
+    assert.ok(dict["studio.concept.zzz-hdd.tagline"]?.trim().length > 0);
+  }
+});

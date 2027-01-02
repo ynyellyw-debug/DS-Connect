@@ -517,4 +517,6 @@ export const id: Record<MessageKey, string> = {
   "studio.concept.nier-yorha.tagline": "Beige perkamen hangat, garis ganda Bunker, pelat modul OS plug-in chip",
   "studio.concept.evangelion-magi.arch": "Bilah atas NERV MAGI Darurat, void CRT heksagonal",
   "studio.concept.evangelion-magi.tagline": "Garis bahaya merah darurat, sudut siku amber taktis, trace hijau fosfor CRT",
+  "studio.concept.zzz-hdd.arch": "Bilah atas Phaethon HDD, dek CRT kaset",
+  "studio.concept.zzz-hdd.tagline": "Bezel plastik matte membulat, pil volt lime, slot kaset oranye taktis",
 };

@@ -9,7 +9,8 @@ export type ThemeId =
   | "persona5"
   | "persona3"
   | "nier-yorha"
-  | "evangelion-magi";
+  | "evangelion-magi"
+  | "zzz-hdd";
 
 export type LayoutMode = "console" | "floating" | "compact" | "topbar";
 export type SurfaceMode = "matte" | "elevated" | "glass";
@@ -479,6 +480,51 @@ export const THEME_CONCEPTS: ThemeConcept[] = [
       scopeDash: "rgba(255, 46, 61, 0.52)",
       scopeRing: "rgba(57, 255, 106, 0.34)",
       cardShadow: "0 0 0 1px rgba(255, 140, 0, 0.18), 4px 4px 0 #1a0204",
+    },
+  },
+  {
+    id: "zzz-hdd",
+    name: "ZZZ Phaethon",
+    tagline: "Molded matte bezels, acid volt lime pills, safety orange VHS cassette bays",
+    architectureNote: "Phaethon HDD topbar, cassette CRT deck",
+    taglineKey: "studio.concept.zzz-hdd.tagline",
+    archKey: "studio.concept.zzz-hdd.arch",
+    colorScheme: "dark",
+    typoVoice: "sans",
+    recommended: { layout: "topbar", surface: "elevated", radius: "soft" },
+    tokens: {
+      chassis: "#121215",
+      chassisFx:
+        "repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.022) 0 1px, transparent 1px 3px), radial-gradient(rgba(200, 255, 0, 0.04) 1px, transparent 1px), radial-gradient(circle at 50% 0%, rgba(255, 123, 28, 0.08) 0%, transparent 58%), linear-gradient(180deg, #17171c 0%, #101014 100%)",
+      chassisFxSize: "100% 3px, 18px 18px, 100% 100%, 100% 100%",
+      chassisFxRepeat: "repeat-y, repeat, no-repeat, no-repeat",
+      benchFx: "radial-gradient(rgba(255, 255, 255, 0.038) 1px, transparent 1px)",
+      benchFxSize: "14px 14px",
+      benchFxRepeat: "repeat",
+      logoFilter: "brightness(1.08) contrast(1.12) drop-shadow(1px 1px 0 #c8ff00)",
+      panel: "#17171b",
+      panel2: "#212127",
+      well: "#0c0d10",
+      line: "rgba(255, 255, 255, 0.14)",
+      lineHi: "rgba(200, 255, 0, 0.72)",
+      text: "#f3f4f6",
+      text2: "#d4d6dc",
+      muted: "#a6aab7",
+      inkDark: "#101013",
+      solidLight: "#c8ff00",
+      coral: "#ff7b1c",
+      ice: "#c8ff00",
+      ok: "#c8ff00",
+      warn: "#ffb800",
+      sliderTrack: "rgba(255, 255, 255, 0.14)",
+      sliderFill: "#c8ff00",
+      scopeBg: "#0b0c0f",
+      scopeDish: "#0e0f13",
+      scopeInk: "#f3f4f6",
+      scopeGrid: "rgba(255, 255, 255, 0.08)",
+      scopeDash: "rgba(255, 123, 28, 0.56)",
+      scopeRing: "rgba(200, 255, 0, 0.42)",
+      cardShadow: "0 1px 0 rgba(255, 255, 255, 0.06), 3px 3px 0 #09090b",
     },
   },
 ];
