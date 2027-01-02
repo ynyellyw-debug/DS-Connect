@@ -137,8 +137,8 @@ const gyroModeReadout = computed(() => {
 });
 
 // Live preview spark curve inside Left Visual Card driven directly from buffered draft
-const PREVIEW_W = 240;
-const PREVIEW_H = 112;
+const PREVIEW_W = 260;
+const PREVIEW_H = 148;
 const previewSamples = computed<Point2D[]>(() => {
   if (!draft.value || !selectedProfileObj.value) return [];
   const dz = Math.max(0, Math.min(0.25, draft.value.deadzoneInner));
@@ -312,6 +312,28 @@ onUnmounted(() => window.removeEventListener("keydown", onKeyDown));
                       <stop offset="100%" stop-color="var(--ice)" stop-opacity="0.02" />
                     </linearGradient>
                   </defs>
+                  <line
+                    v-for="frac in [0.25, 0.5, 0.75]"
+                    :key="'pgx' + frac"
+                    :x1="16 + (PREVIEW_W - 32) * frac"
+                    y1="12"
+                    :x2="16 + (PREVIEW_W - 32) * frac"
+                    :y2="PREVIEW_H - 12"
+                    stroke="var(--scope-grid)"
+                    stroke-opacity="0.32"
+                    stroke-width="0.6"
+                  />
+                  <line
+                    v-for="frac in [0.25, 0.5, 0.75]"
+                    :key="'pgy' + frac"
+                    x1="16"
+                    :y1="12 + (PREVIEW_H - 24) * frac"
+                    :x2="PREVIEW_W - 16"
+                    :y2="12 + (PREVIEW_H - 24) * frac"
+                    stroke="var(--scope-grid)"
+                    stroke-opacity="0.32"
+                    stroke-width="0.6"
+                  />
                   <line x1="16" :y1="PREVIEW_H - 12" :x2="PREVIEW_W - 16" y2="12" stroke="var(--scope-dash)" stroke-dasharray="3 3" stroke-width="1" />
                   <path v-if="previewAreaPath" :d="previewAreaPath" :fill="`url(#pk-${uid})`" />
                   <path v-if="previewSplinePath" :d="previewSplinePath" fill="none" stroke="var(--coral)" stroke-width="2.2" stroke-linecap="round" />
@@ -605,14 +627,15 @@ onUnmounted(() => window.removeEventListener("keydown", onKeyDown));
 
 .pawon-modal {
   display: grid;
-  grid-template-columns: minmax(240px, 0.43fr) minmax(320px, 0.57fr);
-  width: min(790px, 100%);
-  max-height: min(650px, calc(100vh - 36px));
+  grid-template-columns: minmax(236px, 0.41fr) minmax(340px, 0.59fr);
+  grid-template-rows: minmax(0, 1fr);
+  width: min(820px, 100%);
+  max-height: min(664px, calc(100vh - 20px));
   background: var(--panel);
   border: 1px solid var(--line-hi);
   border-radius: 16px;
   box-shadow: 0 24px 56px rgba(0, 0, 0, 0.48);
-  overflow: clip;
+  overflow: hidden;
   outline: none;
 }
 
@@ -620,8 +643,9 @@ onUnmounted(() => window.removeEventListener("keydown", onKeyDown));
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 14px;
-  padding: 20px;
+  min-height: 0;
+  gap: 10px;
+  padding: 14px 16px;
   background: var(--well);
   border-right: 1px solid var(--line);
 }
@@ -630,9 +654,10 @@ onUnmounted(() => window.removeEventListener("keydown", onKeyDown));
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 12px;
+  min-height: 0;
+  gap: 8px;
   flex: 1;
-  padding: 14px;
+  padding: 12px;
   border-radius: 12px;
   background: var(--panel);
   border: 1px solid var(--line-hi);
@@ -656,15 +681,17 @@ onUnmounted(() => window.removeEventListener("keydown", onKeyDown));
 }
 
 .pawon-hero-visual {
+  flex: 1;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 10px;
+  justify-content: center;
+  gap: 14px;
 }
 
 .pawon-spark-svg {
   width: 100%;
-  max-width: 240px;
+  max-width: 268px;
   height: auto;
   border-radius: 8px;
   background: var(--scope-bg);
@@ -722,8 +749,8 @@ onUnmounted(() => window.removeEventListener("keydown", onKeyDown));
   display: flex;
   flex-direction: column;
   min-height: 0;
-  padding: 20px 22px 16px;
-  gap: 12px;
+  padding: 16px 20px 14px;
+  gap: 9px;
 }
 
 .pawon-header {
@@ -776,7 +803,7 @@ onUnmounted(() => window.removeEventListener("keydown", onKeyDown));
 .pawon-scroll-body {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 9px;
   overflow-y: auto;
   padding-right: 4px;
   min-height: 0;
@@ -808,12 +835,18 @@ onUnmounted(() => window.removeEventListener("keydown", onKeyDown));
 
 .pawon-pills-split {
   display: grid;
-  grid-template-columns: 0.85fr 1.15fr;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
 }
 
 .seg-4 {
   grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.seg-4 .seg-btn {
+  padding: 0 6px;
+  font-size: 11px;
+  white-space: nowrap;
 }
 
 .pawon-sliders-grid {
@@ -822,10 +855,26 @@ onUnmounted(() => window.removeEventListener("keydown", onKeyDown));
   gap: 12px;
 }
 
+.pawon-sliders-grid .field {
+  min-width: 0;
+}
+
+.pawon-sliders-grid .field-row {
+  gap: 6px;
+}
+
+.pawon-sliders-grid .field-label {
+  min-width: 0;
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .pawon-checklist {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 5px;
 }
 
 .pawon-check-row {
@@ -833,7 +882,7 @@ onUnmounted(() => window.removeEventListener("keydown", onKeyDown));
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 7px 10px;
+  padding: 6px 10px;
   border-radius: var(--radius-ctrl);
   background: var(--well);
   border: 1px solid var(--line);
@@ -893,9 +942,10 @@ onUnmounted(() => window.removeEventListener("keydown", onKeyDown));
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding-top: 10px;
+  padding-top: 8px;
   border-top: 1px solid var(--line);
   flex-wrap: wrap;
+  flex-shrink: 0;
 }
 
 .pawon-slot-stepper {

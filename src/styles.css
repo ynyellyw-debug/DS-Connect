@@ -287,7 +287,7 @@ select:focus-visible,
 }
 
 .topbar-profile-chip {
-  max-width: 210px;
+  max-width: 220px;
   overflow: hidden;
 }
 
@@ -299,7 +299,7 @@ select:focus-visible,
 }
 
 .topbar-theme-chip {
-  max-width: 128px;
+  max-width: 158px;
   overflow: hidden;
 }
 
@@ -1012,13 +1012,13 @@ select:focus {
 /* OPEN ARCHITECTURAL TELEMETRY STRIP (Hairline Rules Only, Zero Cards) */
 .telemetry-strip {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.3fr) minmax(0, 0.95fr) minmax(0, 1fr);
   border-top: 1px solid var(--line);
   border-bottom: 1px solid var(--line);
 }
 
 .tel-cell {
-  padding: 10px 12px;
+  padding: 9px 10px;
   display: flex;
   flex-direction: column;
   gap: 3px;
@@ -1045,7 +1045,7 @@ select:focus {
 
 .tel-v {
   font-family: var(--mono);
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 500;
   color: var(--text);
   white-space: nowrap;
@@ -1215,14 +1215,20 @@ select:focus {
     gap: 5px;
   }
   .topbar-profile-chip {
-    max-width: 132px;
+    max-width: 175px;
   }
   .topbar-theme-chip {
-    max-width: 108px;
+    max-width: 146px;
   }
 }
 
 @media (max-width: 1100px) {
+  .topbar-profile-chip {
+    max-width: 148px;
+  }
+  .topbar-theme-chip {
+    max-width: 132px;
+  }
   .topbar-shell {
     gap: 8px;
     padding: 0 10px;
