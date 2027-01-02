@@ -366,25 +366,25 @@ test("main.ts loads IBM Plex Sans 500/600 fonts and imports nier.css after perso
 test("nier.css isolates selectors strictly, enforces important surface/radius/DualRangeSlider, non-clobbering dividers, contrast, JA safety, and upright SVGs", () => {
   const css = fs.readFileSync(path.join(rootDir, "src/styles/nier.css"), "utf8");
 
-  assert.match(css, /:root\[data-theme="nier-yorha"\]\[data-radius="sharp"\][\s\S]*--radius-frame:\s*0px\s*!important/);
-  assert.match(css, /:root\[data-theme="nier-yorha"\]\[data-surface="glass"\][\s\S]*--panel:\s*rgba\([^)]+\)\s*!important/);
+  assert.match(css, /:root\[data-theme="nier-yorha"\]\[data-radius="sharp"\]\s*\{[^}]*--radius-frame:\s*0px\s*!important/);
+  assert.match(css, /:root\[data-theme="nier-yorha"\]\[data-surface="glass"\]\s*\{[^}]*--panel:\s*rgba\([^)]+\)\s*!important/);
   assert.match(css, /:root\[data-theme="nier-yorha"\]\s+input\[type="range"\]:not\(\.thumb-input\)::-webkit-slider-runnable-track/);
-  assert.match(css, /:root\[data-theme="nier-yorha"\]\s+input\[type="range"\]\.thumb-input::-webkit-slider-runnable-track[\s\S]*border:\s*none/);
-  assert.match(css, /:root\[data-theme="nier-yorha"\]\s+:is\(\.slider-track,\s*\.slider-track:hover,\s*\.slider-track:focus-within\)\s+\.track-fill[\s\S]*background:\s*var\(--nier-charcoal\)/);
-  assert.match(css, /:root\[data-theme="nier-yorha"\]\s+\.strip-block:not\(:last-child\)\s*\{[\s\S]*border-bottom-color:/);
+  assert.match(css, /:root\[data-theme="nier-yorha"\]\s+input\[type="range"\]\.thumb-input::-webkit-slider-runnable-track\s*\{[^}]*border:\s*none/);
+  assert.match(css, /:root\[data-theme="nier-yorha"\]\s+:is\(\.slider-track,\s*\.slider-track:hover,\s*\.slider-track:focus-within\)\s+\.track-fill\s*\{[^}]*background:\s*var\(--nier-charcoal\)/);
+  assert.match(css, /:root\[data-theme="nier-yorha"\]\s+\.strip-block:not\(:last-child\)\s*\{[^}]*border-bottom-color:/);
   assert.match(css, /:root\[data-theme="nier-yorha"\]\s+:is\(\.tel-cell,\s*\.sig-card\)\s*\{\s*border-right-color:/);
   assert.doesNotMatch(css, /:root\[data-theme="nier-yorha"\]\s+:is\(\.tel-cell,\s*\.sig-card\)\s*\{[^}]*border-right:\s/);
-  assert.match(css, /:root\[data-theme="nier-yorha"\]\s+\.topbar-theme-chip\s+\.theme-dot[\s\S]*background:\s*#e06c50\s*!important/);
-  assert.match(css, /:root\[data-theme="nier-yorha"\]\s+:is\(\.pawon-float-pill,\s*\.monogram-chip\)[\s\S]*backdrop-filter:\s*none/);
-  assert.match(css, /:root\[data-theme="nier-yorha"\]\s+:is\([^)]*\.theme-quick-btn[^)]*\)\.just-applied[\s\S]*background:\s*var\(--nier-charcoal\)\s*!important/);
-  assert.match(css, /:root\[data-theme="nier-yorha"\]\s+\.concept-row\.just-applied[\s\S]*background:\s*#c8c2aa\s*!important/);
-  assert.match(css, /:root\[data-theme="nier-yorha"\]\s+:is\(\.btn-primary\.just-applied,\s*\.btn-accent\.just-applied,\s*\.concept-row\.active\.just-applied\s+\.concept-state\)[\s\S]*background:\s*#9e3b25\s*!important/);
-  assert.match(css, /:root\[data-theme="nier-yorha"\]\s+\.slot-game-row\.current\s+\.status-dot\.ok[\s\S]*background:\s*#e06c50/);
-  assert.match(css, /:root\[data-theme="nier-yorha"\]\[data-lang="ja"\][\s\S]*font-style:\s*normal[\s\S]*line-break:\s*strict[\s\S]*font-synthesis-weight:\s*none[\s\S]*text-shadow:\s*none/);
-  assert.match(css, /:root\[data-theme="nier-yorha"\]\s+\.home-center-stage[\s\S]*min-width:\s*0/);
-  assert.match(css, /:root\[data-theme="nier-yorha"\]\s+\.vis-top[\s\S]*flex-wrap:\s*wrap/);
-  assert.match(css, /:root\[data-theme="nier-yorha"\]\s+\.vis-footer[\s\S]*flex-wrap:\s*wrap/);
-  assert.match(css, /@media\s*\(max-width:\s*1200px\)[\s\S]*\.topbar-profile-chip[\s\S]*max-width:\s*132px/);
+  assert.match(css, /:root\[data-theme="nier-yorha"\]\s+\.topbar-theme-chip\s+\.theme-dot\s*\{[^}]*background:\s*#e06c50\s*!important/);
+  assert.match(css, /:root\[data-theme="nier-yorha"\]\s+:is\(\.pawon-float-pill,\s*\.monogram-chip\)\s*\{[^}]*backdrop-filter:\s*none/);
+  assert.match(css, /:root\[data-theme="nier-yorha"\]\s+:is\([^)]*\.theme-quick-btn[^)]*\)\.just-applied\s*\{[^}]*background:\s*var\(--nier-charcoal\)\s*!important/);
+  assert.match(css, /:root\[data-theme="nier-yorha"\]\s+\.concept-row\.just-applied\s*\{[^}]*background:\s*#c8c2aa\s*!important/);
+  assert.match(css, /:root\[data-theme="nier-yorha"\]\s+:is\(\.btn-primary\.just-applied,\s*\.btn-accent\.just-applied,\s*\.concept-row\.active\.just-applied\s+\.concept-state\)\s*\{[^}]*background:\s*#9e3b25\s*!important/);
+  assert.match(css, /:root\[data-theme="nier-yorha"\]\s+\.slot-game-row\.current\s+\.status-dot\.ok\s*\{[^}]*background:\s*#e06c50/);
+  assert.match(css, /:root\[data-theme="nier-yorha"\]\[data-lang="ja"\]\s+:is\([^)]+\)\s*\{[^}]*font-style:\s*normal[^}]*line-break:\s*strict[^}]*font-synthesis-weight:\s*none[^}]*text-shadow:\s*none/);
+  assert.match(css, /:root\[data-theme="nier-yorha"\]\s+\.home-center-stage\s*\{[^}]*min-width:\s*0/);
+  assert.match(css, /:root\[data-theme="nier-yorha"\]\s+\.vis-top\s*\{[^}]*flex-wrap:\s*wrap/);
+  assert.match(css, /:root\[data-theme="nier-yorha"\]\s+\.vis-footer\s*\{[^}]*flex-wrap:\s*wrap/);
+  assert.match(css, /@media\s*\(max-width:\s*1200px\)\s*\{[^@]*\.topbar-profile-chip\s*\{[^}]*max-width:\s*132px/);
 
   for (const sel of [
     ".curve-svg", ".dish-svg", ".dot-matrix-svg", ".pawon-spark-svg", ".wheel-svg",
@@ -410,4 +410,33 @@ test("nier.css isolates selectors strictly, enforces important surface/radius/Du
       );
     }
   }
+});
+
+test("nier.css Pro review fixes: glass container blur off, DualRangeSlider 4px track height, and AA contrast on concept/lang cards", () => {
+  const css = fs.readFileSync(path.join(rootDir, "src/styles/nier.css"), "utf8");
+
+  assert.match(
+    css,
+    /:root\[data-theme="nier-yorha"\]\[data-surface="glass"\]\s+:is\(\.topbar-shell,\s*\.bench,\s*\.oled-stage,\s*\.strip,\s*\.pawon-backdrop\)\s*\{[^}]*backdrop-filter:\s*none/,
+  );
+  assert.match(
+    css,
+    /:root\[data-theme="nier-yorha"\]\s+input\[type="range"\]\.thumb-input::-webkit-slider-runnable-track\s*\{[^}]*height:\s*4px/,
+  );
+  assert.match(
+    css,
+    /:root\[data-theme="nier-yorha"\]\s+:is\(\.concept-row\.active,\s*\.concept-row\.just-applied\)\s+:is\(\.concept-arch,\s*\.concept-desc\)\s*\{[^}]*color:\s*var\(--nier-ink\)/,
+  );
+  assert.match(
+    css,
+    /:root\[data-theme="nier-yorha"\]\s+\.lang-card\.active\s+:is\(\.lang-badge,\s*\.lang-sample\)\s*\{[^}]*color:\s*var\(--nier-ink\)/,
+  );
+  assert.match(
+    css,
+    /:root\[data-theme="nier-yorha"\]\s+:is\([^)]*\.lang-card[^)]*\)\.just-applied\s*\{[^}]*background:\s*var\(--nier-charcoal\)\s*!important/,
+  );
+  assert.match(
+    css,
+    /:root\[data-theme="nier-yorha"\]\s+\.lang-card\.just-applied\s+:is\(\.lang-badge,\s*\.lang-sample\)\s*\{[^}]*color:\s*var\(--nier-cream\)\s*!important/,
+  );
 });
