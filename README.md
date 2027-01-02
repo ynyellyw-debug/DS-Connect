@@ -67,20 +67,79 @@
 
 ## Signal Pipeline
 
+DS Connect separates **isolated hardware compensation** (kept local to your physical controller) from **deterministic profile DSP**, running on a Windows real-time thread with `125 us` ViGEmBus pacing.
+
 ```mermaid
-flowchart LR
-    DS["DualSense (USB / BT HID)"] --> Parse["HID & IMU Parser (dualsense.rs)"]
-    Parse --> SB["Snapback & Velocity RC Filter"]
-    SB --> CAL["Center / 4-Way Scale / 72-Sector Rim"]
-    CAL --> ANG["Angle Offset & Snap / Map"]
-    ANG --> MAP["Deadzone + Curve + Point Adj + AA"]
-    MAP --> OUT["Sub-LSB & N-bit Encoder"]
-    Parse --> TRG["Triggers / Bumpers / Gyro DSP"]
-    OUT --> VGM["Virtual DS4 (ViGEmBus) / Pass-Through"]
+flowchart TB
+    classDef transport fill:#111d2e,stroke:#58a6ff,stroke-width:1.5px,color:#e6edf3
+    classDef hwlayer fill:#24190e,stroke:#f0883e,stroke-width:1.5px,color:#fff1e0
+    classDef profile fill:#181424,stroke:#a371f7,stroke-width:1.5px,color:#f0ecff
+    classDef combat fill:#291318,stroke:#f85149,stroke-width:1.5px,color:#ffecec
+    classDef outnode fill:#0f2118,stroke:#3fb950,stroke-width:1.5px,color:#e6ffed
+
+    subgraph S1["1 · Input Transport & Parsing (dualsense.rs)"]
+        direction LR
+        DS(["DualSense Controller\nUSB up to 8000 Hz · Bluetooth HID"]):::transport
+        PARSE["HID & IMU Parser\nRaw Sticks · L2 / R2 · Buttons · Factory Cal 0x05"]:::transport
+        DS --> PARSE
+    end
+
+    subgraph S2A["2A · Switches & Triggers (bumpers.rs / triggers.rs)"]
+        direction TB
+        SW["Switch Matrix HW Guard\nAnti-Drop · Chatter Guard · 4-Way D-Pad · Turbo"]:::hwlayer
+        TRG["Trigger HW + Hair / Rapid Trigger\nOEM Pot / Hall / Click · Hysteresis · Continuous Hold"]:::hwlayer
+        COMBAT["Combat Gate\nL1 / L2 ADS · R1 / R2 Fire"]:::combat
+        SW --> COMBAT
+        TRG --> COMBAT
+    end
+
+    subgraph S2B["2B · Deterministic Stick Pipeline (dsp.rs)"]
+        direction TB
+        MOD["1. Calibration & Isolated Analog Module Layer\nDrift Track · 72-Sector Rim · Noise / Flux / Stiction"]:::hwlayer
+        FILT["2. Temporal Filter & Virtual 16-Bit Lead\nSnapback Guard · 4-Pt Velocity RC · 8K ZOH Phase-Lead"]:::profile
+        CURVE["3. Geometry & Response Shaping\nAngle Map · Radial / Axial DZ · PCHIP Curve · AA Boost"]:::profile
+        ZONE["4. Precision Zoning & Encoder\nADS/Fire Bit Zones · Point Adj AR/AA · Sub-LSB / N-Bit"]:::combat
+        MOD --> FILT --> CURVE --> ZONE
+    end
+
+    subgraph S2C["2C · IMU & Gyro Fusion (gyro.rs)"]
+        direction TB
+        IMU["IMU Auto-Bias & Player Space\nPitch / Yaw / Roll Tightening & Smoothing"]:::hwlayer
+        GFUSE["Stick Fusion / Hybrid ADS\nAnti-Deadzone & Dual Output Blend"]:::profile
+        GMOUSE["MouseDirect Delta\nFOV Scale & Fractional Accumulator"]:::profile
+        IMU --> GFUSE
+        IMU --> GMOUSE
+    end
+
+    subgraph S3["3 · Output Routing & DualSense Feedback (router.rs)"]
+        direction LR
+        VGM(["Virtual DS4 via ViGEmBus\n125 us Pacing · HidHide Cloak / Pass-Thru"]):::outnode
+        MOUSE(["Win32 Mouse Output\nZero-Lag SendInput"]):::outnode
+        FB(["DualSense HID Feedback\nRGB Lightbar · Player LEDs · Trigger Motor Stops"]):::outnode
+    end
+
+    PARSE --> SW
+    PARSE --> TRG
+    PARSE --> MOD
+    PARSE --> IMU
+    COMBAT -.->|"ADS / Fire blend & mode"| ZONE
+    COMBAT -.->|"ADS gate"| GFUSE
+    SW --> VGM
     TRG --> VGM
-    TRG --> MOUSE["Gyro Mouse Delta (SendInput)"]
-    TRG --> FB["Lightbar RGB & Trigger Motor Stops"]
+    ZONE --> VGM
+    GFUSE --> VGM
+    GMOUSE --> MOUSE
+    TRG -->|"Motor Stop Mode"| FB
+    CURVE -.->|"Reactive Aim LED"| FB
 ```
+
+| Stage | Engine Module | Processing Scope | Architecture Guarantee |
+| :--- | :--- | :--- | :--- |
+| **1. Capture** | `dualsense.rs` | Reads USB (up to 8 kHz) / BT HID packets, IMU frames, `0x05` factory cal, and `0x20` firmware | Zero driver overhead; preserves native DualSense packet timing |
+| **2A. Switches & Triggers** | `bumpers.rs`, `triggers.rs` | Runs hardware anti-drop / chatter guards, 4-way D-Pad pivot filter, Hair / Adaptive Rapid Trigger, 30 Hz Turbo, and combat mask detection | Zero-delay press edges; feeds live `L1/L2` ADS and `R1/R2` Fire gates |
+| **2B. Stick DSP** | `dsp.rs` | Applies thermal drift + 72-sector rim cal, analog module sensor compensation (`GuliKit` / `Alps Pot` / `JS13Pro+`), Snapback Guard, 4-point RC + ZOH lead, Angle Map, PCHIP curves, Bit Zones, Point Adjustment, and sub-LSB diffusion | Physical HW compensation stays isolated when sharing `DS5C1:` profile codes |
+| **2C. Gyro DSP** | `gyro.rs` | Tracks still IMU bias and projects Player Space tilt into Stick Fusion, Hybrid ADS, or MouseDirect deltas | Keeps controller Aim Assist active in ADS / Hybrid modes |
+| **3. Output** | `router.rs`, `dualsense.rs` | Paces Virtual DS4 reports via ViGEmBus every `125 us` (cloaked with HidHide) and writes RGB Lightbar + Trigger Motor Stop feedback (`ClickySnap`, `LightWall`, `FirmWall`) | Skips redundant idle ViGEmBus writes to minimize CPU and bus overhead |
 
 ---
 
