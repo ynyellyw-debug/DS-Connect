@@ -8,10 +8,22 @@ import {
   getProfileGame,
   loadProfileGameMap,
   reconcileProfileGameMap,
-  runConfigureProfileSequence,
   setProfileGame,
   type ProfileGameMeta,
 } from "./utils/profileGameMeta";
+import ProfileSettingsModal from "./components/ProfileSettingsModal.vue";
+import {
+  applyDraftPatchToProfile,
+  loadSlotDeck,
+  parseGameTagsInput,
+  reconcileSlotDeck,
+  resolveSlotForProfileSwitch,
+  saveSlotDeck,
+  syncPrimaryGameToLegacyMap,
+  type GameSlotEntry,
+  type ProfileSlotModalDraft,
+  type SlotId,
+} from "./utils/profileSlotMeta";
 import NavIcon from "./components/NavIcon.vue";
 import StickCurveEditor from "./components/StickCurveEditor.vue";
 import StickVisualizer from "./components/StickVisualizer.vue";
@@ -101,13 +113,145 @@ const activeGameLabel = computed(() =>
   profile.value ? getProfileGame(profileGameMap.value, profile.value.name) : "FPS"
 );
 
+const slotDeck = ref<GameSlotEntry[]>([]);
+const activeSlotId = ref<SlotId | null>("P1");
+const modalSlotId = ref<SlotId | null>(null);
+const modalSlot = computed(
+  () => slotDeck.value.find((s) => s.slotId === modalSlotId.value) ?? null
+);
+
+function syncInitialSlotDeck() {
+  if (!store.value || store.value.profiles.length === 0) return;
+  slotDeck.value = loadSlotDeck(
+    store.value.profiles,
+    store.value.active_index,
+    profileGameMap.value
+  );
+  const activeProf = store.value.profiles[store.value.active_index]?.name ?? "";
+  activeSlotId.value = resolveSlotForProfileSwitch(
+    slotDeck.value,
+    activeSlotId.value,
+    activeProf
+  );
+}
+
 function onUpdateProfileGame(profileName: string, gameTag: string) {
   profileGameMap.value = setProfileGame(profileGameMap.value, profileName, gameTag);
   notifyApplied(`${t("home.gameLabel")}: ${getProfileGame(profileGameMap.value, profileName)}`, "profile-game");
 }
 
-async function onConfigureProfileFromHome(index: number) {
-  await runConfigureProfileSequence(index, onSwitchProfile, onNavigateFromHome);
+async function onActivateSlot(slotId: SlotId) {
+  const targetSlot = slotDeck.value.find((s) => s.slotId === slotId);
+  if (!targetSlot || !store.value) return;
+  activeSlotId.value = slotId;
+  const idx = store.value.profiles.findIndex((p) => p.name === targetSlot.profileName);
+  if (idx >= 0 && idx !== store.value.active_index) {
+    await onSwitchProfile(idx, slotId);
+  }
+}
+
+async function onOpenSlotModal(slotId: SlotId, gameIdx?: number) {
+  const slotIdx = slotDeck.value.findIndex((s) => s.slotId === slotId);
+  if (slotIdx < 0 || !store.value) return;
+  if (
+    typeof gameIdx === "number" &&
+    gameIdx >= 0 &&
+    gameIdx < slotDeck.value[slotIdx].games.length
+  ) {
+    const nextDeck = slotDeck.value.map((s, i) =>
+      i === slotIdx ? { ...s, activeGameIndex: gameIdx } : s
+    );
+    slotDeck.value = nextDeck;
+    saveSlotDeck(nextDeck);
+  }
+  if (activeSlotId.value !== slotId) {
+    await onActivateSlot(slotId);
+  }
+  modalSlotId.value = slotId;
+}
+
+async function onSwitchModalSlot(slotId: SlotId) {
+  await onOpenSlotModal(slotId);
+}
+
+async function commitModalProfileToBackend(
+  target: ProfileState,
+  flags: { stickChanged: boolean; gyroChanged: boolean; outputModeChanged: boolean },
+  switchedProfile: boolean
+) {
+  if (flags.stickChanged) {
+    await invoke("update_stick_config", { side: "right", config: target.right_stick });
+  }
+  if (flags.gyroChanged) {
+    await invoke("update_gyro_config", { config: target.gyro });
+  }
+  if (flags.outputModeChanged) {
+    await invoke("set_output_mode", { mode: target.output_mode });
+  }
+  if (flags.stickChanged || flags.gyroChanged || flags.outputModeChanged) {
+    saveStatus.value = "saving";
+    await invoke("save_profiles");
+    saveStatus.value = "saved";
+  }
+  if (switchedProfile || flags.stickChanged) {
+    await refreshCurveSamples();
+  }
+}
+
+async function onSaveModalDraft(draft: ProfileSlotModalDraft) {
+  if (!store.value) return;
+  await flushDiskSave();
+  const targetIdx = store.value.profiles.findIndex((p) => p.name === draft.profileName);
+  const switchedProfile = targetIdx >= 0 && targetIdx !== store.value.active_index;
+  if (switchedProfile) {
+    store.value = await invoke<ProfileStoreSnapshot>("switch_profile", { index: targetIdx });
+  }
+  const activeIdx = store.value.active_index;
+  const currentProf = store.value.profiles[activeIdx];
+  if (!currentProf) return;
+
+  const flags = applyDraftPatchToProfile(currentProf, draft);
+  await commitModalProfileToBackend(currentProf, flags, switchedProfile);
+
+  const parsedGames = parseGameTagsInput(draft.gamesText, currentProf.name);
+  const safeGameIdx = Math.max(0, Math.min(parsedGames.length - 1, draft.activeGameIndex));
+  const nextDeck = slotDeck.value.map((entry) =>
+    entry.slotId === draft.slotId
+      ? {
+          ...entry,
+          profileName: currentProf.name,
+          games: parsedGames,
+          activeGameIndex: safeGameIdx,
+        }
+      : entry
+  );
+  slotDeck.value = nextDeck;
+  saveSlotDeck(nextDeck);
+
+  const updatedEntry = nextDeck.find((e) => e.slotId === draft.slotId);
+  if (updatedEntry) {
+    profileGameMap.value = syncPrimaryGameToLegacyMap(profileGameMap.value, updatedEntry);
+  }
+  activeSlotId.value = resolveSlotForProfileSwitch(nextDeck, draft.slotId, currentProf.name);
+  modalSlotId.value = null;
+  notifyApplied(`${draft.slotId} · ${currentProf.name}`, `slot-save:${draft.slotId}`);
+}
+
+async function onModalCloneProfile(sourceProfileName: string) {
+  if (!store.value) return;
+  const idx = store.value.profiles.findIndex((p) => p.name === sourceProfileName);
+  if (idx >= 0) {
+    await onCloneProfileAt(idx);
+  }
+}
+
+async function onModalOpenFullCurve(pendingDraft: ProfileSlotModalDraft | null) {
+  if (pendingDraft) {
+    await onSaveModalDraft(pendingDraft);
+  } else {
+    modalSlotId.value = null;
+  }
+  onNavigateFromHome({ tab: "sticks", side: "right", section: "curve" });
 }
 
 function selectTopbarItem(item: TopbarNavItem) {
@@ -844,11 +988,17 @@ async function onSimulateGyro(pitchDps: number, yawDps: number, rollDps: number)
   await invoke("set_simulated_gyro", { pitchDps, yawDps, rollDps });
 }
 
-async function onSwitchProfile(index: number) {
+async function onSwitchProfile(index: number, preferredSlotId?: SlotId) {
   await flushDiskSave();
   store.value = await invoke<ProfileStoreSnapshot>("switch_profile", { index });
   await refreshCurveSamples();
-  notifyApplied(`Profile Active: ${store.value.profiles[index]?.name ?? "Profile"}`);
+  const nextName = store.value.profiles[index]?.name ?? "";
+  activeSlotId.value = resolveSlotForProfileSwitch(
+    slotDeck.value,
+    preferredSlotId ?? activeSlotId.value,
+    nextName
+  );
+  notifyApplied(`Profile Active: ${nextName || "Profile"}`);
 }
 
 async function renameActiveProfileDirect(newName: string) {
@@ -866,6 +1016,12 @@ async function renameActiveProfileDirect(newName: string) {
       from: prevName,
       to: trimmed,
     });
+    slotDeck.value = reconcileSlotDeck(
+      slotDeck.value,
+      { type: "rename", from: prevName, to: trimmed },
+      store.value.profiles
+    );
+    saveSlotDeck(slotDeck.value);
   }
   notifyApplied(`Renamed Profile: ${trimmed}`, "profile-rename");
 }
@@ -933,11 +1089,23 @@ async function onDeleteProfile() {
     index: store.value.active_index,
   });
   if (deletedName) {
+    const remainingNames = store.value.profiles.map((p) => p.name);
     profileGameMap.value = reconcileProfileGameMap(profileGameMap.value, {
       type: "delete",
       name: deletedName,
-      remainingNames: store.value.profiles.map((p) => p.name),
+      remainingNames,
     });
+    slotDeck.value = reconcileSlotDeck(
+      slotDeck.value,
+      { type: "delete", name: deletedName, remainingNames },
+      store.value.profiles
+    );
+    saveSlotDeck(slotDeck.value);
+    activeSlotId.value = resolveSlotForProfileSwitch(
+      slotDeck.value,
+      activeSlotId.value,
+      store.value.profiles[store.value.active_index]?.name ?? ""
+    );
   }
   await refreshCurveSamples();
   notifyApplied("Profile Deleted", "profile-del");
@@ -2100,6 +2268,7 @@ async function onSimulateBumper(side: StickSide, pressed: boolean) {
 
 onMounted(async () => {
   store.value = await invoke<ProfileStoreSnapshot>("get_profile_store");
+  syncInitialSlotDeck();
   presets.value = await invoke<CurvePreset[]>("list_presets");
   try {
     gyroPresets.value = await invoke<GyroPreset[]>("list_gyro_presets");
@@ -2373,21 +2542,30 @@ onUnmounted(() => {
         </div>
       </header>
 
-      <!-- WORKSPACE: HOME OVERVIEW & PER-GAME PROFILES -->
+      <!-- WORKSPACE: STICK LABS HOME & PER-GAME MODAL -->
+      <ProfileSettingsModal
+        :open="modalSlot !== null"
+        :slot="modalSlot"
+        :slots="slotDeck"
+        :profiles="store.profiles"
+        :active-slot-id="activeSlotId"
+        @close="modalSlotId = null"
+        @switch-modal-slot="onSwitchModalSlot"
+        @save-apply="onSaveModalDraft"
+        @clone-profile="onModalCloneProfile"
+        @open-full-curve="onModalOpenFullCurve"
+      />
+
       <HomeOverviewPanel
         v-if="activeTab === 'home'"
         key="home"
         :store="store"
         :profile="profile"
-        :active-index="store.active_index"
+        :slots="slotDeck"
+        :active-slot-id="activeSlotId"
         :telemetry="telemetry"
-        :game-map="profileGameMap"
-        :applied-flash-key="appliedFlashKey"
-        @select-profile="onSwitchProfile"
-        @clone-profile="onCloneProfileAt"
-        @configure-profile="onConfigureProfileFromHome"
-        @create-profile="onCreateProfile"
-        @update-game="onUpdateProfileGame"
+        @activate-slot="onActivateSlot"
+        @open-slot-modal="onOpenSlotModal"
         @set-output-mode="setOutputMode"
         @navigate-tool="onNavigateFromHome"
       />

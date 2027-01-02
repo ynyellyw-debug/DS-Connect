@@ -79,6 +79,25 @@ test("Task 4 diagrams compile cleanly with smooth splines, polar dot-matrix, and
   assert.match(modPanel.src, /linearSegmentsOnly:\s*activeTrigHw\.value\.snap_binary/);
 });
 
+test("App.vue wires Stick Labs P1-P4 Home slots, Omah Pawon modal, and slot deck reconciliation", () => {
+  const appSrc = fs.readFileSync(path.join(rootDir, "src/App.vue"), "utf8");
+  const homeMatch = appSrc.match(/<HomeOverviewPanel[\s\S]*?\/>/);
+  assert.ok(homeMatch, "HomeOverviewPanel usage not found in App.vue");
+  assert.match(homeMatch[0], /@activate-slot="onActivateSlot"/);
+  assert.match(homeMatch[0], /@open-slot-modal="onOpenSlotModal"/);
+
+  const modalMatch = appSrc.match(/<ProfileSettingsModal[\s\S]*?\/>/);
+  assert.ok(modalMatch, "ProfileSettingsModal usage not found in App.vue");
+  assert.match(modalMatch[0], /@save-apply="onSaveModalDraft"/);
+  assert.match(modalMatch[0], /@switch-modal-slot=/);
+  assert.match(modalMatch[0], /@clone-profile=/);
+  assert.match(modalMatch[0], /@open-full-curve=/);
+
+  assert.match(appSrc, /loadSlotDeck/);
+  assert.match(appSrc, /reconcileSlotDeck/);
+  assert.match(appSrc, /resolveSlotForProfileSwitch/);
+});
+
 test("runConfigureProfileSequence awaits async profile switch before navigating away from Home", async () => {
   const events = [];
   let resolveSwitch;
