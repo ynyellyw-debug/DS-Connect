@@ -196,9 +196,40 @@ export function createPreviewBootstrap() {
     lightbar: makeLightbar(),
   };
 
+  const apexProfile: ProfileState = {
+    ...profile,
+    name: "Apex Linear Beam",
+    left_stick: makeStick(false),
+    right_stick: {
+      ...makeStick(true),
+      curve_mode: { type: "linear" },
+      deadzone: { mode: "radial", inner: 0.01, outer: 1.0, anti_inner: 0.01, anti_outer: 1.0 },
+    },
+  };
+  const codProfile: ProfileState = {
+    ...profile,
+    name: "CoD Ranked SMG",
+    left_stick: makeStick(false),
+    right_stick: {
+      ...makeStick(true),
+      curve_mode: { type: "convex", curvature: 0.55 },
+      bit_zones: { ...makeStick(true).bit_zones!, enabled: true },
+    },
+  };
+  const casualProfile: ProfileState = {
+    ...profile,
+    name: "Casual Light DS5",
+    left_stick: makeStick(false),
+    right_stick: {
+      ...makeStick(true),
+      curve_mode: { type: "linear" },
+      rc_filter: { ...makeStick(true).rc_filter, enabled: false },
+    },
+  };
+
   const store: ProfileStoreSnapshot = {
     active_index: 0,
-    profiles: [profile],
+    profiles: [profile, apexProfile, codProfile, casualProfile],
     filter_presets: [],
     storage_path: "%APPDATA%\\ds-connect\\profiles.json",
     hardware_modules: hwModules,
@@ -218,8 +249,12 @@ export function createPreviewBootstrap() {
   ];
 
   const modulePresets: ModulePresetInfo[] = [
-    { kind: "gulikit_linear_tmr", name: "GuliKit TMR", architecture: "TMR", tension: "70gf", summary: "Linear baseline", config: makeModule("gulikit_linear_tmr") },
-    { kind: "alps_pot_ori", name: "DS5 Pot Ori", architecture: "Pot", tension: "70gf", summary: "Alps wiper", config: makeModule("alps_pot_ori") },
+    { kind: "gulikit_linear_tmr", name: "GuliKit TMR", architecture: "TMR", tension: "Stock (~70gf)", summary: "Linear baseline", config: makeModule("gulikit_linear_tmr") },
+    { kind: "alps_pot_ori", name: "DS5 Pot Ori", architecture: "Pot", tension: "Stock (~70gf)", summary: "Alps wiper", config: makeModule("alps_pot_ori") },
+    { kind: "ksilver_js13pro_plus", name: "Balanced Stock", architecture: "TMR", tension: "", summary: "Balanced angular linear", config: makeModule("ksilver_js13pro_plus") },
+    { kind: "aknes_hallpi_v7", name: "Crisp Stock", architecture: "Hall", tension: "", summary: "Symmetrical snap", config: makeModule("aknes_hallpi_v7") },
+    { kind: "ginfull_rs13_tmr", name: "Ginfull RS13 TMR", architecture: "TMR", tension: "Light Spring", summary: "Light spring rebound", config: makeModule("ginfull_rs13_tmr") },
+    { kind: "standard_hall", name: "Standard Hall", architecture: "Hall", tension: "Stock", summary: "Balanced Hall flux", config: makeModule("standard_hall") },
   ];
 
   const triggerPresets: TriggerPresetInfo[] = [

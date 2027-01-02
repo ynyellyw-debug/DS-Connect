@@ -314,6 +314,7 @@ export const en = {
   "home.gamesTitle": "Per-Game Profiles",
   "home.gamesSubtitle": "Switch tuned setups by game without overriding another title's curve or RC",
   "home.profilesCount": "{count} profiles",
+  "home.profileCountSingular": "1 profile",
   "home.newProfile": "New Profile",
   "home.activate": "Activate",
   "home.activeBadge": "Active",

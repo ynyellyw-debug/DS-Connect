@@ -316,6 +316,7 @@ export const id: Record<MessageKey, string> = {
   "home.gamesTitle": "Profil Per Game",
   "home.gamesSubtitle": "Ganti profil berdasarkan game tanpa mengganggu setelan game lain",
   "home.profilesCount": "{count} profil",
+  "home.profileCountSingular": "1 profil",
   "home.newProfile": "Profil Baru",
   "home.activate": "Aktifkan",
   "home.activeBadge": "Aktif",

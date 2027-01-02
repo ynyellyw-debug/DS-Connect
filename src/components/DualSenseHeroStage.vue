@@ -77,12 +77,12 @@ const stageState = computed(() => {
           <stop offset="100%" stop-color="var(--well)" />
         </linearGradient>
         <linearGradient :id="`wing-l-${uid}`" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stop-color="var(--text)" stop-opacity="0.09" />
+          <stop offset="0%" stop-color="var(--text)" stop-opacity="0.14" />
           <stop offset="55%" stop-color="var(--panel-2)" />
           <stop offset="100%" stop-color="var(--well)" />
         </linearGradient>
         <linearGradient :id="`wing-r-${uid}`" x1="1" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="var(--text)" stop-opacity="0.09" />
+          <stop offset="0%" stop-color="var(--text)" stop-opacity="0.14" />
           <stop offset="55%" stop-color="var(--panel-2)" />
           <stop offset="100%" stop-color="var(--well)" />
         </linearGradient>
@@ -101,7 +101,15 @@ const stageState = computed(() => {
       <ellipse cx="196" cy="156" rx="22" ry="4.5" fill="rgba(0,0,0,0.28)" />
 
       <!-- L2 / R2 Sculpted Shoulder Triggers + Live Travel Progress Slits -->
-      <g class="zone-target" @click="emit('inspect-zone', 'triggers')">
+      <g
+        class="zone-target"
+        role="button"
+        tabindex="0"
+        :aria-label="t('home.configureTriggers')"
+        @click="emit('inspect-zone', 'triggers')"
+        @keydown.enter.prevent="emit('inspect-zone', 'triggers')"
+        @keydown.space.prevent="emit('inspect-zone', 'triggers')"
+      >
         <path
           d="M 40.5 24.0 C 42.2 14.5 47.4 9.0 54.8 7.5 C 63.0 5.9 70.6 7.5 74.2 12.0 L 75.0 20.5 C 62.5 20.5 50.8 22.4 40.5 24.0 Z"
           class="ds-trigger-shell"
@@ -138,7 +146,15 @@ const stageState = computed(() => {
       </g>
 
       <!-- L1 / R1 Shoulder Bumpers -->
-      <g class="zone-target" @click="emit('inspect-zone', 'bumpers')">
+      <g
+        class="zone-target"
+        role="button"
+        tabindex="0"
+        :aria-label="t('nav.bumpers')"
+        @click="emit('inspect-zone', 'bumpers')"
+        @keydown.enter.prevent="emit('inspect-zone', 'bumpers')"
+        @keydown.space.prevent="emit('inspect-zone', 'bumpers')"
+      >
         <path
           d="M 38.0 27.6 C 39.2 24.8 43.2 21.8 48.5 19.6 C 56.2 16.5 65.5 15.7 74.8 16.2 C 76.1 16.3 76.6 17.8 76.0 20.9 C 63.0 23.0 49.0 26.2 39.2 30.3 C 38.0 30.7 37.5 29.2 38.0 27.6 Z"
           class="ds-bumper"
@@ -178,7 +194,15 @@ const stageState = computed(() => {
       />
 
       <!-- Touchpad & DualSense Lightbar Slits -->
-      <g class="zone-target" @click="emit('inspect-zone', 'lightbar')">
+      <g
+        class="zone-target"
+        role="button"
+        tabindex="0"
+        :aria-label="t('nav.lightbar')"
+        @click="emit('inspect-zone', 'lightbar')"
+        @keydown.enter.prevent="emit('inspect-zone', 'lightbar')"
+        @keydown.space.prevent="emit('inspect-zone', 'lightbar')"
+      >
         <path
           d="M 80.2 20.1 L 159.8 20.1 C 161.0 20.1 161.3 21.2 161.1 23.0 L 155.8 55.8 C 155.1 59.0 153.0 60.5 149.2 60.8 Q 120 62.2 90.8 60.8 C 87.0 60.5 84.9 59.0 84.2 55.8 L 78.9 23.0 C 78.7 21.2 79.0 20.1 80.2 20.1 Z"
           :fill="`url(#pad-${uid})`"
@@ -258,7 +282,15 @@ const stageState = computed(() => {
       <rect x="114.9" y="91.8" width="10.2" height="3.1" rx="1.5" class="ds-key" :class="{ active: stageState.btn.mute }" />
 
       <!-- Sculpted Left Analog Thumbstick -->
-      <g class="zone-target" @click="emit('inspect-zone', 'l-stick')">
+      <g
+        class="zone-target"
+        role="button"
+        tabindex="0"
+        :aria-label="t('home.configureLeft')"
+        @click="emit('inspect-zone', 'l-stick')"
+        @keydown.enter.prevent="emit('inspect-zone', 'l-stick')"
+        @keydown.space.prevent="emit('inspect-zone', 'l-stick')"
+      >
         <circle cx="87.8" cy="82.0" r="14.2" class="ds-well" :class="{ active: stageState.btn.l3 }" />
         <circle cx="87.8" cy="82.0" r="12.2" class="ds-well-rim" />
         <line
@@ -284,7 +316,15 @@ const stageState = computed(() => {
       </g>
 
       <!-- Sculpted Right Analog Thumbstick -->
-      <g class="zone-target" @click="emit('inspect-zone', 'r-aim')">
+      <g
+        class="zone-target"
+        role="button"
+        tabindex="0"
+        :aria-label="t('home.configureRight')"
+        @click="emit('inspect-zone', 'r-aim')"
+        @keydown.enter.prevent="emit('inspect-zone', 'r-aim')"
+        @keydown.space.prevent="emit('inspect-zone', 'r-aim')"
+      >
         <circle cx="152.2" cy="82.0" r="14.2" class="ds-well" :class="{ active: stageState.btn.r3 }" />
         <circle cx="152.2" cy="82.0" r="12.2" class="ds-well-rim" />
         <line
@@ -344,14 +384,20 @@ const stageState = computed(() => {
   cursor: pointer;
 }
 
+.zone-target:focus-visible {
+  outline: 2px solid var(--coral);
+  outline-offset: 2px;
+}
+
 .ds-chassis {
   stroke: var(--line-hi);
-  stroke-width: 1.05;
+  stroke-width: 1.25;
 }
 
 .ds-wing {
-  stroke: var(--line);
-  stroke-width: 0.75;
+  stroke: var(--line-hi);
+  stroke-opacity: 0.5;
+  stroke-width: 0.85;
 }
 
 .ds-pad {
@@ -385,8 +431,8 @@ const stageState = computed(() => {
 }
 
 .ds-lbl {
-  fill: var(--muted);
-  font-size: 6px;
+  fill: var(--text-2);
+  font-size: 6.4px;
   font-weight: 600;
   text-anchor: middle;
   pointer-events: none;

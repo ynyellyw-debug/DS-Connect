@@ -2172,7 +2172,7 @@ onUnmounted(() => {
         <button
           v-if="telemetry"
           type="button"
-          class="topbar-chip"
+          class="topbar-chip topbar-brand-pill"
           style="height: 24px; padding: 0 8px; font-size: 11px"
           :title="`USB Host: ${telemetry.polling_hz} Hz · MCU: ${telemetry.mcu_hz ?? 0} Hz · Monitor: ${telemetry.monitor_hz ?? 60} Hz`"
           @click="openSettingsTarget('usb')"
@@ -2200,13 +2200,12 @@ onUnmounted(() => {
         <button
           v-if="profile"
           type="button"
-          class="topbar-chip"
-          :title="t('home.openProfileManager')"
+          class="topbar-chip topbar-profile-chip"
+          :title="`${profile.name} · ${activeGameLabel} (${t('home.openProfileManager')})`"
           @click="openSettingsTarget('general')"
         >
           <span class="status-dot coral"></span>
-          <span>{{ profile.name }}</span>
-          <span class="topbar-chip-sub">· {{ activeGameLabel }}</span>
+          <span class="topbar-chip-trunc">{{ profile.name }}</span>
         </button>
 
         <button
@@ -2221,13 +2220,13 @@ onUnmounted(() => {
         </button>
 
         <button
-          class="theme-quick-btn"
+          class="theme-quick-btn topbar-theme-chip"
           :class="{ 'just-applied': appliedFlashKey === 'theme-next' }"
           :title="t('topbar.themeTitle')"
           @click="activeTab === 'settings' && settingsTab === 'appearance' ? cycleNextConcept() : openSettingsTarget('appearance')"
         >
-          <span class="theme-dot" style="background: var(--coral)"></span>
-          <span>{{ activeTab === 'settings' && settingsTab === 'appearance' ? t('topbar.nextTheme') : activeThemeConcept.name }}</span>
+          <span class="theme-dot" style="background: var(--coral); flex-shrink: 0"></span>
+          <span class="topbar-chip-trunc">{{ activeTab === 'settings' && settingsTab === 'appearance' ? t('topbar.nextTheme') : activeThemeConcept.name }}</span>
         </button>
       </div>
     </header>
@@ -2969,25 +2968,25 @@ onUnmounted(() => {
 
           <div class="telemetry-strip">
             <div class="tel-cell">
-              <span class="tel-k">Output XY</span>
+              <span class="tel-k">{{ t("stick.outputXy") }}</span>
               <span class="tel-v">
                 {{ (activeOutput.out_norm_x * 100).toFixed(1) }}%, {{ (activeOutput.out_norm_y * 100).toFixed(1) }}%
               </span>
             </div>
             <div class="tel-cell">
-              <span class="tel-k">Raw to DS4</span>
+              <span class="tel-k">{{ t("stick.rawToDs4") }}</span>
               <span class="tel-v">
-                ({{ activeRaw.x }}, {{ activeRaw.y }}) to ({{ activeOutput.out_u8_x }}, {{ activeOutput.out_u8_y }})
+                ({{ activeRaw.x }},{{ activeRaw.y }}) → ({{ activeOutput.out_u8_x }},{{ activeOutput.out_u8_y }})
               </span>
             </div>
             <div class="tel-cell">
-              <span class="tel-k">Stick velocity</span>
+              <span class="tel-k">{{ t("stick.velocity") }}</span>
               <span class="tel-v" style="color: var(--ice)">
                 {{ activeOutput.stick_velocity.toFixed(1) }} / 128
               </span>
             </div>
             <div class="tel-cell">
-              <span class="tel-k">RC and snapback</span>
+              <span class="tel-k">{{ t("stick.rcSnap") }}</span>
               <span class="tel-v" style="color: var(--coral)">
                 {{ activeOutput.effective_rc_value }} ({{ activeOutput.snapbacks_blocked }} blocked)
               </span>
@@ -2996,21 +2995,21 @@ onUnmounted(() => {
 
           <div class="signal-summary">
             <div class="sig-card">
-              <span class="tel-k">RC filter</span>
+              <span class="tel-k">{{ t("stick.rcFilter") }}</span>
               <span class="tel-v" style="font-size: 12px">{{ rcSummaryText }}</span>
             </div>
             <div class="sig-card">
-              <span class="tel-k">Snapback guard</span>
+              <span class="tel-k">{{ t("stick.snapGuard") }}</span>
               <span class="tel-v" style="font-size: 12px">{{ snapSummaryText }}</span>
             </div>
             <div class="sig-card">
-              <span class="tel-k">Angle correction</span>
+              <span class="tel-k">{{ t("stick.angleCorr") }}</span>
               <span class="tel-v" style="font-size: 12px">{{ angleSummaryText }}</span>
             </div>
           </div>
 
           <div class="preset-bar">
-            <span class="field-label" style="font-weight: 600">Curve Presets</span>
+            <span class="field-label" style="font-weight: 600">{{ t("stick.curvePresets") }}</span>
             <div class="preset-chips">
               <button
                 v-for="p in presets"
@@ -3033,8 +3032,8 @@ onUnmounted(() => {
       <div class="bench-workspace wide" v-else-if="activeTab === 'sticks' && stickSection === 'filters'" key="sticks-filters">
         <section class="oled-stage">
           <div class="preset-bar" style="padding-top: 0; border-top: none; padding-bottom: 8px; border-bottom: 1px solid var(--line)">
-            <span class="field-label" style="font-weight: 600">Quick Filter Presets</span>
-            <div v-if="!editingFilterName" style="display: flex; align-items: center; gap: 6px; flex: 1; flex-wrap: wrap; max-width: 720px; min-width: 240px">
+            <span class="field-label" style="font-weight: 600">{{ t("filter.rcPresets") }}</span>
+            <div v-if="!editingFilterName" style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap; max-width: 720px; min-width: 240px">
               <select
                 v-model="selectedFilterPreset"
                 aria-label="RC and Snapback preset"
@@ -3052,14 +3051,14 @@ onUnmounted(() => {
                 :disabled="!selectedFilterPreset"
                 @click="selectedFilterPreset && applyFilterPreset(selectedFilterPreset)"
               >
-                {{ appliedFlashKey === "filter-apply" ? "✓ Applied" : "Apply" }}
+                {{ appliedFlashKey === "filter-apply" ? "✓" : t("home.activate") }}
               </button>
               <button
                 class="btn"
                 :class="{ 'just-applied': appliedFlashKey === 'filter-new' }"
                 @click="onCreateFilterPreset"
               >
-                New
+                {{ t("profile.new") }}
               </button>
               <button
                 class="btn"
@@ -3067,7 +3066,7 @@ onUnmounted(() => {
                 :disabled="!selectedFilterPresetObj"
                 @click="startFilterRename"
               >
-                Rename
+                {{ t("profile.rename") }}
               </button>
               <button
                 class="btn"
@@ -3075,7 +3074,7 @@ onUnmounted(() => {
                 :disabled="!selectedFilterPresetObj || filterPresetOptions.length <= 1"
                 @click="onDeleteFilterPreset"
               >
-                Del
+                {{ t("profile.delete") }}
               </button>
             </div>
             <div v-else style="display: flex; align-items: center; gap: 6px; flex: 1; max-width: 520px; min-width: 240px">
@@ -3086,8 +3085,8 @@ onUnmounted(() => {
                 @keyup.enter="commitFilterRename"
                 @keyup.esc="editingFilterName = false"
               />
-              <button class="btn btn-primary" @click="commitFilterRename">OK</button>
-              <button class="btn" @click="editingFilterName = false">Esc</button>
+              <button class="btn btn-primary" @click="commitFilterRename">{{ t("profile.confirmOk") }}</button>
+              <button class="btn" @click="editingFilterName = false">{{ t("profile.cancel") }}</button>
             </div>
           </div>
 

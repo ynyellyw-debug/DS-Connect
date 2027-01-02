@@ -51,7 +51,7 @@ function selectConcept(concept: ThemeConcept) {
       themeId: concept.id,
       customAccent: null,
     });
-    flash(`concept:${concept.id}`, `Palette applied: ${concept.name}`);
+    flash(`concept:${concept.id}`, `${t("studio.concepts")}: ${concept.name}`);
   } else {
     emit("update:prefs", {
       themeId: concept.id,
@@ -62,7 +62,7 @@ function selectConcept(concept: ThemeConcept) {
       typographyVoice: props.prefs.typographyVoice ?? "auto",
       customAccent: null,
     });
-    flash(`concept:${concept.id}`, `Concept applied: ${concept.name}`);
+    flash(`concept:${concept.id}`, `${t("studio.concepts")}: ${concept.name}`);
   }
 }
 
@@ -212,10 +212,10 @@ const motionModes: Array<{ id: MotionMode; label: string }> = [
           <span class="concept-state mono">
             {{
               flashKey === `concept:${concept.id}`
-                ? "Applied"
+                ? "✓"
                 : prefs.themeId === concept.id
-                  ? "Active"
-                  : "Select"
+                  ? t("settings.langActive")
+                  : ""
             }}
           </span>
         </button>
@@ -243,7 +243,7 @@ const motionModes: Array<{ id: MotionMode; label: string }> = [
 
         <div class="studio-triple-controls">
           <div class="field">
-            <span class="field-label">Surface</span>
+            <span class="field-label">{{ t("studio.surface") }}</span>
             <div class="seg-group seg-3">
               <button
                 v-for="s in surfaceModes"
@@ -259,7 +259,7 @@ const motionModes: Array<{ id: MotionMode; label: string }> = [
           </div>
 
           <div class="field">
-            <span class="field-label">Corners</span>
+            <span class="field-label">{{ t("studio.radius") }}</span>
             <div class="seg-group seg-3">
               <button
                 v-for="r in radiusModes"

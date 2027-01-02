@@ -125,7 +125,7 @@ function onHeroInspectZone(zone: "l-stick" | "r-aim" | "triggers" | "bumpers" | 
             <span class="home-kv-v">{{ formatCurve(profile.left_stick.curve_mode) }}</span>
           </div>
           <div class="home-kv-row">
-            <span class="home-kv-k">{{ t("home.triggersLabel") }} L2</span>
+            <span class="home-kv-k">L2</span>
             <span class="home-kv-v">{{ leftLive.l2Pct }}% · {{ profile.left_trigger.hair_mode }}</span>
           </div>
         </div>
@@ -251,7 +251,7 @@ function onHeroInspectZone(zone: "l-stick" | "r-aim" | "triggers" | "bumpers" | 
           <p class="home-sec-sub">{{ t("home.gamesSubtitle") }}</p>
         </div>
         <div class="home-profiles-head-actions">
-          <span class="pill">{{ t("home.profilesCount", { count: store.profiles.length }) }}</span>
+          <span class="pill">{{ store.profiles.length === 1 ? t("home.profileCountSingular") : t("home.profilesCount", { count: store.profiles.length }) }}</span>
           <button
             type="button"
             class="btn btn-sm"
@@ -389,7 +389,7 @@ function onHeroInspectZone(zone: "l-stick" | "r-aim" | "triggers" | "bumpers" | 
 .home-kv-list {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
 }
 
 .home-kv-row {
@@ -398,7 +398,7 @@ function onHeroInspectZone(zone: "l-stick" | "r-aim" | "triggers" | "bumpers" | 
   justify-content: space-between;
   gap: 8px;
   font-size: 12px;
-  padding-bottom: 5px;
+  padding: 6px 0 8px;
   border-bottom: 1px solid var(--line);
 }
 
@@ -507,8 +507,20 @@ function onHeroInspectZone(zone: "l-stick" | "r-aim" | "triggers" | "bumpers" | 
 
 .home-profiles-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(236px, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+@media (max-width: 980px) {
+  .home-profiles-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .home-profiles-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 .home-profile-card {

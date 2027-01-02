@@ -1516,14 +1516,15 @@ const recommendedPresetLabel = computed(() => {
         </div>
         <div class="tel-cell">
           <span class="tel-k">Idle Drift Trim (X / Y)</span>
-          <span class="tel-v" style="color: var(--ice)">
+          <span class="tel-v">
             {{ activeDrift[0] >= 0 ? "+" : "" }}{{ activeDrift[0].toFixed(2) }} / {{ activeDrift[1] >= 0 ? "+" : "" }}{{ activeDrift[1].toFixed(2) }} LSB
           </span>
         </div>
         <div class="tel-cell">
           <span class="tel-k">Phase Lead · ViGEm</span>
-          <span class="tel-v" :style="{ color: localConfig.low_latency_8k_16bit ? 'var(--ok)' : 'var(--muted)' }">
-            +{{ effPhaseLeadMs.toFixed(2) }}ms · {{ localConfig.low_latency_8k_16bit ? "8K (125µs)" : "Std" }}
+          <span class="tel-v" style="display: inline-flex; align-items: center; gap: 6px">
+            <span class="status-dot" :class="localConfig.low_latency_8k_16bit ? 'ok' : ''"></span>
+            +{{ effPhaseLeadMs.toFixed(2) }}ms · {{ localConfig.low_latency_8k_16bit ? "8K" : "Std" }}
           </span>
         </div>
       </div>
@@ -2302,9 +2303,9 @@ const recommendedPresetLabel = computed(() => {
 }
 
 .sw-pill.out {
-  background: var(--solid-light);
-  border-color: var(--solid-light);
-  color: var(--ink-dark);
+  background: var(--coral-soft);
+  border-color: var(--coral);
+  color: var(--text);
 }
 
 @media (max-width: 900px) {

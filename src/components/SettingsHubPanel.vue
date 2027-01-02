@@ -673,7 +673,7 @@ const activeThemeName = computed(() => findThemeConcept(props.prefs.themeId).nam
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
-@media (max-width: 1040px) {
+@media (max-width: 860px) {
   .settings-grid,
   .lang-grid {
     grid-template-columns: 1fr;
