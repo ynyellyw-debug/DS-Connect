@@ -3,6 +3,7 @@ import { computed, defineAsyncComponent, ref, watch } from "vue";
 import NavIcon from "./NavIcon.vue";
 import { LOCALE_OPTIONS, locale, setLocale, t } from "../i18n";
 import { findThemeConcept, type DesignPreferences } from "../themes";
+import { GAME_SUGGESTIONS, getProfileGame, type ProfileGameMeta } from "../utils/profileGameMeta";
 import type { HardwareSubTabId, SettingsTabId } from "../utils/settingsRoute";
 import type {
   DualStickModuleConfig,
@@ -38,6 +39,8 @@ const props = defineProps<{
   hardwareSwitches: HardwareSwitchConfig;
   lastProbeResult: ModuleProbeResult | null;
   appliedFlashKey: string;
+  gameMap?: Record<string, ProfileGameMeta>;
+  saveStatus?: "saved" | "saving";
 }>();
 
 const emit = defineEmits<{
@@ -50,6 +53,7 @@ const emit = defineEmits<{
   (e: "rename-profile", name: string): void;
   (e: "delete-profile"): void;
   (e: "set-output-mode", mode: OutputMode): void;
+  (e: "update-game", profileName: string, gameTag: string): void;
   (e: "update-hardware-modules", config: DualStickModuleConfig, immediate: boolean): void;
   (e: "update-hardware-triggers", config: DualTriggerHardwareConfig, immediate: boolean): void;
   (e: "update-hardware-switches", config: HardwareSwitchConfig, immediate: boolean): void;
@@ -230,6 +234,27 @@ const activeThemeName = computed(() => findThemeConcept(props.prefs.themeId).nam
 
         <div class="settings-row">
           <div class="settings-row-label">
+            <span>{{ t("home.gameLabel") }}</span>
+            <span class="field-label">{{ activeProfile.name }}</span>
+          </div>
+          <div class="settings-row-ctrl">
+            <input
+              type="text"
+              class="settings-input"
+              maxlength="36"
+              list="settings-profile-game-suggest"
+              :aria-label="t('home.gameLabel')"
+              :value="getProfileGame(gameMap ?? {}, activeProfile.name)"
+              @change="emit('update-game', activeProfile.name, ($event.target as HTMLInputElement).value)"
+            />
+            <datalist id="settings-profile-game-suggest">
+              <option v-for="sug in GAME_SUGGESTIONS" :key="sug" :value="sug" />
+            </datalist>
+          </div>
+        </div>
+
+        <div class="settings-row">
+          <div class="settings-row-label">
             <span>{{ t("settings.outputModeLabel") }}</span>
           </div>
           <div class="seg-group">
@@ -268,7 +293,47 @@ const activeThemeName = computed(() => findThemeConcept(props.prefs.themeId).nam
         </div>
       </section>
 
-      <section class="ctrl-card settings-card settings-span-2">
+      <section class="ctrl-card settings-card">
+        <div class="settings-head">
+          <div>
+            <h2 class="settings-title">{{ t("home.outputLabel") }} & ViGEmBus</h2>
+            <p class="settings-sub">{{ telemetry?.connected ? telemetry.device_name : t("hw.simulator") }}</p>
+          </div>
+          <span class="pill">
+            <span class="status-dot" :class="saveStatus === 'saving' ? 'warn' : 'ok'"></span>
+            {{ saveStatus === "saving" ? t("profile.saving") : t("profile.saved") }}
+          </span>
+        </div>
+
+        <div class="diag-grid-2">
+          <div class="tel-cell">
+            <span class="tel-k">ViGEmBus</span>
+            <span class="tel-v diag-dot-val">
+              <span class="status-dot" :class="telemetry?.vigem_available ? 'ok' : 'warn'"></span>
+              {{ telemetry?.vigem_available ? t("hw.vigemOk") : t("hw.vigemOff") }}
+            </span>
+          </div>
+          <div class="tel-cell">
+            <span class="tel-k">HidHide</span>
+            <span class="tel-v diag-dot-val">
+              <span class="status-dot" :class="telemetry?.hidhide_detected ? 'ok' : 'info'"></span>
+              {{ telemetry?.hidhide_detected ? t("hw.hidhideOk") : t("hw.hidhideOff") }}
+            </span>
+          </div>
+          <div class="tel-cell">
+            <span class="tel-k">{{ t("home.gameLabel") }}</span>
+            <span class="tel-v">{{ getProfileGame(gameMap ?? {}, activeProfile.name) }}</span>
+          </div>
+          <div class="tel-cell">
+            <span class="tel-k">{{ t("settings.outputModeLabel") }}</span>
+            <span class="tel-v">
+              {{ activeProfile.output_mode === "virtual_ds4" ? t("profile.virtualDs4") : t("profile.passThru") }}
+            </span>
+          </div>
+        </div>
+      </section>
+
+      <section class="ctrl-card settings-card">
         <div class="settings-head">
           <h2 class="settings-title">{{ t("settings.diagnosticsTitle") }}</h2>
           <button type="button" class="btn btn-sm" @click="emit('update:subTab', 'hardware'); emit('update:hardwareSubTab', 'usb')">
@@ -276,14 +341,20 @@ const activeThemeName = computed(() => findThemeConcept(props.prefs.themeId).nam
           </button>
         </div>
 
-        <div class="telemetry-strip">
+        <div class="diag-grid-2">
           <div class="tel-cell">
             <span class="tel-k">{{ t("settings.hostPoll") }}</span>
-            <span class="tel-v" style="color: var(--ice)">{{ telemetry?.polling_hz ?? 0 }} Hz</span>
+            <span class="tel-v diag-dot-val">
+              <span class="status-dot info"></span>
+              {{ telemetry?.polling_hz ?? 0 }} Hz
+            </span>
           </div>
           <div class="tel-cell">
             <span class="tel-k">{{ t("settings.mcuRate") }}</span>
-            <span class="tel-v" style="color: var(--ok)">{{ telemetry?.mcu_hz ?? 0 }} Hz</span>
+            <span class="tel-v diag-dot-val">
+              <span class="status-dot ok"></span>
+              {{ telemetry?.mcu_hz ?? 0 }} Hz
+            </span>
           </div>
           <div class="tel-cell">
             <span class="tel-k">{{ t("settings.monitorHz") }}</span>
@@ -467,8 +538,38 @@ const activeThemeName = computed(() => findThemeConcept(props.prefs.themeId).nam
 }
 
 .lang-card.active {
-  border-color: var(--coral);
-  background: var(--accent-soft);
+  border-color: var(--line-hi);
+  background: var(--panel-2);
+  box-shadow: inset 0 1px 0 var(--bevel-hi), inset 0 -2px 0 var(--coral);
+}
+
+.diag-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border: 1px solid var(--line);
+  border-radius: var(--radius-ctrl);
+  overflow: hidden;
+  background: var(--panel);
+}
+
+.diag-grid-2 .tel-cell {
+  padding: 10px 12px;
+  border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+
+.diag-grid-2 .tel-cell:nth-child(2n) {
+  border-right: none;
+}
+
+.diag-grid-2 .tel-cell:nth-last-child(-n + 2) {
+  border-bottom: none;
+}
+
+.diag-dot-val {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .lang-card-top {
