@@ -2,10 +2,18 @@
 import { computed, ref, useId } from "vue";
 import { t } from "../i18n";
 import type { CurveMode, CurvePoint, DeadzoneConfig } from "../types";
-import { buildAreaFillPath, buildDeadzoneBands, computeLocalSlope } from "../utils/diagramGeometry";
+import {
+  buildAreaFillPath,
+  buildDeadzoneBands,
+  buildDeviationBandPath,
+  buildSmoothSplinePath,
+  computeLocalSlope,
+  evaluateCurveHoverAt,
+} from "../utils/diagramGeometry";
 
 const gradId = useId();
 const clipId = useId();
+const bgGradId = useId();
 
 const MAX_INTERIOR_POINTS = 8; // 2 fixed endpoints + up to 8 interior = 10-point curve
 
@@ -25,25 +33,34 @@ const emit = defineEmits<{
 const svgRef = ref<SVGSVGElement | null>(null);
 const draggingIdx = ref<number | null>(null);
 const activeIdx = ref<number>(0);
+const hoverNormX = ref<number | null>(null);
 
-const SIZE = 260;
-const PAD = 26;
-const PLOT = SIZE - PAD * 2;
+const W = 320;
+const H = 264;
+const PAD_L = 34;
+const PAD_R = 14;
+const PAD_T = 16;
+const PAD_B = 26;
+const PW = W - PAD_L - PAD_R;
+const PH = H - PAD_T - PAD_B;
 
 function toSvgX(normX: number): number {
-  return PAD + normX * PLOT;
+  return PAD_L + Math.max(0, Math.min(1, normX)) * PW;
 }
 
 function toSvgY(normY: number): number {
-  return PAD + (1 - normY) * PLOT;
+  return PAD_T + (1 - Math.max(0, Math.min(1, normY))) * PH;
 }
 
-const curvePath = computed(() => {
-  if (props.samples.length === 0) return "";
-  return props.samples
-    .map((pt, i) => `${i === 0 ? "M" : "L"}${toSvgX(pt.x).toFixed(2)},${toSvgY(pt.y).toFixed(2)}`)
-    .join(" ");
-});
+const isLinearKneeCustom = computed(
+  () => props.curveMode.type === "custom" && props.curveMode.curvature < 0.05,
+);
+
+const curvePath = computed(() =>
+  buildSmoothSplinePath(props.samples, toSvgX, toSvgY, {
+    linearSegmentsOnly: isLinearKneeCustom.value,
+  }),
+);
 
 const isCustom = computed(() => props.curveMode.type === "custom");
 
@@ -62,8 +79,24 @@ const livePointXY = computed(() => ({
   y: toSvgY(props.liveCurvedR),
 }));
 
-const areaFillPath = computed(() => buildAreaFillPath(props.samples, PAD, PLOT));
-const dzBands = computed(() => buildDeadzoneBands(props.deadzone, PAD, PLOT));
+const areaFillPath = computed(() => buildAreaFillPath(props.samples, PAD_L, PW, PAD_T, PH));
+const deviationBandPath = computed(() => {
+  if (props.samples.length < 2) return "";
+  const refPts = props.samples.map((s) => ({ x: toSvgX(s.x), y: toSvgY(s.x) }));
+  const valPts = props.samples.map((s) => ({ x: toSvgX(s.x), y: toSvgY(s.y) }));
+  return buildDeviationBandPath(refPts, valPts);
+});
+
+const dzBands = computed(() => {
+  const norm = buildDeadzoneBands(props.deadzone, 0, 1);
+  return {
+    innerWidth: norm.innerWidth * PW,
+    outerX: PAD_L + norm.outerX * PW,
+    outerWidth: norm.outerWidth * PW,
+    antiInnerY: PAD_T + norm.antiInnerY * PH,
+  };
+});
+
 const minorTicks = [0.1, 0.2, 0.3, 0.4, 0.6, 0.7, 0.8, 0.9];
 const majorTicks = [0.25, 0.5, 0.75];
 
@@ -71,6 +104,48 @@ const liveSlope = computed(() => {
   const queryX = props.liveInputR > 0.01 ? props.liveInputR : 0.5;
   return computeLocalSlope(props.samples, queryX);
 });
+
+const hoverReadout = computed(() =>
+  hoverNormX.value !== null ? evaluateCurveHoverAt(props.samples, hoverNormX.value) : null,
+);
+
+const hudState = computed(() => {
+  if (hoverReadout.value) {
+    return {
+      active: true,
+      inPct: Math.round(hoverReadout.value.x * 100),
+      outPct: Math.round(hoverReadout.value.y * 100),
+      slope: hoverReadout.value.slope,
+      rawByte: hoverReadout.value.rawByte,
+    };
+  }
+  if (props.liveInputR > 0.01) {
+    return {
+      active: true,
+      inPct: Math.round(props.liveInputR * 100),
+      outPct: Math.round(props.liveCurvedR * 100),
+      slope: liveSlope.value,
+      rawByte: Math.round(Math.max(0, Math.min(1, props.liveInputR)) * 255),
+    };
+  }
+  return {
+    active: false,
+    inPct: 50,
+    outPct: 50,
+    slope: liveSlope.value,
+    rawByte: 128,
+  };
+});
+
+function svgCoordsFromEvent(evt: PointerEvent): { px: number; py: number } | null {
+  if (!svgRef.value) return null;
+  const rect = svgRef.value.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) return null;
+  return {
+    px: ((evt.clientX - rect.left) * W) / rect.width,
+    py: ((evt.clientY - rect.top) * H) / rect.height,
+  };
+}
 
 function boundsForIndex(pts: CurvePoint[], idx: number): { minX: number; maxX: number } {
   const minX = idx <= 0 ? 0.02 : pts[idx - 1].x + 0.02;
@@ -85,16 +160,42 @@ function startDrag(idx: number, evt: PointerEvent) {
   (evt.target as Element).setPointerCapture(evt.pointerId);
 }
 
-function onPointerMove(evt: PointerEvent) {
-  if (draggingIdx.value === null || !svgRef.value) return;
-  const rect = svgRef.value.getBoundingClientRect();
-  const scaleX = SIZE / rect.width;
-  const scaleY = SIZE / rect.height;
-  const px = (evt.clientX - rect.left) * scaleX;
-  const py = (evt.clientY - rect.top) * scaleY;
+function onSvgPointerDown(evt: PointerEvent) {
+  if (!isCustom.value || props.controlPoints.length >= MAX_INTERIOR_POINTS) return;
+  const pt = svgCoordsFromEvent(evt);
+  if (!pt) return;
+  if (pt.px < PAD_L || pt.px > PAD_L + PW || pt.py < PAD_T || pt.py > PAD_T + PH) return;
 
-  const rawX = (px - PAD) / PLOT;
-  const rawY = 1 - (py - PAD) / PLOT;
+  const normX = Math.max(0.03, Math.min(0.97, (pt.px - PAD_L) / PW));
+  const normY = Math.max(0, Math.min(1, 1 - (pt.py - PAD_T) / PH));
+  const evalPt = evaluateCurveHoverAt(props.samples, normX);
+  if (!evalPt || Math.abs(evalPt.y - normY) > 0.14) return;
+  if (props.controlPoints.some((cp) => Math.abs(cp.x - normX) < 0.025)) return;
+
+  const next = props.controlPoints.map((p) => ({ ...p }));
+  const rx = Math.round(normX * 1000) / 1000;
+  const ry = Math.round(normY * 1000) / 1000;
+  let insertIdx = next.findIndex((p) => p.x > rx);
+  if (insertIdx === -1) insertIdx = next.length;
+  next.splice(insertIdx, 0, { x: rx, y: ry });
+  activeIdx.value = insertIdx;
+  emit("update:controlPoints", next);
+}
+
+function onPointerMove(evt: PointerEvent) {
+  const coords = svgCoordsFromEvent(evt);
+  if (!coords) return;
+  const { px, py } = coords;
+
+  if (px >= PAD_L - 8 && px <= PAD_L + PW + 8 && py >= PAD_T - 8 && py <= PAD_T + PH + 8) {
+    hoverNormX.value = Math.max(0, Math.min(1, (px - PAD_L) / PW));
+  } else if (draggingIdx.value === null) {
+    hoverNormX.value = null;
+  }
+
+  if (draggingIdx.value === null) return;
+  const rawX = (px - PAD_L) / PW;
+  const rawY = 1 - (py - PAD_T) / PH;
 
   const idx = draggingIdx.value;
   const next = props.controlPoints.map((p) => ({ ...p }));
@@ -109,6 +210,11 @@ function onPointerMove(evt: PointerEvent) {
 
 function stopDrag() {
   draggingIdx.value = null;
+}
+
+function onPointerLeave() {
+  hoverNormX.value = null;
+  stopDrag();
 }
 
 function addPoint() {
@@ -158,11 +264,14 @@ function updateSelectedCoord(axis: "x" | "y", pctVal: number) {
   <div class="curve-wrap">
     <svg
       ref="svgRef"
-      :viewBox="`0 0 ${SIZE} ${SIZE}`"
+      :viewBox="`0 0 ${W} ${H}`"
       class="curve-svg"
+      :style="{ cursor: isCustom ? 'crosshair' : 'default' }"
+      @pointerdown="onSvgPointerDown"
       @pointermove="onPointerMove"
       @pointerup="stopDrag"
       @pointercancel="stopDrag"
+      @pointerleave="onPointerLeave"
     >
       <defs>
         <linearGradient :id="gradId" x1="0" y1="0" x2="0" y2="1">
@@ -170,48 +279,62 @@ function updateSelectedCoord(axis: "x" | "y", pctVal: number) {
           <stop offset="72%" stop-color="var(--ice)" stop-opacity="0.08" />
           <stop offset="100%" stop-color="var(--ice)" stop-opacity="0.01" />
         </linearGradient>
+        <radialGradient :id="bgGradId" cx="50%" cy="46%" r="68%">
+          <stop offset="0%" stop-color="var(--scope-dish)" stop-opacity="1" />
+          <stop offset="100%" stop-color="var(--scope-bg)" stop-opacity="1" />
+        </radialGradient>
         <clipPath :id="clipId">
-          <rect :x="PAD" :y="PAD" :width="PLOT" :height="PLOT" rx="3" />
+          <rect :x="PAD_L" :y="PAD_T" :width="PW" :height="PH" rx="4" />
         </clipPath>
       </defs>
 
-      <rect :x="PAD" :y="PAD" :width="PLOT" :height="PLOT" rx="3" fill="var(--scope-bg)" stroke="var(--scope-ring)" stroke-width="1" />
+      <rect
+        :x="PAD_L"
+        :y="PAD_T"
+        :width="PW"
+        :height="PH"
+        rx="4"
+        :fill="`url(#${bgGradId})`"
+        stroke="var(--scope-ring)"
+        stroke-width="1"
+      />
 
       <g :clip-path="`url(#${clipId})`">
         <rect
           v-if="dzBands.innerWidth > 0"
-          :x="PAD"
-          :y="PAD"
+          :x="PAD_L"
+          :y="PAD_T"
           :width="dzBands.innerWidth"
-          :height="PLOT"
+          :height="PH"
           fill="var(--coral-soft)"
         />
         <rect
           v-if="dzBands.outerWidth > 0"
           :x="dzBands.outerX"
-          :y="PAD"
+          :y="PAD_T"
           :width="dzBands.outerWidth"
-          :height="PLOT"
+          :height="PH"
           fill="var(--warn-soft)"
         />
 
-        <g v-for="m in minorTicks" :key="'mn' + m" opacity="0.38">
-          <line :x1="toSvgX(m)" :y1="PAD" :x2="toSvgX(m)" :y2="PAD + PLOT" stroke="var(--scope-grid)" stroke-width="0.6" />
-          <line :x1="PAD" :y1="toSvgY(m)" :x2="PAD + PLOT" :y2="toSvgY(m)" stroke="var(--scope-grid)" stroke-width="0.6" />
+        <g v-for="m in minorTicks" :key="'mn' + m" opacity="0.34">
+          <line :x1="toSvgX(m)" :y1="PAD_T" :x2="toSvgX(m)" :y2="PAD_T + PH" stroke="var(--scope-grid)" stroke-width="0.6" />
+          <line :x1="PAD_L" :y1="toSvgY(m)" :x2="PAD_L + PW" :y2="toSvgY(m)" stroke="var(--scope-grid)" stroke-width="0.6" />
         </g>
 
         <g v-for="step in majorTicks" :key="'mj' + step">
-          <line :x1="toSvgX(step)" :y1="PAD" :x2="toSvgX(step)" :y2="PAD + PLOT" stroke="var(--scope-grid)" stroke-width="1" />
-          <line :x1="PAD" :y1="toSvgY(step)" :x2="PAD + PLOT" :y2="toSvgY(step)" stroke="var(--scope-grid)" stroke-width="1" />
+          <line :x1="toSvgX(step)" :y1="PAD_T" :x2="toSvgX(step)" :y2="PAD_T + PH" stroke="var(--scope-grid)" stroke-width="1" />
+          <line :x1="PAD_L" :y1="toSvgY(step)" :x2="PAD_L + PW" :y2="toSvgY(step)" stroke="var(--scope-grid)" stroke-width="1" />
         </g>
 
         <path v-if="areaFillPath" :d="areaFillPath" :fill="`url(#${gradId})`" />
+        <path v-if="deviationBandPath" :d="deviationBandPath" fill="var(--ice)" fill-opacity="0.11" />
 
         <line
           v-if="deadzone.anti_inner > 0"
-          :x1="PAD"
+          :x1="PAD_L"
           :y1="dzBands.antiInnerY"
-          :x2="PAD + PLOT"
+          :x2="PAD_L + PW"
           :y2="dzBands.antiInnerY"
           stroke="var(--ice)"
           stroke-opacity="0.65"
@@ -229,20 +352,41 @@ function updateSelectedCoord(axis: "x" | "y", pctVal: number) {
           stroke-width="1"
         />
 
+        <g v-if="hoverReadout && draggingIdx === null">
+          <line
+            :x1="toSvgX(hoverReadout.x)"
+            :y1="PAD_T"
+            :x2="toSvgX(hoverReadout.x)"
+            :y2="PAD_T + PH"
+            stroke="var(--coral)"
+            stroke-opacity="0.45"
+            stroke-dasharray="2.5 2.5"
+          />
+          <line
+            :x1="PAD_L"
+            :y1="toSvgY(hoverReadout.y)"
+            :x2="PAD_L + PW"
+            :y2="toSvgY(hoverReadout.y)"
+            stroke="var(--coral)"
+            stroke-opacity="0.45"
+            stroke-dasharray="2.5 2.5"
+          />
+        </g>
+
         <g v-if="liveInputR > 0.01">
           <line
             :x1="livePointXY.x"
-            :y1="PAD"
+            :y1="PAD_T"
             :x2="livePointXY.x"
-            :y2="PAD + PLOT"
+            :y2="PAD_T + PH"
             stroke="var(--ice)"
             stroke-opacity="0.35"
             stroke-dasharray="2.5 2.5"
           />
           <line
-            :x1="PAD"
+            :x1="PAD_L"
             :y1="livePointXY.y"
-            :x2="PAD + PLOT"
+            :x2="PAD_L + PW"
             :y2="livePointXY.y"
             stroke="var(--ice)"
             stroke-opacity="0.35"
@@ -251,18 +395,46 @@ function updateSelectedCoord(axis: "x" | "y", pctVal: number) {
         </g>
       </g>
 
-      <path :d="curvePath" fill="none" stroke="var(--scope-ink)" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" />
+      <path
+        :d="curvePath"
+        fill="none"
+        stroke="var(--scope-ink)"
+        stroke-width="2.2"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+      />
 
       <g>
-        <rect :x="PAD + 5" :y="PAD + 5" width="128" height="17" rx="3.5" fill="var(--scope-dish)" fill-opacity="0.92" stroke="var(--scope-grid)" />
-        <text :x="PAD + 11" :y="PAD + 16.5" fill="var(--scope-ink)" font-size="8.6" class="mono">
-          <template v-if="liveInputR > 0.01">
-            {{ Math.round(liveInputR * 100) }}% → {{ Math.round(liveCurvedR * 100) }}% · ×{{ liveSlope.toFixed(2) }}
+        <rect
+          :x="PAD_L + 6"
+          :y="PAD_T + 6"
+          width="186"
+          height="18"
+          rx="4"
+          fill="var(--scope-dish)"
+          fill-opacity="0.94"
+          stroke="var(--scope-grid)"
+        />
+        <text :x="PAD_L + 12" :y="PAD_T + 18" fill="var(--scope-ink)" font-size="8.6" class="mono">
+          <template v-if="hudState.active">
+            {{ hudState.inPct }}% → {{ hudState.outPct }}% · ×{{ hudState.slope.toFixed(2) }} · {{ t("curveEd.rawByte", { val: hudState.rawByte }) }}
           </template>
           <template v-else>
-            {{ t("curveEd.gain") }} @50% · ×{{ liveSlope.toFixed(2) }}
+            {{ t("curveEd.gain") }} @50% · ×{{ hudState.slope.toFixed(2) }}
           </template>
         </text>
+      </g>
+
+      <g v-if="hoverReadout && draggingIdx === null">
+        <circle :cx="toSvgX(hoverReadout.x)" :cy="toSvgY(hoverReadout.y)" r="7" fill="var(--coral)" fill-opacity="0.16" />
+        <circle
+          :cx="toSvgX(hoverReadout.x)"
+          :cy="toSvgY(hoverReadout.y)"
+          r="3.8"
+          fill="var(--coral)"
+          stroke="var(--scope-bg)"
+          stroke-width="1.2"
+        />
       </g>
 
       <g v-if="liveInputR > 0.01">
@@ -296,7 +468,7 @@ function updateSelectedCoord(axis: "x" | "y", pctVal: number) {
             :stroke="selectedIdx === idx ? 'var(--ice)' : 'var(--coral)'"
             stroke-width="2"
             style="cursor: grab"
-            @pointerdown="startDrag(idx, $event)"
+            @pointerdown.stop="startDrag(idx, $event)"
           />
           <text
             v-if="controlPoints.length <= 5 || selectedIdx === idx"
@@ -312,21 +484,23 @@ function updateSelectedCoord(axis: "x" | "y", pctVal: number) {
         </g>
       </g>
 
-      <text :x="PAD + PLOT / 2" :y="SIZE - 5" fill="var(--muted)" font-size="9.5" text-anchor="middle" class="mono">
+      <text :x="PAD_L + PW / 2" :y="H - 6" fill="var(--muted)" font-size="9.5" text-anchor="middle" class="mono">
         {{ t("curveEd.input") }}
       </text>
       <text
-        :x="10"
-        :y="PAD + PLOT / 2"
+        :x="11"
+        :y="PAD_T + PH / 2"
         fill="var(--muted)"
         font-size="9.5"
         text-anchor="middle"
         class="mono"
-        :transform="`rotate(-90 10 ${PAD + PLOT / 2})`"
+        :transform="`rotate(-90 11 ${PAD_T + PH / 2})`"
       >
         {{ t("curveEd.output") }}
       </text>
     </svg>
+
+    <div class="curve-hint mono">{{ t("curveEd.addOnCurveHint") }}</div>
 
     <div v-if="isCustom && selectedPoint" class="pt-toolbar mono">
       <div class="pt-row">
@@ -394,15 +568,21 @@ function updateSelectedCoord(axis: "x" | "y", pctVal: number) {
 
 .curve-svg {
   width: 100%;
-  max-width: 268px;
+  max-width: 320px;
   height: auto;
   touch-action: none;
   user-select: none;
 }
 
+.curve-hint {
+  font-size: 9.5px;
+  color: var(--muted);
+  text-align: center;
+}
+
 .pt-toolbar {
   width: 100%;
-  max-width: 268px;
+  max-width: 320px;
   border-top: 1px solid var(--line);
   padding-top: 7px;
   display: flex;

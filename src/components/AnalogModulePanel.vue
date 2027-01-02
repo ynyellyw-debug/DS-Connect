@@ -2,7 +2,12 @@
 import { computed, ref, useId, watch } from "vue";
 import { t, tPresetDesc } from "../i18n";
 import { decodeDs5Buttons } from "../ds5Buttons";
-import { buildAreaFillPath, buildDeviationBandPath } from "../utils/diagramGeometry";
+import {
+  buildAreaFillPath,
+  buildDeviationBandPath,
+  buildSmoothSplinePath,
+  evaluateCurveHoverAt,
+} from "../utils/diagramGeometry";
 import ValStepper from "./ValStepper.vue";
 
 const stickChartGradId = useId();
@@ -364,16 +369,38 @@ function evalPhysicalRawEst(r: number, m: AnalogModuleConfig): number {
   return Math.max(0, Math.min(1, invPhi * loss));
 }
 
+function toStickChartX(r: number): number {
+  return PAD_L + r * GW;
+}
+
+function toStickChartY(y: number): number {
+  return PAD_T + (1 - y) * GH;
+}
+
 function mapPtCoords(r: number, y: number): { x: number; y: number } {
   return {
-    x: PAD_L + r * GW,
-    y: PAD_T + (1 - y) * GH,
+    x: toStickChartX(r),
+    y: toStickChartY(y),
   };
 }
 
-function mapPt(r: number, y: number): string {
-  const pt = mapPtCoords(r, y);
-  return `${pt.x.toFixed(1)},${pt.y.toFixed(1)}`;
+const stickHoverX = ref<number | null>(null);
+const trigHoverX = ref<number | null>(null);
+
+function handleChartPointerMove(evt: PointerEvent, kind: "stick" | "trig") {
+  const svg = evt.currentTarget as SVGSVGElement | null;
+  if (!svg) return;
+  const rect = svg.getBoundingClientRect();
+  if (rect.width <= 0) return;
+  const px = ((evt.clientX - rect.left) * W) / rect.width;
+  if (px < PAD_L - 6 || px > PAD_L + GW + 6) {
+    if (kind === "stick") stickHoverX.value = null;
+    else trigHoverX.value = null;
+    return;
+  }
+  const nx = Math.max(0, Math.min(1, (px - PAD_L) / GW));
+  if (kind === "stick") stickHoverX.value = nx;
+  else trigHoverX.value = nx;
 }
 
 const compSamples = computed(() => {
@@ -386,7 +413,11 @@ const compSamples = computed(() => {
 });
 
 const compPath = computed(() =>
-  compSamples.value.map((pt, i) => `${i === 0 ? "M" : "L"}${mapPt(pt.x, pt.y)}`).join(" ")
+  buildSmoothSplinePath(compSamples.value, toStickChartX, toStickChartY)
+);
+
+const compHoverReadout = computed(() =>
+  stickHoverX.value !== null ? evaluateCurveHoverAt(compSamples.value, stickHoverX.value) : null
 );
 
 const compAreaPath = computed(() =>
@@ -401,21 +432,21 @@ const compDeviationBandPath = computed(() => {
 
 const diagCompPath = computed(() => {
   if (Math.abs(activeMod.value.diagonal_balance) <= 0.001) return "";
-  const pts: string[] = [];
+  const pts: { x: number; y: number }[] = [];
   for (let i = 0; i <= 40; i++) {
     const r = i / 40;
-    pts.push(`${i === 0 ? "M" : "L"}${mapPt(r, evalCompensatedR(r, activeMod.value, true))}`);
+    pts.push({ x: r, y: evalCompensatedR(r, activeMod.value, true) });
   }
-  return pts.join(" ");
+  return buildSmoothSplinePath(pts, toStickChartX, toStickChartY);
 });
 
 const rawEstPath = computed(() => {
-  const pts: string[] = [];
+  const pts: { x: number; y: number }[] = [];
   for (let i = 0; i <= 40; i++) {
     const r = i / 40;
-    pts.push(`${i === 0 ? "M" : "L"}${mapPt(r, evalPhysicalRawEst(r, activeMod.value))}`);
+    pts.push({ x: r, y: evalPhysicalRawEst(r, activeMod.value) });
   }
-  return pts.join(" ");
+  return buildSmoothSplinePath(pts, toStickChartX, toStickChartY);
 });
 
 const liveDotPos = computed(() => {
@@ -607,7 +638,13 @@ const triggerSamples = computed(() => {
 });
 
 const triggerCompPath = computed(() =>
-  triggerSamples.value.map((pt, i) => `${i === 0 ? "M" : "L"}${mapPt(pt.x, pt.y)}`).join(" ")
+  buildSmoothSplinePath(triggerSamples.value, toStickChartX, toStickChartY, {
+    linearSegmentsOnly: activeTrigHw.value.snap_binary,
+  })
+);
+
+const triggerHoverReadout = computed(() =>
+  trigHoverX.value !== null ? evaluateCurveHoverAt(triggerSamples.value, trigHoverX.value) : null
 );
 
 const triggerAreaPath = computed(() =>
@@ -1546,7 +1583,13 @@ const recommendedPresetLabel = computed(() => {
           </div>
         </div>
 
-        <svg :viewBox="`0 0 ${W} ${H}`" class="mod-chart" aria-label="Sensor linearity transfer graph">
+        <svg
+          :viewBox="`0 0 ${W} ${H}`"
+          class="mod-chart"
+          aria-label="Sensor linearity transfer graph"
+          @pointermove="handleChartPointerMove($event, 'stick')"
+          @pointerleave="stickHoverX = null"
+        >
           <defs>
             <linearGradient :id="stickChartGradId" x1="0" y1="0" x2="0" y2="1">
               <stop offset="0%" stop-color="var(--ice)" stop-opacity="0.16" />
@@ -1656,6 +1699,39 @@ const recommendedPresetLabel = computed(() => {
             stroke="var(--scope-ink)"
             stroke-width="1.2"
           />
+          <!-- Interactive Hover Crosshair & Telemetry HUD -->
+          <g v-if="compHoverReadout">
+            <line
+              :x1="toStickChartX(compHoverReadout.x)"
+              :y1="PAD_T"
+              :x2="toStickChartX(compHoverReadout.x)"
+              :y2="PAD_T + GH"
+              stroke="var(--coral)"
+              stroke-opacity="0.45"
+              stroke-dasharray="2.5 2.5"
+            />
+            <line
+              :x1="PAD_L"
+              :y1="toStickChartY(compHoverReadout.y)"
+              :x2="PAD_L + GW"
+              :y2="toStickChartY(compHoverReadout.y)"
+              stroke="var(--coral)"
+              stroke-opacity="0.45"
+              stroke-dasharray="2.5 2.5"
+            />
+            <circle
+              :cx="toStickChartX(compHoverReadout.x)"
+              :cy="toStickChartY(compHoverReadout.y)"
+              r="3.8"
+              fill="var(--coral)"
+              stroke="var(--scope-bg)"
+              stroke-width="1.2"
+            />
+            <rect :x="PAD_L + 8" :y="PAD_T + 8" width="194" height="18" rx="4" fill="var(--scope-dish)" fill-opacity="0.94" stroke="var(--scope-grid)" />
+            <text :x="PAD_L + 15" :y="PAD_T + 20" fill="var(--scope-ink)" font-size="9" class="mono">
+              {{ Math.round(compHoverReadout.x * 100) }}% → {{ Math.round(compHoverReadout.y * 100) }}% · ×{{ compHoverReadout.slope.toFixed(2) }} · Byte {{ compHoverReadout.rawByte }}
+            </text>
+          </g>
           <text :x="PAD_L" :y="H - 7" class="mod-axis">{{ t("module.rest0") }}</text>
           <text :x="PAD_L + GW * 0.5" :y="H - 7" text-anchor="middle" class="mod-axis">
             {{ t("module.mid50") }}
@@ -1866,7 +1942,13 @@ const recommendedPresetLabel = computed(() => {
             </div>
           </div>
 
-          <svg :viewBox="`0 0 ${W} ${H}`" class="mod-chart" aria-label="Trigger sensor transfer curve">
+          <svg
+            :viewBox="`0 0 ${W} ${H}`"
+            class="mod-chart"
+            aria-label="Trigger sensor transfer curve"
+            @pointermove="handleChartPointerMove($event, 'trig')"
+            @pointerleave="trigHoverX = null"
+          >
             <defs>
               <linearGradient :id="trigChartGradId" x1="0" y1="0" x2="0" y2="1">
                 <stop offset="0%" stop-color="var(--ice)" stop-opacity="0.16" />
@@ -1887,6 +1969,38 @@ const recommendedPresetLabel = computed(() => {
             <path :d="triggerCompPath" fill="none" stroke="var(--ice)" stroke-width="2.2" stroke-linecap="round" />
             <circle v-if="triggerLiveDot.active" :cx="triggerLiveDot.cx" :cy="triggerLiveDot.cy" r="7.5" fill="var(--coral)" fill-opacity="0.22" />
             <circle v-if="triggerLiveDot.active" :cx="triggerLiveDot.cx" :cy="triggerLiveDot.cy" r="4.5" fill="var(--coral)" stroke="var(--scope-ink)" stroke-width="1.2" />
+            <g v-if="triggerHoverReadout">
+              <line
+                :x1="toStickChartX(triggerHoverReadout.x)"
+                :y1="PAD_T"
+                :x2="toStickChartX(triggerHoverReadout.x)"
+                :y2="PAD_T + GH"
+                stroke="var(--coral)"
+                stroke-opacity="0.45"
+                stroke-dasharray="2.5 2.5"
+              />
+              <line
+                :x1="PAD_L"
+                :y1="toStickChartY(triggerHoverReadout.y)"
+                :x2="PAD_L + GW"
+                :y2="toStickChartY(triggerHoverReadout.y)"
+                stroke="var(--coral)"
+                stroke-opacity="0.45"
+                stroke-dasharray="2.5 2.5"
+              />
+              <circle
+                :cx="toStickChartX(triggerHoverReadout.x)"
+                :cy="toStickChartY(triggerHoverReadout.y)"
+                r="3.8"
+                fill="var(--coral)"
+                stroke="var(--scope-bg)"
+                stroke-width="1.2"
+              />
+              <rect :x="PAD_L + 8" :y="PAD_T + 8" width="194" height="18" rx="4" fill="var(--scope-dish)" fill-opacity="0.94" stroke="var(--scope-grid)" />
+              <text :x="PAD_L + 15" :y="PAD_T + 20" fill="var(--scope-ink)" font-size="9" class="mono">
+                {{ Math.round(triggerHoverReadout.x * 100) }}% → {{ Math.round(triggerHoverReadout.y * 100) }}% · ×{{ triggerHoverReadout.slope.toFixed(2) }} · Byte {{ triggerHoverReadout.rawByte }}
+              </text>
+            </g>
             <text :x="PAD_L" :y="H - 7" class="mod-axis">{{ t("module.rest0") }}</text>
             <text :x="PAD_L + GW * 0.5" :y="H - 7" text-anchor="middle" class="mod-axis">{{ t("module.stroke50") }}</text>
             <text :x="PAD_L + GW" :y="H - 7" text-anchor="end" class="mod-axis">{{ t("module.bottom100") }}</text>

@@ -60,6 +60,25 @@ test("StickDotMatrixScope and ProfileSettingsModal compile cleanly with buffered
   assert.match(modal.src, /gyroEnabled/);
 });
 
+test("Task 4 diagrams compile cleanly with smooth splines, polar dot-matrix, and hover telemetry", () => {
+  const curveEd = compileSfcCheck("src/components/StickCurveEditor.vue");
+  assert.match(curveEd.src, /buildSmoothSplinePath/);
+  assert.match(curveEd.src, /evaluateCurveHoverAt/);
+  assert.match(curveEd.src, /buildDeviationBandPath/);
+  assert.match(curveEd.src, /linearSegmentsOnly/);
+  assert.match(curveEd.src, /hoverNormX/);
+  assert.match(curveEd.src, /rawByte/);
+
+  const vis = compileSfcCheck("src/components/StickVisualizer.vue");
+  assert.match(vis.src, /buildPolarDotMatrix/);
+  assert.match(vis.src, /buildDeadzoneWedgePath/);
+
+  const modPanel = compileSfcCheck("src/components/AnalogModulePanel.vue");
+  assert.match(modPanel.src, /buildSmoothSplinePath/);
+  assert.match(modPanel.src, /evaluateCurveHoverAt/);
+  assert.match(modPanel.src, /linearSegmentsOnly:\s*activeTrigHw\.value\.snap_binary/);
+});
+
 test("runConfigureProfileSequence awaits async profile switch before navigating away from Home", async () => {
   const events = [];
   let resolveSwitch;

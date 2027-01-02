@@ -1,7 +1,13 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { t } from "../i18n";
-import { appendTrailPoint, computeTickArcMarks, type Point2D } from "../utils/diagramGeometry";
+import {
+  appendTrailPoint,
+  buildDeadzoneWedgePath,
+  buildPolarDotMatrix,
+  computeTickArcMarks,
+  type Point2D,
+} from "../utils/diagramGeometry";
 import type { DeadzoneConfig, ShapingMode, StickOutput } from "../types";
 
 const props = defineProps<{
@@ -88,6 +94,34 @@ const tracePoints = computed(() => {
     }
   }
   return pts;
+});
+
+const MATRIX_RINGS = [
+  { radius: 0.22, count: 8 },
+  { radius: 0.42, count: 14 },
+  { radius: 0.62, count: 20 },
+  { radius: 0.82, count: 26 },
+] as const;
+
+const matrixDots = computed(() =>
+  buildPolarDotMatrix(
+    MATRIX_RINGS,
+    C,
+    C,
+    R,
+    props.output.out_norm_x,
+    props.output.out_norm_y,
+  ),
+);
+
+const activeWedgePath = computed(() => {
+  const mag = Math.hypot(props.output.out_norm_x, props.output.out_norm_y);
+  if (mag <= 0.04) return "";
+  const compassDeg = (Math.atan2(props.output.out_norm_x, -props.output.out_norm_y) * 180) / Math.PI;
+  const rIn = R * Math.min(0.92, Math.max(0, props.deadzone.inner));
+  const rOut = R * Math.min(1, mag);
+  if (rOut <= rIn + 2) return "";
+  return buildDeadzoneWedgePath(C, C, rIn, rOut, compassDeg, 16);
 });
 
 function updateFromPointer(evt: PointerEvent) {
@@ -196,6 +230,23 @@ function onUp() {
         stroke-width="1.2"
       />
       <circle :cx="C" :cy="C" :r="R * 0.5" fill="none" stroke="var(--scope-grid)" stroke-dasharray="2 3" />
+
+      <!-- Stick Labs reactive polar dot-matrix & directional wedge -->
+      <circle
+        v-for="(md, mi) in matrixDots"
+        :key="'md' + mi"
+        :cx="md.x"
+        :cy="md.y"
+        :r="md.r"
+        :fill="md.glow > 0.22 ? 'var(--coral)' : 'var(--scope-grid)'"
+        :opacity="(0.22 + md.glow * 0.72).toFixed(2)"
+      />
+      <path
+        v-if="activeWedgePath"
+        :d="activeWedgePath"
+        fill="var(--ice)"
+        fill-opacity="0.11"
+      />
 
       <!-- Outer deadzone saturation boundary -->
       <circle
