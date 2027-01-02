@@ -313,10 +313,11 @@ function fromBase64Url(str: string): Uint8Array | null {
 
 async function deflateRaw(input: Uint8Array): Promise<Uint8Array> {
   const cs = new CompressionStream("deflate-raw");
+  const readPromise = new Response(cs.readable).arrayBuffer();
   const writer = cs.writable.getWriter();
-  await writer.write(input as unknown as BufferSource);
-  await writer.close();
-  return new Uint8Array(await new Response(cs.readable).arrayBuffer());
+  const writePromise = writer.write(input as unknown as BufferSource).then(() => writer.close());
+  const [buf] = await Promise.all([readPromise, writePromise]);
+  return new Uint8Array(buf);
 }
 
 async function inflateRawBounded(

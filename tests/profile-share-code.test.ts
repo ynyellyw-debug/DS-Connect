@@ -349,3 +349,64 @@ test("decodeProfileShareCode rejects unsupported versions, corrupt payloads, pre
   assert.equal(res.payload.lightbar.brightness_pct, 10);
   assert.equal(res.payload.lightbar.speed_pct, 10);
 });
+
+test("encodeProfileShareCode drains CompressionStream readable concurrently so backpressured WebView streams never deadlock", async () => {
+  const OrigCompressionStream = globalThis.CompressionStream;
+  // Model Blink/WebView2 CompressionStream where writer.close() blocks until readable is consumed (pull)
+  class BackpressuredCompressionStream {
+    readable: ReadableStream<Uint8Array>;
+    writable: WritableStream<Uint8Array>;
+    constructor(format: CompressionFormat) {
+      const inner = new OrigCompressionStream(format);
+      let pullResolve: (() => void) | null = null;
+      const pullStarted = new Promise<void>((res) => {
+        pullResolve = res;
+      });
+      const r = inner.readable.getReader();
+      this.readable = new ReadableStream<Uint8Array>(
+        {
+          async pull(controller) {
+            pullResolve?.();
+            pullResolve = null;
+            const { value, done } = await r.read();
+            if (done) {
+              controller.close();
+            } else if (value) {
+              controller.enqueue(value);
+            }
+          },
+        },
+        { highWaterMark: 0 }
+      );
+      this.writable = new WritableStream<Uint8Array>({
+        async write(chunk) {
+          const w = inner.writable.getWriter();
+          await w.write(chunk);
+          w.releaseLock();
+        },
+        async close() {
+          const w = inner.writable.getWriter();
+          await w.close();
+          let timer: ReturnType<typeof setTimeout> | null = null;
+          await Promise.race([
+            pullStarted,
+            new Promise<void>((res) => {
+              timer = setTimeout(res, 1500);
+            }),
+          ]);
+          if (timer !== null) clearTimeout(timer);
+        },
+      });
+    }
+  }
+  globalThis.CompressionStream = BackpressuredCompressionStream as unknown as typeof CompressionStream;
+  try {
+    const t0 = Date.now();
+    const code = await encodeProfileShareCode(makeCustomProfile(), "Apex Legends");
+    const elapsed = Date.now() - t0;
+    assert.ok(code.startsWith(SHARE_CODE_PREFIX));
+    assert.ok(elapsed < 400, `Expected concurrent drain without waiting for backpressure, took ${elapsed}ms`);
+  } finally {
+    globalThis.CompressionStream = OrigCompressionStream;
+  }
+});
