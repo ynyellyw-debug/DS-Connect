@@ -6,6 +6,7 @@ import {
   ACCENT_SWATCHES,
   DEFAULT_DESIGN_PREFS,
   THEME_CONCEPTS,
+  findThemeConcept,
   type DesignPreferences,
   type LayoutMode,
   type MotionMode,
@@ -40,9 +41,7 @@ function flash(key: string, message: string) {
   emit("applied", message);
 }
 
-const activeConcept = computed(
-  () => THEME_CONCEPTS.find((c) => c.id === props.prefs.themeId) ?? THEME_CONCEPTS[0]
-);
+const activeConcept = computed(() => findThemeConcept(props.prefs.themeId));
 
 function selectConcept(concept: ThemeConcept) {
   if (lockLayout.value) {
@@ -76,7 +75,7 @@ function patchPref<K extends keyof DesignPreferences>(key: K, val: DesignPrefere
 
 function resetStudio() {
   emit("update:prefs", { ...DEFAULT_DESIGN_PREFS });
-  flash("reset-studio", "Reset to Obsidian Studio");
+  flash("reset-studio", "Reset to NERV MAGI");
 }
 
 const layoutModes: Array<{ id: LayoutMode; label: string }> = [

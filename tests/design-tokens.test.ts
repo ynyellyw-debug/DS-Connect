@@ -12,6 +12,7 @@ import {
   DEFAULT_DESIGN_PREFS,
   THEME_CONCEPTS,
   applyDesignPrefsToRoot,
+  findThemeConcept,
   loadDesignPrefs,
 } from "../src/themes.ts";
 
@@ -50,20 +51,37 @@ function setupDomMock(stored = null) {
   return { props, dataset };
 }
 
-test("DEFAULT_DESIGN_PREFS defaults typographyVoice to auto and backfills v2 storage", () => {
+test("DEFAULT_DESIGN_PREFS defaults to NERV MAGI with auto typography and migrates removed/legacy presets", () => {
+  assert.equal(DEFAULT_DESIGN_PREFS.themeId, "evangelion-magi");
   assert.equal(DEFAULT_DESIGN_PREFS.typographyVoice, "auto");
-  setupDomMock(
-    JSON.stringify({
-      themeId: "obsidian-studio",
-      layout: "console",
-      surface: "matte",
-      radius: "precision",
-      motion: "smooth",
-      customAccent: null,
-    }),
+  assert.deepEqual(
+    THEME_CONCEPTS.map((c) => c.id),
+    ["persona5", "persona3", "nier-yorha", "evangelion-magi", "zzz-hdd"],
   );
-  const loaded = loadDesignPrefs();
-  assert.equal(loaded.typographyVoice, "auto");
+  assert.equal(findThemeConcept("obsidian-studio" as never).id, "evangelion-magi");
+
+  for (const retired of [
+    "obsidian-studio",
+    "braun-atelier",
+    "nordic-pane",
+    "instrument-mono",
+    "paper-swiss",
+    "carbon-edge",
+  ]) {
+    setupDomMock(
+      JSON.stringify({
+        themeId: retired,
+        layout: "console",
+        surface: "matte",
+        radius: "precision",
+        motion: "smooth",
+        customAccent: null,
+      }),
+    );
+    const loaded = loadDesignPrefs();
+    assert.equal(loaded.themeId, "evangelion-magi", `Retired preset ${retired} should migrate to NERV MAGI`);
+    assert.equal(loaded.typographyVoice, "auto");
+  }
 });
 
 test("THEME_CONCEPTS expose distinct text-2 and sliderFill tokens and apply typography override", () => {
@@ -74,7 +92,7 @@ test("THEME_CONCEPTS expose distinct text-2 and sliderFill tokens and apply typo
   const { props, dataset } = setupDomMock();
   applyDesignPrefsToRoot({
     ...DEFAULT_DESIGN_PREFS,
-    themeId: "obsidian-studio",
+    themeId: "evangelion-magi",
     typographyVoice: "mono",
   });
   assert.equal(dataset.typo, "mono");
@@ -112,12 +130,12 @@ test("DualRangeSlider.vue uses neutral slider fill and circular spherical thumbs
   assert.match(sfc, /::-webkit-slider-thumb[\s\S]*border-radius:\s*50%/);
 });
 
-test("persona5 theme concept is registered cleanly without displacing Obsidian Studio default", () => {
-  assert.equal(DEFAULT_DESIGN_PREFS.themeId, "obsidian-studio");
-  assert.equal(THEME_CONCEPTS[0]?.id, "obsidian-studio");
+test("persona5 theme concept is registered cleanly as 1st iconic entry with NERV MAGI default", () => {
+  assert.equal(DEFAULT_DESIGN_PREFS.themeId, "evangelion-magi");
 
   const p5 = THEME_CONCEPTS.find((c) => c.id === "persona5");
   assert.ok(p5, "Expected persona5 entry in THEME_CONCEPTS");
+  assert.equal(THEME_CONCEPTS[0]?.id, "persona5");
   assert.equal(p5.name, "Persona 5");
   assert.equal(p5.colorScheme, "dark");
   assert.equal(p5.typoVoice, "sans");
@@ -234,13 +252,12 @@ test("persona5.css Pro review fixes: important radius/glass tokens, DualRangeSli
   assert.match(css, /:root\[data-theme="persona5"\]\s+:is\(\.pawon-float-pill,\s*\.monogram-chip\)[\s\S]*backdrop-filter:\s*none/);
 });
 
-test("persona3 theme concept is registered as 7th entry without displacing Obsidian Studio or Persona 5", () => {
-  assert.equal(DEFAULT_DESIGN_PREFS.themeId, "obsidian-studio");
-  assert.equal(THEME_CONCEPTS[0]?.id, "obsidian-studio");
+test("persona3 theme concept is registered as 2nd iconic entry", () => {
+  assert.equal(DEFAULT_DESIGN_PREFS.themeId, "evangelion-magi");
 
   const p3 = THEME_CONCEPTS.find((c) => c.id === "persona3");
   assert.ok(p3, "Expected persona3 entry in THEME_CONCEPTS");
-  assert.equal(THEME_CONCEPTS[6]?.id, "persona3");
+  assert.equal(THEME_CONCEPTS[1]?.id, "persona3");
   assert.equal(p3.name, "Persona 3");
   assert.equal(p3.colorScheme, "dark");
   assert.equal(p3.typoVoice, "sans");
@@ -327,13 +344,12 @@ test("persona3.css Pro review fixes: WCAG AA crimson flash contrast and non-clob
   assert.doesNotMatch(css, /:root\[data-theme="persona3"\]\s+:is\(\.tel-cell,\s*\.sig-card\)\s*\{[^}]*border-right:\s/);
 });
 
-test("nier-yorha theme concept is registered as 8th light-parchment entry without displacing Obsidian Studio", () => {
-  assert.equal(DEFAULT_DESIGN_PREFS.themeId, "obsidian-studio");
-  assert.equal(THEME_CONCEPTS[0]?.id, "obsidian-studio");
+test("nier-yorha theme concept is registered as 3rd iconic entry", () => {
+  assert.equal(DEFAULT_DESIGN_PREFS.themeId, "evangelion-magi");
 
   const nier = THEME_CONCEPTS.find((c) => c.id === "nier-yorha");
   assert.ok(nier, "Expected nier-yorha entry in THEME_CONCEPTS");
-  assert.equal(THEME_CONCEPTS[7]?.id, "nier-yorha");
+  assert.equal(THEME_CONCEPTS[2]?.id, "nier-yorha");
   assert.equal(nier.name, "NieR YoRHa");
   assert.equal(nier.colorScheme, "light");
   assert.equal(nier.typoVoice, "sans");
@@ -441,13 +457,12 @@ test("nier.css Pro review fixes: glass container blur off, DualRangeSlider 4px t
   );
 });
 
-test("evangelion-magi theme concept is registered as 9th CRT emergency entry without displacing Obsidian Studio", () => {
-  assert.equal(DEFAULT_DESIGN_PREFS.themeId, "obsidian-studio");
-  assert.equal(THEME_CONCEPTS[0]?.id, "obsidian-studio");
+test("evangelion-magi theme concept is registered as 4th iconic entry and default", () => {
+  assert.equal(DEFAULT_DESIGN_PREFS.themeId, "evangelion-magi");
 
   const eva = THEME_CONCEPTS.find((c) => c.id === "evangelion-magi");
   assert.ok(eva, "Expected evangelion-magi entry in THEME_CONCEPTS");
-  assert.equal(THEME_CONCEPTS[8]?.id, "evangelion-magi");
+  assert.equal(THEME_CONCEPTS[3]?.id, "evangelion-magi");
   assert.equal(eva.name, "NERV MAGI");
   assert.equal(eva.colorScheme, "dark");
   assert.equal(eva.typoVoice, "sans");
@@ -559,13 +574,12 @@ test("evangelion.css Pro review fixes: seamless honeycomb lattice, centered 30px
   );
 });
 
-test("zzz-hdd theme concept is registered as 10th cassette-futurism CRT entry without displacing Obsidian Studio", () => {
-  assert.equal(DEFAULT_DESIGN_PREFS.themeId, "obsidian-studio");
-  assert.equal(THEME_CONCEPTS[0]?.id, "obsidian-studio");
+test("zzz-hdd theme concept is registered as 5th iconic entry", () => {
+  assert.equal(DEFAULT_DESIGN_PREFS.themeId, "evangelion-magi");
 
   const zzz = THEME_CONCEPTS.find((c) => c.id === "zzz-hdd");
   assert.ok(zzz, "Expected zzz-hdd entry in THEME_CONCEPTS");
-  assert.equal(THEME_CONCEPTS[9]?.id, "zzz-hdd");
+  assert.equal(THEME_CONCEPTS[4]?.id, "zzz-hdd");
   assert.equal(zzz.name, "ZZZ Phaethon");
   assert.equal(zzz.colorScheme, "dark");
   assert.equal(zzz.typoVoice, "sans");
