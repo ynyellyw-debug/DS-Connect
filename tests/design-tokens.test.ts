@@ -534,3 +534,27 @@ test("evangelion.css isolates selectors strictly, clears Frost blur, centers Dua
     }
   }
 });
+
+test("evangelion.css Pro review fixes: seamless honeycomb lattice, centered 30px topbar tabs exposing 3px hazard stripe, and transparent DualRangeSlider track", () => {
+  const eva = THEME_CONCEPTS.find((c) => c.id === "evangelion-magi");
+  assert.ok(eva, "Expected evangelion-magi entry");
+  assert.doesNotMatch(eva.tokens.chassisFx, /30deg,\s*rgba\(230,\s*0,\s*18/, "Broken 3-layer wedge gradient must be replaced");
+
+  const css = fs.readFileSync(path.join(rootDir, "src/styles/evangelion.css"), "utf8");
+  assert.match(
+    css,
+    /:root\[data-theme="evangelion-magi"\]\s+body\s*\{[^}]*background-image:[^}]*data:image\/svg\+xml[^}]*background-size:\s*42px\s+24px/,
+  );
+  assert.match(
+    css,
+    /:root\[data-theme="evangelion-magi"\]\s+\.topbar-nav\s*\{[^}]*align-items:\s*center[^}]*padding-top:\s*3px/,
+  );
+  assert.match(
+    css,
+    /:root\[data-theme="evangelion-magi"\]\s+\.topbar-tab\s*\{[^}]*height:\s*30px/,
+  );
+  assert.match(
+    css,
+    /:root\[data-theme="evangelion-magi"\]\s+input\[type="range"\]\.thumb-input::-webkit-slider-runnable-track\s*\{[^}]*background:\s*transparent/,
+  );
+});

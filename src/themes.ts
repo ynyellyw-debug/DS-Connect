@@ -449,9 +449,9 @@ export const THEME_CONCEPTS: ThemeConcept[] = [
     tokens: {
       chassis: "#090304",
       chassisFx:
-        "linear-gradient(30deg, rgba(230, 0, 18, 0.07) 12%, transparent 12.5%, transparent 87%, rgba(230, 0, 18, 0.07) 87.5%), linear-gradient(150deg, rgba(230, 0, 18, 0.07) 12%, transparent 12.5%, transparent 87%, rgba(230, 0, 18, 0.07) 87.5%), linear-gradient(60deg, rgba(255, 140, 0, 0.045) 25%, transparent 25.5%, transparent 75%, rgba(255, 140, 0, 0.045) 75%), linear-gradient(172deg, #130406 0%, #090304 65%, #050202 100%)",
-      chassisFxSize: "24px 42px, 24px 42px, 24px 42px, 100% 100%",
-      chassisFxRepeat: "repeat, repeat, repeat, no-repeat",
+        "radial-gradient(circle at 50% 18%, rgba(230, 0, 18, 0.14) 0%, transparent 56%), linear-gradient(172deg, #130406 0%, #090304 65%, #050202 100%)",
+      chassisFxSize: "100% 100%, 100% 100%",
+      chassisFxRepeat: "no-repeat, no-repeat",
       benchFx: "radial-gradient(rgba(255, 140, 0, 0.055) 1px, transparent 1px)",
       benchFxSize: "16px 16px",
       benchFxRepeat: "repeat",
