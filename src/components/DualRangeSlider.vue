@@ -162,8 +162,8 @@ function onMaxInput(evt: Event) {
   position: absolute;
   left: 0;
   right: 0;
-  height: 3px;
-  border-radius: 1px;
+  height: 4px;
+  border-radius: 99px;
   background: var(--slider-track);
 }
 
@@ -171,7 +171,13 @@ function onMaxInput(evt: Event) {
   position: absolute;
   height: 4px;
   border-radius: 99px;
-  background: var(--coral);
+  background: var(--slider-fill);
+  transition: background-color var(--dur-fast) var(--ease-ui);
+}
+
+.slider-track:hover .track-fill,
+.slider-track:focus-within .track-fill {
+  background: var(--text-2);
 }
 
 .thumb-input {
@@ -185,7 +191,7 @@ function onMaxInput(evt: Event) {
 }
 
 .thumb-input::-webkit-slider-runnable-track {
-  height: 3px;
+  height: 4px;
   background: transparent;
   border: none;
   box-shadow: none;
@@ -194,12 +200,27 @@ function onMaxInput(evt: Event) {
 .thumb-input::-webkit-slider-thumb {
   appearance: none;
   pointer-events: auto;
-  width: 10px;
+  width: 14px;
   height: 14px;
-  margin-top: -5.5px;
-  border-radius: 1px;
+  margin-top: -5px;
+  border-radius: 50%;
   background: var(--solid-light);
-  border: 1px solid var(--ink-dark);
+  border: 1.5px solid var(--ink-dark);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
   cursor: grab;
+  transition:
+    transform var(--dur-fast) var(--ease-ui),
+    border-color var(--dur-fast) var(--ease-ui);
+}
+
+.thumb-input::-webkit-slider-thumb:hover,
+.thumb-input:focus-visible::-webkit-slider-thumb {
+  transform: scale(1.1);
+  border-color: var(--coral);
+}
+
+.thumb-input:active::-webkit-slider-thumb {
+  cursor: grabbing;
+  transform: scale(1.04);
 }
 </style>

@@ -45,7 +45,7 @@ const atMax = computed(() => props.modelValue >= props.max - 1e-9);
 </script>
 
 <template>
-  <span class="val-stepper mono" :class="{ disabled }">
+  <span class="val-stepper" :class="{ disabled }">
     <button
       type="button"
       class="step-btn"

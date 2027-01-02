@@ -62,9 +62,10 @@ test("DEFAULT_DESIGN_PREFS defaults typographyVoice to auto and backfills v2 sto
   assert.equal(loaded.typographyVoice, "auto");
 });
 
-test("THEME_CONCEPTS expose distinct text-2 neutral tokens and apply typography override", () => {
+test("THEME_CONCEPTS expose distinct text-2 and sliderFill tokens and apply typography override", () => {
   for (const theme of THEME_CONCEPTS) {
     assert.ok(theme.tokens.text2, `${theme.id} missing tokens.text2`);
+    assert.match(theme.tokens.sliderFill ?? "", /^#[0-9a-fA-F]{6}$/, `${theme.id} missing hex tokens.sliderFill`);
   }
   const { props, dataset } = setupDomMock();
   applyDesignPrefsToRoot({
@@ -74,14 +75,27 @@ test("THEME_CONCEPTS expose distinct text-2 neutral tokens and apply typography 
   });
   assert.equal(dataset.typo, "mono");
   assert.ok(props.get("--text-2"));
+  assert.ok(props.get("--slider-fill"));
 });
 
-test("styles.css defines bundled font variables, Japanese CJK overrides, and grouped ctrl-cards", () => {
+test("styles.css defines topbar shell, status-dot, circular thumbs, CJK strict rules, and no fixed sidebar grid", () => {
   const css = fs.readFileSync(path.join(rootDir, "src/styles.css"), "utf8");
   assert.match(css, /Geist Variable/);
   assert.match(css, /JetBrains Mono Variable/);
   assert.match(css, /:root\[data-lang="ja"\]/);
+  assert.match(css, /line-break:\s*strict/);
   assert.match(css, /Noto Sans JP Variable/);
+  assert.match(css, /\.topbar-shell\s*\{/);
+  assert.match(css, /\.topbar-tab\.active/);
+  assert.match(css, /\.status-dot\s*\{/);
+  assert.match(css, /input\[type="range"\]::-webkit-slider-thumb[\s\S]*border-radius:\s*50%/);
+  assert.doesNotMatch(css, /grid-template-columns:\s*252px\s+minmax/);
   assert.match(css, /\.ctrl-card\s*\{/);
   assert.match(css, /\.switch-pill/);
+});
+
+test("DualRangeSlider.vue uses neutral slider fill and circular spherical thumbs", () => {
+  const sfc = fs.readFileSync(path.join(rootDir, "src/components/DualRangeSlider.vue"), "utf8");
+  assert.match(sfc, /var\(--slider-fill/);
+  assert.match(sfc, /::-webkit-slider-thumb[\s\S]*border-radius:\s*50%/);
 });
