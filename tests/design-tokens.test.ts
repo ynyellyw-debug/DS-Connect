@@ -440,3 +440,31 @@ test("nier.css Pro review fixes: glass container blur off, DualRangeSlider 4px t
     /:root\[data-theme="nier-yorha"\]\s+\.lang-card\.just-applied\s+:is\(\.lang-badge,\s*\.lang-sample\)\s*\{[^}]*color:\s*var\(--nier-cream\)\s*!important/,
   );
 });
+
+test("evangelion-magi theme concept is registered as 9th CRT emergency entry without displacing Obsidian Studio", () => {
+  assert.equal(DEFAULT_DESIGN_PREFS.themeId, "obsidian-studio");
+  assert.equal(THEME_CONCEPTS[0]?.id, "obsidian-studio");
+
+  const eva = THEME_CONCEPTS.find((c) => c.id === "evangelion-magi");
+  assert.ok(eva, "Expected evangelion-magi entry in THEME_CONCEPTS");
+  assert.equal(THEME_CONCEPTS[8]?.id, "evangelion-magi");
+  assert.equal(eva.name, "NERV MAGI");
+  assert.equal(eva.colorScheme, "dark");
+  assert.equal(eva.typoVoice, "sans");
+  assert.deepEqual(eva.recommended, { layout: "topbar", surface: "elevated", radius: "sharp" });
+  assert.equal(eva.tokens.chassis, "#090304");
+  assert.equal(eva.tokens.panel, "#120607");
+  assert.equal(eva.tokens.panel2, "#1c090b");
+  assert.equal(eva.tokens.well, "#070203");
+  assert.equal(eva.tokens.coral, "#ff424e");
+  assert.equal(eva.tokens.ice, "#39ff6a");
+  assert.equal(eva.tokens.ok, "#39ff6a");
+  assert.equal(eva.tokens.warn, "#ffcc00");
+  assert.equal(eva.tokens.sliderFill, "#e60012");
+  assert.equal(eva.tokens.scopeInk, "#ffe8d1");
+
+  for (const dict of [en, id, ja]) {
+    assert.ok(dict["studio.concept.evangelion-magi.arch"]?.trim().length > 0);
+    assert.ok(dict["studio.concept.evangelion-magi.tagline"]?.trim().length > 0);
+  }
+});

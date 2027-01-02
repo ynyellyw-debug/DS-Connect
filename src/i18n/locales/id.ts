@@ -515,4 +515,6 @@ export const id: Record<MessageKey, string> = {
   "studio.concept.persona3.tagline": "Biru gelap samudra, bias cyan elektrik, panel CONFIG ala P3 Reload",
   "studio.concept.nier-yorha.arch": "Bilah atas YoRHa Bunker, perkamen taktis hangat",
   "studio.concept.nier-yorha.tagline": "Beige perkamen hangat, garis ganda Bunker, pelat modul OS plug-in chip",
+  "studio.concept.evangelion-magi.arch": "Bilah atas NERV MAGI Darurat, void CRT heksagonal",
+  "studio.concept.evangelion-magi.tagline": "Garis bahaya merah darurat, sudut siku amber taktis, trace hijau fosfor CRT",
 };

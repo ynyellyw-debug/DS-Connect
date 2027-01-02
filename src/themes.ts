@@ -8,7 +8,8 @@ export type ThemeId =
   | "paper-swiss"
   | "persona5"
   | "persona3"
-  | "nier-yorha";
+  | "nier-yorha"
+  | "evangelion-magi";
 
 export type LayoutMode = "console" | "floating" | "compact" | "topbar";
 export type SurfaceMode = "matte" | "elevated" | "glass";
@@ -433,6 +434,51 @@ export const THEME_CONCEPTS: ThemeConcept[] = [
       scopeDash: "rgba(158, 59, 37, 0.48)",
       scopeRing: "rgba(53, 51, 45, 0.36)",
       cardShadow: "3px 3px 0 rgba(69, 66, 57, 0.28)",
+    },
+  },
+  {
+    id: "evangelion-magi",
+    name: "NERV MAGI",
+    tagline: "Emergency crimson hazard bars, tactical amber corner locks, phosphor green traces",
+    architectureNote: "NERV MAGI Emergency topbar, CRT hex void",
+    taglineKey: "studio.concept.evangelion-magi.tagline",
+    archKey: "studio.concept.evangelion-magi.arch",
+    colorScheme: "dark",
+    typoVoice: "sans",
+    recommended: { layout: "topbar", surface: "elevated", radius: "sharp" },
+    tokens: {
+      chassis: "#090304",
+      chassisFx:
+        "linear-gradient(30deg, rgba(230, 0, 18, 0.07) 12%, transparent 12.5%, transparent 87%, rgba(230, 0, 18, 0.07) 87.5%), linear-gradient(150deg, rgba(230, 0, 18, 0.07) 12%, transparent 12.5%, transparent 87%, rgba(230, 0, 18, 0.07) 87.5%), linear-gradient(60deg, rgba(255, 140, 0, 0.045) 25%, transparent 25.5%, transparent 75%, rgba(255, 140, 0, 0.045) 75%), linear-gradient(172deg, #130406 0%, #090304 65%, #050202 100%)",
+      chassisFxSize: "24px 42px, 24px 42px, 24px 42px, 100% 100%",
+      chassisFxRepeat: "repeat, repeat, repeat, no-repeat",
+      benchFx: "radial-gradient(rgba(255, 140, 0, 0.055) 1px, transparent 1px)",
+      benchFxSize: "16px 16px",
+      benchFxRepeat: "repeat",
+      logoFilter: "sepia(1) saturate(4.2) hue-rotate(-14deg) brightness(1.06) drop-shadow(1px 1px 0 #e60012)",
+      panel: "#120607",
+      panel2: "#1c090b",
+      well: "#070203",
+      line: "rgba(255, 140, 0, 0.24)",
+      lineHi: "rgba(230, 0, 18, 0.85)",
+      text: "#ffe8d1",
+      text2: "#ff9d3b",
+      muted: "#d28f76",
+      inkDark: "#090304",
+      solidLight: "#ff9d3b",
+      coral: "#ff424e",
+      ice: "#39ff6a",
+      ok: "#39ff6a",
+      warn: "#ffcc00",
+      sliderTrack: "rgba(255, 140, 0, 0.24)",
+      sliderFill: "#e60012",
+      scopeBg: "#060203",
+      scopeDish: "#0a0304",
+      scopeInk: "#ffe8d1",
+      scopeGrid: "rgba(255, 140, 0, 0.12)",
+      scopeDash: "rgba(255, 46, 61, 0.52)",
+      scopeRing: "rgba(57, 255, 106, 0.34)",
+      cardShadow: "0 0 0 1px rgba(255, 140, 0, 0.18), 4px 4px 0 #1a0204",
     },
   },
 ];
