@@ -422,7 +422,7 @@ function sectorBarsFor(s: StickSide) {
         </div>
         <div class="field">
           <div class="field-row">
-            <span class="field-label">Trim X (sub-LSB)</span>
+            <span class="field-label">{{ t("calib.trimX") }}</span>
             <ValStepper
               :model-value="activeCal.neutral_trim_x ?? 0"
               :min="-15"
@@ -444,7 +444,7 @@ function sectorBarsFor(s: StickSide) {
         </div>
         <div class="field">
           <div class="field-row">
-            <span class="field-label">Trim Y (sub-LSB)</span>
+            <span class="field-label">{{ t("calib.trimY") }}</span>
             <ValStepper
               :model-value="activeCal.neutral_trim_y ?? 0"
               :min="-15"
@@ -495,7 +495,7 @@ function sectorBarsFor(s: StickSide) {
         <div class="dir-grid">
           <div class="field">
             <div class="field-row">
-              <span class="field-label">Up (↑)</span>
+              <span class="field-label">{{ t("calib.dirUp") }}</span>
               <ValStepper
                 :model-value="Math.round((activeCal.up_scale ?? 1) * 100)"
                 :min="50"
@@ -518,7 +518,7 @@ function sectorBarsFor(s: StickSide) {
           </div>
           <div class="field">
             <div class="field-row">
-              <span class="field-label">Down (↓)</span>
+              <span class="field-label">{{ t("calib.dirDown") }}</span>
               <ValStepper
                 :model-value="Math.round((activeCal.down_scale ?? 1) * 100)"
                 :min="50"
@@ -541,7 +541,7 @@ function sectorBarsFor(s: StickSide) {
           </div>
           <div class="field">
             <div class="field-row">
-              <span class="field-label">Left (←)</span>
+              <span class="field-label">{{ t("calib.dirLeft") }}</span>
               <ValStepper
                 :model-value="Math.round((activeCal.left_scale ?? 1) * 100)"
                 :min="50"
@@ -564,7 +564,7 @@ function sectorBarsFor(s: StickSide) {
           </div>
           <div class="field">
             <div class="field-row">
-              <span class="field-label">Right (→)</span>
+              <span class="field-label">{{ t("calib.dirRight") }}</span>
               <ValStepper
                 :model-value="Math.round((activeCal.right_scale ?? 1) * 100)"
                 :min="50"

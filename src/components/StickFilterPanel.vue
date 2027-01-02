@@ -229,7 +229,7 @@ function clampInt(val: number, min: number, max: number): number {
       <template v-if="rcFilter.mode === 'simple'">
         <div class="field">
           <div class="field-row">
-            <span class="field-label">Filter Value</span>
+            <span class="field-label">{{ t("filter.valueLabel") }}</span>
             <ValStepper
               :model-value="rcFilter.filter_value"
               :min="-500"
@@ -818,7 +818,7 @@ function clampInt(val: number, min: number, max: number): number {
           <template v-if="snapbackFilter.mode === 'simple'">
             <div class="field">
               <div class="field-row">
-                <span class="field-label">Filter Strength</span>
+                <span class="field-label">{{ t("filter.strength") }}</span>
                 <ValStepper
                   :model-value="snapbackFilter.strength"
                   :min="0"
@@ -863,7 +863,7 @@ function clampInt(val: number, min: number, max: number): number {
           <template v-else>
             <div class="field">
               <div class="field-row">
-                <span class="field-label">Sensitivity</span>
+                <span class="field-label">{{ t("filter.sensitivity") }}</span>
                 <ValStepper
                   :model-value="snapbackFilter.sensitivity"
                   :min="1"
@@ -937,7 +937,7 @@ function clampInt(val: number, min: number, max: number): number {
 
             <div class="field">
               <div class="field-row">
-                <span class="field-label">RC Filter</span>
+                <span class="field-label">{{ t("filter.rcFilter") }}</span>
                 <ValStepper
                   :model-value="snapbackFilter.rc_filter"
                   :min="0"

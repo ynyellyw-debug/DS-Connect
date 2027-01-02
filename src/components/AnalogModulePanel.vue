@@ -739,8 +739,11 @@ const recommendedPresetLabel = computed(() => {
       <!-- HARDWARE CHANNEL SELECTOR -->
       <div class="ctrl-card" v-if="!hideSubTabNav">
         <div class="card-title">
-          <span>Hardware Layer Target</span>
-          <span class="pill info">Opsi 1 · Non-Destructive</span>
+          <span>{{ t("module.layerTarget") }}</span>
+          <span class="pill">
+            <span class="status-dot info"></span>
+            {{ t("module.nonDestructive") }}
+          </span>
         </div>
         <div class="seg-group" style="grid-template-columns: repeat(3, minmax(0, 1fr))">
           <button
@@ -775,12 +778,12 @@ const recommendedPresetLabel = computed(() => {
 
       <div class="strip-block" v-if="subTab !== 'switches'">
         <div class="card-title">
-          <span>Virtual 16-Bit / 8K Feel</span>
+          <span>{{ t("module.virtual8k") }}</span>
           <span
             class="pill"
             :class="localConfig.low_latency_8k_16bit ? 'ok' : ''"
           >
-            {{ localConfig.low_latency_8k_16bit ? "8K · 16-Bit ON" : "Standard" }}
+            {{ localConfig.low_latency_8k_16bit ? "8K · 16-Bit" : t("module.standardTiming") }}
           </span>
         </div>
         <div class="seg-group">
@@ -900,7 +903,7 @@ const recommendedPresetLabel = computed(() => {
 
         <div class="field">
           <div class="field-row">
-            <span class="field-label">Linearity Bias</span>
+            <span class="field-label">{{ t("module.linearityBias") }}</span>
             <ValStepper
               :model-value="Math.round(activeMod.linearity_bias * 100)"
               :min="-30"
@@ -924,7 +927,7 @@ const recommendedPresetLabel = computed(() => {
 
         <div class="field">
           <div class="field-row">
-            <span class="field-label">Diagonal 45° Harmonics</span>
+            <span class="field-label">{{ t("module.diagBalance") }}</span>
             <ValStepper
               :model-value="Math.round(activeMod.diagonal_balance * 100)"
               :min="-12"
@@ -948,7 +951,7 @@ const recommendedPresetLabel = computed(() => {
 
         <div class="field">
           <div class="field-row">
-            <span class="field-label">Micro-Stiction Breakout</span>
+            <span class="field-label">{{ t("module.stictionLift") }}</span>
             <ValStepper
               :model-value="Math.round(activeMod.micro_stiction_comp * 100)"
               :min="0"
@@ -972,7 +975,7 @@ const recommendedPresetLabel = computed(() => {
 
         <div class="field">
           <div class="field-row">
-            <span class="field-label">ZOH Phase Lead (8K)</span>
+            <span class="field-label">{{ t("module.zohLead") }}</span>
             <ValStepper
               :model-value="Math.round(activeMod.phase_lag_comp_ms * 100)"
               :min="0"
@@ -996,7 +999,7 @@ const recommendedPresetLabel = computed(() => {
 
         <div class="field">
           <div class="field-row">
-            <span class="field-label">Idle Wiper Noise Guard</span>
+            <span class="field-label">{{ t("module.noiseGuard") }}</span>
             <ValStepper
               :model-value="Math.round(activeMod.idle_noise_lsb * 100)"
               :min="0"
@@ -1020,7 +1023,7 @@ const recommendedPresetLabel = computed(() => {
 
         <div class="field">
           <div class="field-row">
-            <span class="field-label">Spring Recoil Damping</span>
+            <span class="field-label">{{ t("module.recoilDamp") }}</span>
             <ValStepper
               :model-value="Math.round(activeMod.spring_recoil_damping * 100)"
               :min="70"
@@ -1044,7 +1047,7 @@ const recommendedPresetLabel = computed(() => {
 
         <div class="field">
           <div class="field-row">
-            <span class="field-label">Thermal Center Drift</span>
+            <span class="field-label">{{ t("module.thermalDrift") }}</span>
             <ValStepper
               :model-value="Math.round(activeMod.drift_track_lsb * 100)"
               :min="0"
@@ -1156,7 +1159,7 @@ const recommendedPresetLabel = computed(() => {
 
           <div class="field" v-if="!activeTrigHw.snap_binary && activeTrigHw.kind !== 'raw_bypass'">
             <div class="field-row">
-              <span class="field-label">Linearity Bias</span>
+              <span class="field-label">{{ t("module.linearityBias") }}</span>
               <ValStepper
                 :model-value="Math.round(activeTrigHw.linearity_bias * 100)"
                 :min="-25"
@@ -1180,7 +1183,7 @@ const recommendedPresetLabel = computed(() => {
 
           <div class="field" v-if="!activeTrigHw.snap_binary && activeTrigHw.kind !== 'raw_bypass'">
             <div class="field-row">
-              <span class="field-label">Gear Stiction Lift</span>
+              <span class="field-label">{{ t("module.trigStiction") }}</span>
               <ValStepper
                 :model-value="Math.round(activeTrigHw.micro_stiction_comp * 100)"
                 :min="0"
@@ -1204,7 +1207,7 @@ const recommendedPresetLabel = computed(() => {
 
           <div class="field" v-if="activeTrigHw.kind !== 'raw_bypass'">
             <div class="field-row">
-              <span class="field-label">Wiper Noise Guard</span>
+              <span class="field-label">{{ t("module.trigNoise") }}</span>
               <ValStepper
                 :model-value="Math.round(activeTrigHw.idle_noise_lsb * 100)"
                 :min="0"
@@ -1228,7 +1231,7 @@ const recommendedPresetLabel = computed(() => {
 
           <div class="field" v-if="!activeTrigHw.snap_binary && activeTrigHw.kind !== 'raw_bypass'">
             <div class="field-row">
-              <span class="field-label">ZOH Phase Lead (Pull)</span>
+              <span class="field-label">{{ t("module.trigLead") }}</span>
               <ValStepper
                 :model-value="Math.round(activeTrigHw.phase_lag_comp_ms * 100)"
                 :min="0"
@@ -1252,7 +1255,7 @@ const recommendedPresetLabel = computed(() => {
 
           <div class="field" v-if="activeTrigHw.kind !== 'raw_bypass'">
             <div class="field-row">
-              <span class="field-label">Spray Anti-Drop Hold</span>
+              <span class="field-label">{{ t("module.trigHold") }}</span>
               <ValStepper
                 :model-value="Math.round(activeTrigHw.spray_hold_ms * 10)"
                 :min="0"
@@ -1276,7 +1279,7 @@ const recommendedPresetLabel = computed(() => {
 
           <div class="field" v-if="activeTrigHw.kind !== 'raw_bypass'">
             <div class="field-row">
-              <span class="field-label">Bounce Guard (Release)</span>
+              <span class="field-label">{{ t("module.trigBounce") }}</span>
               <ValStepper
                 :model-value="Math.round(activeTrigHw.post_release_chatter_ms * 10)"
                 :min="0"
@@ -1342,7 +1345,7 @@ const recommendedPresetLabel = computed(() => {
           </div>
           <div class="field">
             <div class="field-row">
-              <span class="field-label">R3 Slip Guard (Aim Thumb)</span>
+              <span class="field-label">{{ t("module.r3Guard") }}</span>
               <ValStepper
                 :model-value="Math.round(localSwitches.r3_press_guard_ms)"
                 :min="0"
@@ -1365,7 +1368,7 @@ const recommendedPresetLabel = computed(() => {
           </div>
           <div class="field">
             <div class="field-row">
-              <span class="field-label">L3 Slip Guard (Strafe Thumb)</span>
+              <span class="field-label">{{ t("module.l3Guard") }}</span>
               <ValStepper
                 :model-value="Math.round(localSwitches.l3_press_guard_ms)"
                 :min="0"
@@ -1447,7 +1450,7 @@ const recommendedPresetLabel = computed(() => {
 
           <div class="field">
             <div class="field-row">
-              <span class="field-label">Anti-Drop Release Hold</span>
+              <span class="field-label">{{ t("module.swHold") }}</span>
               <ValStepper
                 :model-value="Math.round(activeSwitchGroupCfg.release_hold_ms * 10)"
                 :min="0"
@@ -1471,7 +1474,7 @@ const recommendedPresetLabel = computed(() => {
 
           <div class="field">
             <div class="field-row">
-              <span class="field-label">Post-Release Chatter Block</span>
+              <span class="field-label">{{ t("module.swChatter") }}</span>
               <ValStepper
                 :model-value="Math.round(activeSwitchGroupCfg.chatter_guard_ms * 10)"
                 :min="0"
@@ -1529,7 +1532,7 @@ const recommendedPresetLabel = computed(() => {
       <div class="mod-scope-card">
         <div class="mod-scope-head">
           <div>
-            <div class="card-title">Sensor Transfer &amp; Diagonal Balance</div>
+            <div class="card-title">{{ t("module.transferTitle") }}</div>
             <div class="mod-sub">
               Pre-curve hardware equalization before your game curve &amp; RC filters run
             </div>
@@ -1679,7 +1682,7 @@ const recommendedPresetLabel = computed(() => {
       <div class="mod-probe-card" :class="{ 'is-running': probeRunning }">
         <div class="mod-probe-head">
           <div>
-            <div class="card-title">3-Step Module Auto-Detector</div>
+            <div class="card-title">{{ t("module.probeTitle") }}</div>
             <div class="mod-sub">
               {{ t("hw.probeDesc") }}
             </div>
@@ -1702,7 +1705,7 @@ const recommendedPresetLabel = computed(() => {
               :disabled="!telemetry?.connected"
               @click="emit('start-probe', selectedSide)"
             >
-              Start Auto-Detect ({{ selectedSide === "right" ? "Right Stick" : "Left Stick" }})
+              {{ t("module.startProbe") }} ({{ selectedSide === "right" ? t("nav.rightStick") : t("nav.leftStick") }})
             </button>
             <span v-if="!telemetry?.connected" class="mod-sub">
               {{ t("hw.probeConnectHint") }}
@@ -1851,7 +1854,7 @@ const recommendedPresetLabel = computed(() => {
         <div class="mod-scope-card">
           <div class="mod-scope-head">
             <div>
-              <div class="card-title">Trigger Sensor Transfer &amp; Pull Response</div>
+              <div class="card-title">{{ t("module.trigTransferTitle") }}</div>
               <div class="mod-sub">
                 Upstream potentiometer / Hall / mouse-click equalization preserving profile Hair Trigger curves
               </div>
@@ -1922,7 +1925,7 @@ const recommendedPresetLabel = computed(() => {
         <div class="mod-scope-card">
           <div class="mod-scope-head">
             <div>
-              <div class="card-title">12-Channel Hardware Switch Monitor</div>
+              <div class="card-title">{{ t("module.switchMonitorTitle") }}</div>
               <div class="mod-sub">
                 Live comparison between Raw USB HID switches and Clean Virtual DS4 Output (0 ms rising edge on all action buttons)
               </div>

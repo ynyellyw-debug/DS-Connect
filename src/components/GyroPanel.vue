@@ -302,7 +302,7 @@ const routeLabel = computed(() => {
 
         <div class="field">
           <div class="field-row">
-            <span class="field-label">Horizontal Sens (X)</span>
+            <span class="field-label">{{ t("gyro.sensX") }}</span>
             <ValStepper
               :model-value="gyroConfig.sens_x"
               :min="0.1"
@@ -326,7 +326,7 @@ const routeLabel = computed(() => {
 
         <div class="field">
           <div class="field-row">
-            <span class="field-label">Vertical Sens (Y)</span>
+            <span class="field-label">{{ t("gyro.sensY") }}</span>
             <ValStepper
               :model-value="gyroConfig.sens_y"
               :min="0.1"
@@ -350,7 +350,7 @@ const routeLabel = computed(() => {
 
         <div class="field">
           <div class="field-row">
-            <span class="field-label">Anti-Tremor Tightening</span>
+            <span class="field-label">{{ t("gyro.tightening") }}</span>
             <ValStepper
               :model-value="gyroConfig.tightening_dps"
               :min="0.0"
@@ -374,7 +374,7 @@ const routeLabel = computed(() => {
 
         <div class="field">
           <div class="field-row">
-            <span class="field-label">Smoothing (0ms = Raw Zero-Lag)</span>
+            <span class="field-label">{{ t("gyro.smoothing") }}</span>
             <ValStepper
               :model-value="gyroConfig.smoothing_ms"
               :min="0.0"
@@ -398,7 +398,7 @@ const routeLabel = computed(() => {
 
         <div class="field">
           <div class="field-row">
-            <span class="field-label">Flick Acceleration Gain</span>
+            <span class="field-label">{{ t("gyro.flickAccel") }}</span>
             <ValStepper
               :model-value="gyroConfig.accel_curve"
               :min="0.0"
@@ -429,7 +429,7 @@ const routeLabel = computed(() => {
         </div>
         <div class="field">
           <div class="field-row">
-            <span class="field-label">Full-Deflect Rate (100%)</span>
+            <span class="field-label">{{ t("gyro.deflectRate") }}</span>
             <ValStepper
               :model-value="gyroConfig.stick_max_dps"
               :min="30"
@@ -453,7 +453,7 @@ const routeLabel = computed(() => {
 
         <div class="field">
           <div class="field-row">
-            <span class="field-label">Radial Anti-DZ Floor</span>
+            <span class="field-label">{{ t("gyro.antiDzFloor") }}</span>
             <ValStepper
               :model-value="Math.round(gyroConfig.stick_anti_deadzone * 100)"
               :min="0"
@@ -477,7 +477,7 @@ const routeLabel = computed(() => {
 
         <div class="field">
           <div class="field-row">
-            <span class="field-label">Stick Curve Power</span>
+            <span class="field-label">{{ t("gyro.curvePower") }}</span>
             <ValStepper
               :model-value="gyroConfig.stick_curve_power"
               :min="0.5"
@@ -527,7 +527,7 @@ const routeLabel = computed(() => {
         </div>
         <div class="field">
           <div class="field-row">
-            <span class="field-label">Raw Counts / Deg</span>
+            <span class="field-label">{{ t("gyro.rawCounts") }}</span>
             <ValStepper
               :model-value="gyroConfig.mouse_counts_per_deg"
               :min="1.0"
@@ -551,7 +551,7 @@ const routeLabel = computed(() => {
 
         <div class="field">
           <div class="field-row">
-            <span class="field-label">ADS FOV Scale</span>
+            <span class="field-label">{{ t("gyro.adsScale") }}</span>
             <ValStepper
               :model-value="gyroConfig.mouse_fov_scale"
               :min="0.3"

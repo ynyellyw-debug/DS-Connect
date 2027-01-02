@@ -127,11 +127,13 @@ test("primary templates use t() instead of leftover hardcoded Indonesian UI stri
     path.join(root, "components", "StickAnglePanel.vue"),
     path.join(root, "components", "AnalogModulePanel.vue"),
   ];
-  const forbidden = /(untuk ubah|Standar DS5 Paling Ringan|Kuantisasi zona presisi|Samakan modul Left Stick|Buka Radial & 8-Direction Bit Zones)/i;
+  const forbidden = /(untuk ubah|Standar DS5 Paling Ringan|Kuantisasi zona presisi|Samakan modul Left Stick|Buka Radial & 8-Direction Bit Zones|Deadzone Range|Anti-Deadzone Boost|Response Curve|Micro-Tremor Anti-Jitter|Trigger Firing Presets|Bumper Firing Presets|3-Step Module Auto-Detector|Hardware Layer Target|Opsi 1 · Non-Destructive|Sensor Transfer &amp; Diagonal Balance|Horizontal Sens \(X\))/;
   for (const f of files) {
-    const src = fs.readFileSync(f, "utf8");
+    const raw = fs.readFileSync(f, "utf8");
+    const src = raw.replace(/<!--[\s\S]*?-->/g, "");
     assert.equal(forbidden.test(src), false, `leftover hardcoded string found in ${path.basename(f)}`);
   }
+  assert.ok(fs.readFileSync(path.join(root, "components", "GyroPanel.vue"), "utf8").includes("t("));
   assert.ok(fs.readFileSync(path.join(root, "components", "DualSenseHeroStage.vue"), "utf8").includes("t("));
   assert.ok(fs.readFileSync(path.join(root, "components", "HomeOverviewPanel.vue"), "utf8").includes("t("));
 });

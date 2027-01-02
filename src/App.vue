@@ -2392,7 +2392,7 @@ onUnmounted(() => {
         <section class="strip">
           <div class="ctrl-card">
             <div class="card-title">
-              <span>Deadzone Range</span>
+              <span>{{ t("stick.deadzoneRange") }}</span>
               <span class="field-val">
                 {{ Math.round(activeStick.deadzone.inner * 100) }}% — {{ Math.round(activeStick.deadzone.outer * 100) }}%
               </span>
@@ -2400,8 +2400,8 @@ onUnmounted(() => {
             <DualRangeSlider
               :min-val="activeStick.deadzone.inner"
               :max-val="activeStick.deadzone.outer"
-              min-label="Inner"
-              max-label="Outer"
+              :min-label="t('stick.inner')"
+              :max-label="t('stick.outer')"
               @update:min-val="(v) => { activeStick!.deadzone.inner = v; syncStickConfig(false); }"
               @update:max-val="(v) => { activeStick!.deadzone.outer = v; syncStickConfig(false); }"
               @commit="syncStickConfig(true)"
@@ -2413,7 +2413,7 @@ onUnmounted(() => {
 
           <div class="ctrl-card">
             <div class="card-title">
-              <span>Anti-Deadzone Boost</span>
+              <span>{{ t("stick.antiDeadzone") }}</span>
               <span class="field-val">
                 {{ Math.round(activeStick.deadzone.anti_inner * 100) }}% — {{ Math.round(activeStick.deadzone.anti_outer * 100) }}%
               </span>
@@ -2421,8 +2421,8 @@ onUnmounted(() => {
             <DualRangeSlider
               :min-val="activeStick.deadzone.anti_inner"
               :max-val="activeStick.deadzone.anti_outer"
-              min-label="Floor"
-              max-label="Ceiling"
+              :min-label="t('stick.floor')"
+              :max-label="t('stick.ceiling')"
               @update:min-val="(v) => { activeStick!.deadzone.anti_inner = v; syncStickConfig(false); }"
               @update:max-val="(v) => { activeStick!.deadzone.anti_outer = v; syncStickConfig(false); }"
               @commit="syncStickConfig(true)"
@@ -2431,7 +2431,7 @@ onUnmounted(() => {
 
           <div class="ctrl-card">
             <div class="card-title">
-              <span>Response Curve</span>
+              <span>{{ t("stick.responseCurve") }}</span>
               <span class="field-val">{{ activeStick.curve_mode.type }}</span>
             </div>
             <div class="curve-cards">
@@ -2443,7 +2443,7 @@ onUnmounted(() => {
                 <svg viewBox="0 0 28 28" width="18" height="18">
                   <line x1="4" y1="24" x2="24" y2="4" stroke="currentColor" stroke-width="2.2" />
                 </svg>
-                <span>Linear</span>
+                <span>{{ t("stick.curveLinear") }}</span>
               </button>
               <button
                 class="curve-card"
@@ -2453,7 +2453,7 @@ onUnmounted(() => {
                 <svg viewBox="0 0 28 28" width="18" height="18">
                   <path d="M4 24 Q 18 22, 24 4" fill="none" stroke="currentColor" stroke-width="2.2" />
                 </svg>
-                <span>Precision</span>
+                <span>{{ t("stick.curveConcave") }}</span>
               </button>
               <button
                 class="curve-card"
@@ -2463,7 +2463,7 @@ onUnmounted(() => {
                 <svg viewBox="0 0 28 28" width="18" height="18">
                   <path d="M4 24 Q 10 6, 24 4" fill="none" stroke="currentColor" stroke-width="2.2" />
                 </svg>
-                <span>Fast</span>
+                <span>{{ t("stick.curveConvex") }}</span>
               </button>
               <button
                 class="curve-card"
@@ -2475,13 +2475,13 @@ onUnmounted(() => {
                   <circle cx="10" cy="19" r="2" fill="currentColor" />
                   <circle cx="18" cy="9" r="2" fill="currentColor" />
                 </svg>
-                <span>Custom</span>
+                <span>{{ t("stick.curveCustom") }}</span>
               </button>
             </div>
             <div v-if="activeStick.curve_mode.type !== 'linear'" class="field">
               <div class="field-row">
                 <span class="field-label">
-                  {{ activeStick.curve_mode.type === "custom" ? "Smoothness (Linear → PCHIP)" : "Curvature" }}
+                  {{ activeStick.curve_mode.type === "custom" ? t("stick.smoothness") : t("stick.curvature") }}
                 </span>
                 <ValStepper
                   :model-value="currentCurvaturePct"
@@ -2507,14 +2507,14 @@ onUnmounted(() => {
 
           <div class="ctrl-card">
             <div class="card-title">
-              <span>Axis Ratio &amp; Stabilization</span>
+              <span>{{ t("stick.axisRatio") }}</span>
               <span class="field-val">
                 X {{ Math.round(activeStick.x_scale * 100) }}% · Y {{ Math.round(activeStick.y_scale * 100) }}%
               </span>
             </div>
             <div class="field">
               <div class="field-row">
-                <span class="field-label">Micro-Tremor Anti-Jitter</span>
+                <span class="field-label">{{ t("stick.antiJitter") }}</span>
                 <ValStepper
                   :model-value="activeStick.anti_jitter"
                   :min="0"
@@ -2537,7 +2537,7 @@ onUnmounted(() => {
             </div>
             <div class="field">
               <div class="field-row">
-                <span class="field-label">Horizontal Gain (X)</span>
+                <span class="field-label">{{ t("stick.gainX") }}</span>
                 <ValStepper
                   :model-value="activeStick.x_scale"
                   :min="0.5"
@@ -2560,7 +2560,7 @@ onUnmounted(() => {
             </div>
             <div class="field">
               <div class="field-row">
-                <span class="field-label">Vertical Recoil Gain (Y)</span>
+                <span class="field-label">{{ t("stick.gainY") }}</span>
                 <ValStepper
                   :model-value="activeStick.y_scale"
                   :min="0.5"
@@ -2584,7 +2584,7 @@ onUnmounted(() => {
             <div class="field" v-if="activeSide === 'right'">
               <div class="field-row">
                 <span class="field-label" title="Rotational AA micro-engagement & sub-LSB continuous tracking while ADS/firing (0% = off)">
-                  Aim Assist Lock
+                  {{ t("stick.aaBoost") }}
                 </span>
                 <ValStepper
                   :model-value="activeStick.aa_boost ?? 0"
@@ -2610,13 +2610,13 @@ onUnmounted(() => {
 
           <div class="ctrl-card">
             <div class="card-title">
-              <span>Geometry &amp; Centering</span>
+              <span>{{ t("stick.geometryCentering") }}</span>
               <button
                 class="btn"
                 :class="{ 'just-applied': appliedFlashKey === 'zero-center' }"
                 @click="calibrateCenter"
               >
-                {{ appliedFlashKey === "zero-center" ? "✓ Centered" : "Zero Center" }}
+                {{ appliedFlashKey === "zero-center" ? `✓ ${t('stick.zeroCenter')}` : t("stick.zeroCenter") }}
               </button>
             </div>
             <div class="seg-group">
@@ -2625,14 +2625,14 @@ onUnmounted(() => {
                 :class="{ active: activeStick.shaping === 'circular' }"
                 @click="activeStick.shaping = 'circular'; syncStickConfig(true); notifyApplied('Geometry: Circle Boundary')"
               >
-                Circle Boundary
+                {{ t("stick.circleBoundary") }}
               </button>
               <button
                 class="seg-btn"
                 :class="{ active: activeStick.shaping === 'raw_square' }"
                 @click="activeStick.shaping = 'raw_square'; syncStickConfig(true); notifyApplied('Geometry: Raw Square')"
               >
-                Raw Square
+                {{ t("stick.rawSquare") }}
               </button>
             </div>
             <div class="seg-group">
@@ -2641,20 +2641,20 @@ onUnmounted(() => {
                 :class="{ active: activeStick.deadzone.mode === 'radial' }"
                 @click="activeStick.deadzone.mode = 'radial'; syncStickConfig(true); notifyApplied('Deadzone Mode: Radial')"
               >
-                Radial DZ
+                {{ t("stick.radialDz") }}
               </button>
               <button
                 class="seg-btn"
                 :class="{ active: activeStick.deadzone.mode === 'axial' }"
                 @click="activeStick.deadzone.mode = 'axial'; syncStickConfig(true); notifyApplied('Deadzone Mode: Axial')"
               >
-                Axial DZ
+                {{ t("stick.axialDz") }}
               </button>
             </div>
             <div class="field">
               <div class="field-row">
                 <span class="field-label">
-                  Resolution / Bit
+                  {{ t("stick.resolutionBit") }}
                   <button
                     v-if="activeStick.bit_zones?.enabled"
                     type="button"
@@ -2673,7 +2673,7 @@ onUnmounted(() => {
                     :title="t('stick.virtual16Tip')"
                     @click="openSettingsTarget('sticks')"
                   >
-                    Virtual 16-Bit (8K ON)
+                    Virtual 16-Bit (8K)
                   </button>
                   <button
                     v-if="!activeStick.bit_zones?.enabled"
@@ -2683,7 +2683,7 @@ onUnmounted(() => {
                     :title="t('stick.bzOpenTip')"
                     @click="stickSection = 'bitzones'"
                   >
-                    Bit Zones →
+                    {{ t("stickTab.bitzones") }} →
                   </button>
                 </span>
                 <ValStepper
@@ -2717,11 +2717,11 @@ onUnmounted(() => {
               <div style="display: flex; gap: 12px">
                 <label class="checkbox-row">
                   <input type="checkbox" v-model="activeStick.invert_x" @change="syncStickConfig(true)" />
-                  <span>Inv X</span>
+                  <span>{{ t("stick.invX") }}</span>
                 </label>
                 <label class="checkbox-row">
                   <input type="checkbox" v-model="activeStick.invert_y" @change="syncStickConfig(true)" />
-                  <span>Inv Y</span>
+                  <span>{{ t("stick.invY") }}</span>
                 </label>
               </div>
             </div>
@@ -2730,7 +2730,7 @@ onUnmounted(() => {
           <!-- GAMESIR-STYLE POINT ADJUSTMENT (NO-RECOIL & PERMANENT AA LOCK) -->
           <div class="ctrl-card">
             <div class="card-title" style="flex-wrap: nowrap">
-              <span style="white-space: nowrap">Point Adjustment</span>
+              <span style="white-space: nowrap">{{ t("stick.pointAdj") }}</span>
               <div style="display: flex; gap: 8px; align-items: center; flex-shrink: 0">
                 <label class="checkbox-row" style="font-size: 11px">
                   <input
@@ -2738,7 +2738,7 @@ onUnmounted(() => {
                     :checked="pointAdj().enabled"
                     @change="pointAdj().enabled = ($event.target as HTMLInputElement).checked; syncStickConfig(true)"
                   />
-                  <span>Active</span>
+                  <span>{{ t("stick.active") }}</span>
                 </label>
                 <button
                   class="btn"
@@ -2746,7 +2746,7 @@ onUnmounted(() => {
                   style="padding: 3px 8px; font-size: 11px"
                   @click="resetPointAdj"
                 >
-                  {{ appliedFlashKey === "point-reset" ? "✓ Reset 0%" : "Reset 0%" }}
+                  {{ appliedFlashKey === "point-reset" ? `✓ ${t('stick.reset0')}` : t("stick.reset0") }}
                 </button>
               </div>
             </div>
@@ -2779,27 +2779,27 @@ onUnmounted(() => {
               <div style="flex: 1; display: flex; flex-direction: column; gap: 5px; min-width: 0">
                 <div class="field-row" style="font-size: 11px; flex-wrap: nowrap">
                   <span class="field-label" style="white-space: nowrap">
-                    Raw Bias
+                    {{ t("stick.rawBias") }}
                     <span
                       v-if="pointAdj().enabled && !pointAdjEngagedNow"
                       style="color: var(--muted); margin-left: 3px"
                     >
-                      (Standby)
+                      ({{ t("stick.standby") }})
                     </span>
                     <span
                       v-else-if="pointAdjEngagedNow"
                       style="color: var(--ok); margin-left: 3px"
                     >
-                      (Live)
+                      ({{ t("stick.liveTag") }})
                     </span>
                   </span>
-                  <span class="field-val" style="color: var(--ice); white-space: nowrap">
+                  <span class="field-val" style="white-space: nowrap">
                     {{ formatPointPct(pointAdj().x_offset, "R", "L") }} · {{ formatPointPct(pointAdj().y_offset, "Down", "Up") }}
                   </span>
                 </div>
                 <div class="field">
                   <div class="field-row" style="font-size: 11px">
-                    <span class="field-label">Y Pull (↑ / ↓)</span>
+                    <span class="field-label">{{ t("stick.yPull") }}</span>
                     <ValStepper
                       :model-value="pointAdj().y_offset"
                       :min="-0.2"
@@ -2822,7 +2822,7 @@ onUnmounted(() => {
                 </div>
                 <div class="field">
                   <div class="field-row" style="font-size: 11px">
-                    <span class="field-label">X Offset (← / →)</span>
+                    <span class="field-label">{{ t("stick.xOffset") }}</span>
                     <ValStepper
                       :model-value="pointAdj().x_offset"
                       :min="-0.2"
@@ -3166,14 +3166,14 @@ onUnmounted(() => {
       <div class="bench-workspace wide" v-else-if="activeTab === 'sticks' && stickSection === 'calibration'" key="sticks-cal">
         <section class="oled-stage" style="display: flex; flex-direction: column; gap: 12px; overflow-y: auto">
           <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; border-bottom: 1px solid var(--line); padding-bottom: 10px">
-            <span class="field-label">Active Sensor Layer: <strong style="color: var(--text)">{{ moduleShortTagForSide('right') }} (R) · {{ moduleShortTagForSide('left') }} (L)</strong></span>
+            <span class="field-label">{{ t("stick.activeSensorLayer") }}: <strong style="color: var(--text)">{{ moduleShortTagForSide('right') }} (R) · {{ moduleShortTagForSide('left') }} (L)</strong></span>
             <button
               type="button"
               class="pill info"
               style="cursor: pointer"
               @click="openSettingsTarget('sticks')"
             >
-              Configure Analog Module ({{ modulesNavTag }}) →
+              {{ t("stick.configModule") }} ({{ modulesNavTag }}) →
             </button>
           </div>
           <StickCalibrationPanel
@@ -3203,7 +3203,7 @@ onUnmounted(() => {
         <section class="strip">
           <div class="ctrl-card">
             <div class="card-title">
-              <span>Trigger Deadzone</span>
+              <span>{{ t("trig.deadzone") }}</span>
               <span class="field-val">
                 {{ Math.round(activeTrigger.deadzone.inner * 100) }}% — {{ Math.round(activeTrigger.deadzone.outer * 100) }}%
               </span>
@@ -3211,8 +3211,8 @@ onUnmounted(() => {
             <DualRangeSlider
               :min-val="activeTrigger.deadzone.inner"
               :max-val="activeTrigger.deadzone.outer"
-              min-label="Initial"
-              max-label="Max"
+              :min-label="t('range.initial')"
+              :max-label="t('range.max')"
               @update:min-val="(v) => { activeTrigger!.deadzone.inner = v; syncTriggerConfig(false); }"
               @update:max-val="(v) => { activeTrigger!.deadzone.outer = v; syncTriggerConfig(false); }"
               @commit="syncTriggerConfig(true)"
@@ -3220,12 +3220,12 @@ onUnmounted(() => {
           </div>
 
           <div class="ctrl-card">
-            <div class="card-title">Trigger Anti-Deadzone</div>
+            <div class="card-title">{{ t("trig.antiDeadzone") }}</div>
             <DualRangeSlider
               :min-val="activeTrigger.deadzone.anti_inner"
               :max-val="activeTrigger.deadzone.anti_outer"
-              min-label="Floor"
-              max-label="Ceiling"
+              :min-label="t('stick.floor')"
+              :max-label="t('stick.ceiling')"
               @update:min-val="(v) => { activeTrigger!.deadzone.anti_inner = v; syncTriggerConfig(false); }"
               @update:max-val="(v) => { activeTrigger!.deadzone.anti_outer = v; syncTriggerConfig(false); }"
               @commit="syncTriggerConfig(true)"
@@ -3233,7 +3233,7 @@ onUnmounted(() => {
           </div>
 
           <div class="ctrl-card">
-            <div class="card-title">Trigger Curve Adjustment</div>
+            <div class="card-title">{{ t("trig.curveTitle") }}</div>
             <div class="curve-cards">
               <button
                 class="curve-card"
@@ -3243,7 +3243,7 @@ onUnmounted(() => {
                 <svg viewBox="0 0 28 28" width="20" height="20">
                   <line x1="4" y1="24" x2="24" y2="4" stroke="currentColor" stroke-width="2.2" />
                 </svg>
-                <span>Linear</span>
+                <span>{{ t("stick.curveLinear") }}</span>
               </button>
               <button
                 class="curve-card"
@@ -3253,7 +3253,7 @@ onUnmounted(() => {
                 <svg viewBox="0 0 28 28" width="20" height="20">
                   <path d="M4 24 Q 18 22, 24 4" fill="none" stroke="currentColor" stroke-width="2.2" />
                 </svg>
-                <span>Smooth</span>
+                <span>{{ t("trig.curveSmooth") }}</span>
               </button>
               <button
                 class="curve-card"
@@ -3263,7 +3263,7 @@ onUnmounted(() => {
                 <svg viewBox="0 0 28 28" width="20" height="20">
                   <path d="M4 24 Q 10 6, 24 4" fill="none" stroke="currentColor" stroke-width="2.2" />
                 </svg>
-                <span>Fast</span>
+                <span>{{ t("stick.curveConvex") }}</span>
               </button>
               <button
                 class="curve-card"
@@ -3275,12 +3275,12 @@ onUnmounted(() => {
                   <circle cx="10" cy="19" r="2" fill="currentColor" />
                   <circle cx="18" cy="9" r="2" fill="currentColor" />
                 </svg>
-                <span>Custom</span>
+                <span>{{ t("stick.curveCustom") }}</span>
               </button>
             </div>
             <div v-if="activeTrigger.curve_mode.type !== 'linear'" class="field">
               <div class="field-row">
-                <span class="field-label">Curvature</span>
+                <span class="field-label">{{ t("stick.curvature") }}</span>
                 <ValStepper
                   :model-value="currentTriggerCurvaturePct"
                   :min="0"
@@ -3304,28 +3304,28 @@ onUnmounted(() => {
           </div>
 
           <div class="ctrl-card">
-            <div class="card-title">Hair Trigger Mode</div>
+            <div class="card-title">{{ t("trig.hairModeTitle") }}</div>
             <div class="seg-group" style="grid-template-columns: repeat(3, 1fr)">
               <button
                 class="seg-btn"
                 :class="{ active: activeTrigger.hair_mode === 'off' }"
                 @click="activeTrigger.hair_mode = 'off'; syncTriggerConfig(true); notifyApplied('Hair Trigger: Off')"
               >
-                Off
+                {{ t("trig.modeOff") }}
               </button>
               <button
                 class="seg-btn"
                 :class="{ active: activeTrigger.hair_mode === 'adaptive' }"
                 @click="activeTrigger.hair_mode = 'adaptive'; syncTriggerConfig(true); notifyApplied('Hair Trigger: Adaptive')"
               >
-                Adaptive
+                {{ t("trig.hairAdaptive") }}
               </button>
               <button
                 class="seg-btn"
                 :class="{ active: activeTrigger.hair_mode === 'fixed' }"
                 @click="activeTrigger.hair_mode = 'fixed'; syncTriggerConfig(true); notifyApplied('Hair Trigger: Fixed')"
               >
-                Fixed
+                {{ t("trig.hairFixed") }}
               </button>
             </div>
 
@@ -3333,7 +3333,7 @@ onUnmounted(() => {
               <div class="field">
                 <div class="field-row">
                   <span class="field-label">
-                    {{ activeTrigger.hair_mode === "fixed" ? "Initial (Start Actuation)" : "Actuation Point" }}
+                    {{ activeTrigger.hair_mode === "fixed" ? t("trig.startActuation") : t("trig.actuation") }}
                   </span>
                   <ValStepper
                     :model-value="activeTrigger.actuation_point"
@@ -3358,7 +3358,7 @@ onUnmounted(() => {
 
               <div v-if="activeTrigger.hair_mode === 'fixed'" class="field">
                 <div class="field-row">
-                  <span class="field-label">Max (Full 100% Stroke)</span>
+                  <span class="field-label">{{ t("trig.maxStroke") }}</span>
                   <ValStepper
                     :model-value="activeTrigger.fixed_max ?? activeTrigger.actuation_point"
                     :min="0.005"
@@ -3384,7 +3384,7 @@ onUnmounted(() => {
             <template v-if="activeTrigger.hair_mode === 'adaptive'">
               <div class="field">
                 <div class="field-row">
-                  <span class="field-label">Rapid Press Δ (Re-fire)</span>
+                  <span class="field-label">{{ t("trig.rapidPressField") }}</span>
                   <ValStepper
                     :model-value="activeTrigger.rapid_press_delta"
                     :min="0.01"
@@ -3407,7 +3407,7 @@ onUnmounted(() => {
               </div>
               <div class="field">
                 <div class="field-row">
-                  <span class="field-label">Rapid Release Δ (Reset)</span>
+                  <span class="field-label">{{ t("trig.rapidReleaseField") }}</span>
                   <ValStepper
                     :model-value="activeTrigger.rapid_release_delta"
                     :min="0.03"
@@ -3432,10 +3432,10 @@ onUnmounted(() => {
           </div>
 
           <div class="ctrl-card">
-            <div class="card-title">Anti-Drop Spray &amp; Tap Stabilizer</div>
+            <div class="card-title">{{ t("trig.stabilizerTitle") }}</div>
             <div class="field">
               <div class="field-row">
-                <span class="field-label">Min Firing Pulse (Tap Hold)</span>
+                <span class="field-label">{{ t("trig.minPulseField") }}</span>
                 <ValStepper
                   :model-value="Math.round(activeTrigger.min_pulse_ms ?? 0)"
                   :min="0"
@@ -3458,7 +3458,7 @@ onUnmounted(() => {
             </div>
             <div class="field">
               <div class="field-row">
-                <span class="field-label">Spray Release Hold</span>
+                <span class="field-label">{{ t("trig.sprayHoldField") }}</span>
                 <ValStepper
                   :model-value="Math.round(activeTrigger.release_hold_ms ?? 0)"
                   :min="0"
@@ -3481,7 +3481,7 @@ onUnmounted(() => {
             </div>
             <div class="field">
               <div class="field-row">
-                <span class="field-label">Release Hysteresis</span>
+                <span class="field-label">{{ t("trig.hysteresisField") }}</span>
                 <ValStepper
                   :model-value="activeTrigger.hysteresis ?? 0.005"
                   :min="0"
@@ -3569,7 +3569,7 @@ onUnmounted(() => {
           </div>
 
           <div class="preset-bar">
-            <span class="field-label" style="font-weight: 600">Trigger Firing Presets</span>
+            <span class="field-label" style="font-weight: 600">{{ t("trig.presetsTitle") }}</span>
             <div class="preset-chips">
               <button class="btn" :class="{ 'btn-primary': !profile.right_trigger.turbo_enabled, 'just-applied': appliedFlashKey === 'trigger-preset:feather_stock' }" @click="applyTriggerPreset('feather_stock')">Feather Stock DS5 (0.8%)</button>
               <button class="btn" :class="{ 'just-applied': appliedFlashKey === 'trigger-preset:feather_short' }" @click="applyTriggerPreset('feather_short')">Short-Stroke (1–12%)</button>
@@ -3596,7 +3596,7 @@ onUnmounted(() => {
       <div class="bench-workspace wide" v-else-if="activeTab === 'bumpers'" key="bumpers">
         <section class="oled-stage">
           <div class="preset-bar" style="padding-top: 0; border-top: none; padding-bottom: 8px; border-bottom: 1px solid var(--line)">
-            <span class="field-label" style="font-weight: 600">Bumper Firing Presets</span>
+            <span class="field-label" style="font-weight: 600">{{ t("bump.presetsTitle") }}</span>
             <button
               type="button"
               class="pill info"

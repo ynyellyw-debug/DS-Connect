@@ -170,7 +170,7 @@ const motionModes: Array<{ id: MotionMode; label: string }> = [
         <div class="studio-head-actions">
           <label class="checkbox-row" style="font-size: 11.5px; white-space: nowrap">
             <input type="checkbox" v-model="lockLayout" />
-            <span>Keep layout</span>
+            <span>{{ t("studio.keepLayout") }}</span>
           </label>
           <button
             type="button"
@@ -224,7 +224,7 @@ const motionModes: Array<{ id: MotionMode; label: string }> = [
       <div class="studio-arch-grid">
         <div class="field">
           <div class="field-row">
-            <span class="field-label">Shell layout</span>
+            <span class="field-label">{{ t("studio.shellLayout") }}</span>
             <span class="mono muted-val">{{ prefs.layout }}</span>
           </div>
           <div class="seg-group seg-4" role="radiogroup" aria-label="Workspace layout">

@@ -642,7 +642,7 @@ const liveBitDepthLabel = computed(() => {
           </div>
           <div class="field" style="margin-top: 8px">
             <div class="field-row">
-              <span class="field-label">Combat Layer Blend</span>
+              <span class="field-label">{{ t("bitzone.combatBlend") }}</span>
               <ValStepper
                 :model-value="Math.round(localBz.combat_blend_ms)"
                 :min="0"
@@ -813,7 +813,7 @@ const liveBitDepthLabel = computed(() => {
 
           <div class="field">
             <div class="field-row">
-              <span class="field-label">Straight Corridor Width</span>
+              <span class="field-label">{{ t("bitzone.corridorWidth") }}</span>
               <ValStepper
                 :model-value="Math.round(activeLayer.straight_pct * 100)"
                 :min="0"
