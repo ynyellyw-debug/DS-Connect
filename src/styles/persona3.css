@@ -1,0 +1,731 @@
+/* Persona 3 Reload — Hydro-Kinetic Shard & Midnight Abyss Theme
+   Strictly isolated under :root[data-theme="persona3"] so all sibling themes
+   and src/styles.css invariants remain 100% untouched. */
+
+:root[data-theme="persona3"] {
+  --p3-cyan: var(--coral);
+  --p3-navy: #061124;
+  --p3-navy-deep: #040c1b;
+  --p3-slate: #0b1b36;
+  --p3-cobalt: #004e98;
+  --p3-magenta: #ff477e;
+  --p3-crimson-pill: #d91b4c;
+  --p3-paper: #ffffff;
+  --p3-gold: #f0c420;
+  --p3-shadow-shard: 4px 4px 0 #004e98;
+  --p3-shadow-accent: 4px 4px 0 var(--p3-cyan);
+  --p3-modal-shadow: 7px 7px 0 #004e98;
+  --p3-display: "Chakra Petch", "Geist Variable", sans-serif;
+}
+
+/* Honor Corner Scale controls in ThemeStudioPanel over inline root styles */
+:root[data-theme="persona3"][data-radius="sharp"] {
+  --radius-frame: 1px !important;
+  --radius-card: 1px !important;
+  --radius-ctrl: 0px !important;
+}
+
+:root[data-theme="persona3"][data-radius="precision"] {
+  --radius-frame: 5px !important;
+  --radius-card: 3px !important;
+  --radius-ctrl: 2px !important;
+}
+
+:root[data-theme="persona3"][data-radius="soft"] {
+  --radius-frame: 9px !important;
+  --radius-card: 6px !important;
+  --radius-ctrl: 3px !important;
+}
+
+/* Honor Panel Material controls cleanly without blurring GPU render targets */
+:root[data-theme="persona3"][data-surface="matte"] {
+  --p3-shadow-shard: none;
+  --p3-shadow-accent: none;
+  --p3-modal-shadow: none;
+}
+
+:root[data-theme="persona3"][data-surface="glass"] {
+  --panel: rgba(11, 27, 54, 0.88) !important;
+  --panel-2: rgba(16, 40, 77, 0.90) !important;
+  --well: rgba(4, 12, 27, 0.84) !important;
+}
+
+:root[data-theme="persona3"][data-surface="glass"] :is(.topbar-shell, .bench, .oled-stage, .strip, .pawon-backdrop) {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+/* Multilingual Typography Guardrails (EN / ID / JA / Mono) */
+:root[data-theme="persona3"] :is(.brand-title, .home-center-headline, .slot-id-label, .pawon-title, .studio-title, .wing-dz, .topbar-tab, .seg-btn, .btn, .card-title, .curve-title, .slot-game-title, .wing-title-btn, .curve-card, .topbar-chip, .theme-quick-btn) {
+  font-family: var(--p3-display);
+  letter-spacing: 0.02em;
+}
+
+:root[data-theme="persona3"] :is(.brand-title, .home-center-headline, .slot-id-label, .pawon-title, .studio-title, .wing-dz) {
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+:root[data-theme="persona3"][data-lang="ja"] {
+  --p3-display: "Noto Sans JP Variable", sans-serif;
+}
+
+:root[data-theme="persona3"][data-lang="ja"] :is(h1, h2, h3, .brand-title, .home-center-headline, .slot-id-label, .pawon-title, .studio-title, .wing-dz, .topbar-tab, .seg-btn, .btn, .card-title, .curve-title, .slot-game-title, .wing-title-btn, .curve-card) {
+  font-style: normal;
+  line-break: strict;
+  font-synthesis-weight: none;
+  text-shadow: none;
+  letter-spacing: 0;
+}
+
+:root[data-theme="persona3"][data-typo="mono"] :is(.brand-title, .home-center-headline, .slot-id-label, .pawon-title, .studio-title, .topbar-tab, .seg-btn, .btn, .card-title, .curve-title, .slot-game-title, .wing-title-btn, .curve-card) {
+  font-family: var(--mono);
+  letter-spacing: -0.01em;
+}
+
+/* Frame & Bench Overflow Protection */
+:root[data-theme="persona3"] .console-frame {
+  background-color: var(--p3-navy);
+}
+
+:root[data-theme="persona3"] .bench {
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+/* Topbar Shell & Diagonal Hydro Command Blades */
+:root[data-theme="persona3"] .topbar-shell {
+  background: linear-gradient(90deg, #040b18 0%, #071936 55%, #040b18 100%);
+  border-bottom: 2px solid var(--p3-cyan);
+  box-shadow: 0 2px 0 rgba(0, 229, 255, 0.24);
+  gap: 10px;
+}
+
+:root[data-theme="persona3"][data-layout="floating"] .topbar-shell,
+:root[data-theme="persona3"][data-layout="compact"] .topbar-shell {
+  border: 1.5px solid rgba(125, 211, 252, 0.72);
+  border-bottom: 2px solid var(--p3-cyan);
+  box-shadow: var(--p3-shadow-shard);
+}
+
+:root[data-theme="persona3"] .topbar-brand {
+  border-right: 2px solid rgba(0, 229, 255, 0.65);
+}
+
+:root[data-theme="persona3"] .brand-title {
+  color: var(--p3-paper);
+  text-transform: uppercase;
+  padding-left: 6px;
+  border-left: 3px solid var(--p3-cyan);
+}
+
+:root[data-theme="persona3"] .topbar-nav {
+  align-items: center;
+  gap: 4px;
+  padding: 4px 2px;
+}
+
+:root[data-theme="persona3"] .topbar-tab {
+  position: relative;
+  height: auto;
+  min-height: 30px;
+  padding: 4px 10px;
+  border-bottom: none;
+  border-radius: 0;
+  color: #cbe6ff;
+  background: rgba(0, 229, 255, 0.06);
+  font-size: 12px;
+  font-weight: 600;
+  clip-path: polygon(7px 0%, 100% 0%, calc(100% - 7px) 100%, 0% 100%);
+  transition: background-color var(--dur-fast) var(--ease-ui), color var(--dur-fast) var(--ease-ui), transform var(--dur-fast) var(--ease-ui);
+}
+
+:root[data-theme="persona3"] .topbar-tab:hover {
+  background: rgba(0, 229, 255, 0.24);
+  color: var(--p3-paper);
+  transform: translateY(-1px);
+}
+
+:root[data-theme="persona3"] .topbar-tab.active {
+  background: linear-gradient(90deg, var(--p3-cyan) 0, var(--p3-cyan) 5px, var(--p3-paper) 5px, var(--p3-paper) 100%);
+  color: var(--p3-navy-deep);
+  font-weight: 700;
+}
+
+:root[data-theme="persona3"] .topbar-tab.active::after {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-left: 5px;
+  background: var(--p3-crimson-pill);
+  flex-shrink: 0;
+  clip-path: polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%);
+}
+
+:root[data-theme="persona3"] .topbar-chip,
+:root[data-theme="persona3"] .theme-quick-btn {
+  background: var(--p3-slate);
+  border: 1.5px solid rgba(125, 211, 252, 0.72);
+  border-radius: var(--radius-ctrl);
+  color: var(--p3-paper);
+  box-shadow: 2px 2px 0 var(--p3-cobalt);
+  font-size: 11.5px;
+}
+
+:root[data-theme="persona3"] .topbar-chip:hover,
+:root[data-theme="persona3"] .theme-quick-btn:hover {
+  background: var(--p3-paper);
+  color: var(--p3-navy-deep);
+  border-color: var(--p3-cyan);
+}
+
+:root[data-theme="persona3"] .topbar-theme-chip {
+  background: var(--p3-cyan);
+  border-color: var(--p3-paper);
+  color: var(--p3-navy-deep);
+  font-weight: 700;
+  box-shadow: 2px 2px 0 var(--p3-cobalt);
+}
+
+:root[data-theme="persona3"] .topbar-theme-chip .theme-dot {
+  background: var(--p3-magenta) !important;
+  border: 1px solid var(--p3-navy-deep);
+}
+
+:root[data-theme="persona3"] .topbar-profile-chip {
+  max-width: 164px;
+}
+
+/* Outer Card Shards & Inner Hairline Dividers (No Nested Heavy Boxes) */
+:root[data-theme="persona3"] :is(.ctrl-card, .angle-box, .settings-card, .vis-stage, .curve-stage, .oled-stage) {
+  background-color: var(--panel);
+  border: 1.5px solid rgba(125, 211, 252, 0.58);
+  border-radius: var(--radius-card);
+  box-shadow: var(--p3-shadow-shard);
+}
+
+:root[data-theme="persona3"] .strip-block:not(:last-child) {
+  border-bottom-color: rgba(0, 229, 255, 0.24);
+  padding-bottom: 9px;
+}
+
+:root[data-theme="persona3"] :is(.telemetry-strip, .signal-summary) {
+  border-color: rgba(125, 211, 252, 0.28);
+}
+
+:root[data-theme="persona3"] :is(.tel-cell, .sig-card) {
+  border-right-color: rgba(125, 211, 252, 0.22);
+}
+
+:root[data-theme="persona3"] :is(.tel-cell:first-child, .sig-card:first-child) {
+  padding-left: 8px;
+}
+
+:root[data-theme="persona3"] .card-title {
+  color: var(--p3-paper);
+  font-size: 13px;
+  text-transform: uppercase;
+  padding-left: 7px;
+  border-left: 3px solid var(--p3-cyan);
+}
+
+:root[data-theme="persona3"] .seg-group {
+  background: var(--p3-navy-deep);
+  border: 1.5px solid rgba(125, 211, 252, 0.48);
+  border-radius: var(--radius-ctrl);
+}
+
+:root[data-theme="persona3"] .seg-btn {
+  border-radius: 0;
+  color: #cbe6ff;
+  font-size: 12px;
+}
+
+:root[data-theme="persona3"] .seg-btn:hover {
+  color: var(--p3-paper);
+  background: rgba(0, 229, 255, 0.20);
+}
+
+:root[data-theme="persona3"] .seg-btn.active {
+  background: var(--p3-paper);
+  color: var(--p3-navy-deep);
+  box-shadow: inset 0 -2px 0 var(--p3-magenta);
+  font-weight: 700;
+}
+
+:root[data-theme="persona3"] .btn {
+  background: var(--p3-slate);
+  border: 1.5px solid rgba(125, 211, 252, 0.72);
+  border-radius: var(--radius-ctrl);
+  color: var(--p3-paper);
+  box-shadow: 2px 2px 0 var(--p3-cobalt);
+}
+
+:root[data-theme="persona3"] .btn:hover:not(:disabled) {
+  background: var(--p3-paper);
+  color: var(--p3-navy-deep);
+  border-color: var(--p3-cyan);
+}
+
+:root[data-theme="persona3"] .btn-primary,
+:root[data-theme="persona3"] .btn-accent {
+  background: var(--p3-cyan);
+  border: 1.5px solid var(--p3-paper);
+  color: var(--p3-navy-deep);
+  font-weight: 700;
+  box-shadow: 3px 3px 0 var(--p3-cobalt);
+}
+
+:root[data-theme="persona3"] .btn-primary:hover:not(:disabled),
+:root[data-theme="persona3"] .btn-accent:hover:not(:disabled) {
+  background: var(--p3-paper);
+  color: var(--p3-navy-deep);
+  border-color: var(--p3-magenta);
+  box-shadow: 3px 3px 0 var(--p3-magenta);
+}
+
+:root[data-theme="persona3"] :is(.preset-chips .btn-primary, .btn.btn-selected) {
+  background: var(--p3-paper);
+  border-color: var(--p3-cyan);
+  color: var(--p3-navy-deep);
+  font-weight: 700;
+  box-shadow: inset 0 -2px 0 var(--p3-magenta), 2px 2px 0 var(--p3-cobalt);
+}
+
+:root[data-theme="persona3"] :is(.preset-chips .btn-primary, .btn.btn-selected):hover:not(:disabled) {
+  background: var(--p3-cyan);
+  border-color: var(--p3-paper);
+  color: var(--p3-navy-deep);
+}
+
+/* Home Stage: Tartarus Hydro Wings & Upright Aligned P1-P4 Shard Dock */
+:root[data-theme="persona3"] .home-shell {
+  padding: 2px 6px 6px;
+  overflow-x: hidden;
+}
+
+:root[data-theme="persona3"] .dot-scope-wing {
+  background: linear-gradient(160deg, rgba(0, 229, 255, 0.08) 0%, var(--panel) 55%);
+  border: 1.5px solid rgba(0, 229, 255, 0.65);
+  border-radius: var(--radius-card);
+  box-shadow: var(--p3-shadow-shard);
+}
+
+:root[data-theme="persona3"] .wing-title-btn {
+  padding: 4px 14px;
+  background: var(--p3-cyan);
+  color: var(--p3-navy-deep);
+  border-radius: 0;
+  transform: skewX(-12deg);
+  box-shadow: 2px 2px 0 var(--p3-cobalt);
+}
+
+:root[data-theme="persona3"] .wing-title-btn > span,
+:root[data-theme="persona3"] .wing-title-btn > svg {
+  transform: skewX(12deg);
+}
+
+:root[data-theme="persona3"] .wing-title-btn:hover {
+  background: var(--p3-paper);
+  color: var(--p3-navy-deep);
+  box-shadow: 2px 2px 0 var(--p3-magenta);
+}
+
+:root[data-theme="persona3"] .home-center-stage {
+  min-width: 0;
+  background: linear-gradient(155deg, rgba(0, 229, 255, 0.10) 0%, rgba(0, 102, 204, 0.06) 52%, transparent 100%);
+  border: 1.5px solid rgba(125, 211, 252, 0.36);
+  border-radius: var(--radius-card);
+}
+
+:root[data-theme="persona3"] .home-center-headline {
+  font-size: 20px;
+  color: var(--p3-paper);
+  padding-left: 9px;
+  border-left: 4px solid var(--p3-cyan);
+  text-transform: uppercase;
+}
+
+:root[data-theme="persona3"] .slots-grid-4 {
+  gap: 12px;
+  padding: 6px 4px 10px;
+}
+
+:root[data-theme="persona3"] .slot-card {
+  border-radius: var(--radius-card);
+  border: 1.5px solid rgba(125, 211, 252, 0.55);
+  background: var(--p3-slate);
+  box-shadow: var(--p3-shadow-shard);
+  transform: none;
+  transition: transform var(--dur-fast) var(--ease-ui), border-color var(--dur-fast) var(--ease-ui), box-shadow var(--dur-fast) var(--ease-ui);
+}
+
+:root[data-theme="persona3"] .slot-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--p3-cyan);
+  background: #0f254a;
+}
+
+:root[data-theme="persona3"] .slot-card.active {
+  transform: translateY(-2px);
+  border: 1.5px solid var(--p3-cyan);
+  background: linear-gradient(155deg, rgba(0, 229, 255, 0.15) 0%, var(--p3-slate) 55%);
+  box-shadow: var(--p3-shadow-accent);
+}
+
+:root[data-theme="persona3"] .slot-id-label {
+  display: inline-block;
+  padding: 1px 8px;
+  background: rgba(0, 229, 255, 0.18);
+  border: 1px solid var(--p3-cyan);
+  color: var(--p3-paper);
+  font-size: 13.5px;
+  transform: skewX(-10deg);
+}
+
+:root[data-theme="persona3"] .slot-card.active .slot-id-label {
+  background: var(--p3-cyan);
+  border-color: var(--p3-paper);
+  color: var(--p3-navy-deep);
+}
+
+:root[data-theme="persona3"] .slot-state-txt.on {
+  position: relative;
+  padding: 2px 8px 2px 17px;
+  background: var(--p3-crimson-pill);
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  color: var(--p3-paper);
+  font-family: var(--p3-display);
+  font-weight: 700;
+  font-size: 10.5px;
+  text-transform: uppercase;
+}
+
+:root[data-theme="persona3"] .slot-state-txt.on::before {
+  content: "";
+  position: absolute;
+  left: 6px;
+  top: 50%;
+  width: 7px;
+  height: 7px;
+  background: var(--p3-cyan);
+  transform: translateY(-50%);
+  clip-path: polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%);
+}
+
+:root[data-theme="persona3"] .slot-game-row {
+  border-radius: var(--radius-ctrl);
+  border: 1px solid rgba(125, 211, 252, 0.34);
+  background: var(--p3-navy-deep);
+}
+
+:root[data-theme="persona3"] .slot-game-row:hover,
+:root[data-theme="persona3"] .slot-game-row.current {
+  background: var(--p3-paper);
+  color: var(--p3-navy-deep);
+  border-color: var(--p3-cyan);
+}
+
+:root[data-theme="persona3"] .slot-game-row:hover .slot-game-title,
+:root[data-theme="persona3"] .slot-game-row.current .slot-game-title {
+  color: var(--p3-navy-deep);
+}
+
+:root[data-theme="persona3"] .slot-game-row.current .status-dot.ok {
+  background: #d91b4c;
+  box-shadow: 0 0 0 1px var(--p3-navy-deep);
+}
+
+:root[data-theme="persona3"] .slot-art-frame {
+  border-radius: var(--radius-ctrl);
+  border: 1px solid rgba(0, 229, 255, 0.55);
+}
+
+:root[data-theme="persona3"][data-lang="ja"] :is(.wing-title-btn, .wing-title-btn > span, .wing-title-btn > svg, .slot-id-label) {
+  transform: none;
+}
+
+/* Persona 3 Reload Calling & SYSTEM -> CONFIG Modal (ProfileSettingsModal.vue) */
+:root[data-theme="persona3"] .pawon-backdrop {
+  background-color: rgba(4, 10, 24, 0.86);
+  background-image:
+    linear-gradient(125deg, rgba(0, 229, 255, 0.08) 0%, transparent 40%, rgba(255, 71, 126, 0.06) 80%, transparent 100%),
+    radial-gradient(rgba(125, 211, 252, 0.12) 1px, transparent 1px);
+  background-size: 100% 100%, 12px 12px;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+:root[data-theme="persona3"] .pawon-modal {
+  background: var(--p3-navy);
+  border: 2px solid var(--p3-cyan);
+  border-radius: var(--radius-frame);
+  box-shadow: var(--p3-modal-shadow);
+}
+
+:root[data-theme="persona3"] .pawon-left {
+  background: var(--p3-slate);
+  border-right: 2px solid var(--p3-cyan);
+}
+
+:root[data-theme="persona3"] .pawon-art-banner {
+  border-radius: var(--radius-ctrl);
+  border: 1.5px solid var(--p3-paper);
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 10px), 10px 100%, 0 100%);
+}
+
+:root[data-theme="persona3"] :is(.pawon-float-pill, .monogram-chip) {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  background: rgba(4, 12, 27, 0.92);
+  border-color: var(--p3-cyan);
+}
+
+:root[data-theme="persona3"] .pawon-stat-cell {
+  background: var(--p3-navy-deep);
+  border: 1.5px solid rgba(125, 211, 252, 0.65);
+  border-radius: var(--radius-ctrl);
+  border-left: 3px solid var(--p3-cyan);
+}
+
+:root[data-theme="persona3"] .pawon-title {
+  text-transform: uppercase;
+  padding-left: 8px;
+  border-left: 4px solid var(--p3-cyan);
+}
+
+:root[data-theme="persona3"] .pawon-check-row {
+  background: #08162e;
+  border: 1.5px solid rgba(125, 211, 252, 0.48);
+  border-radius: var(--radius-ctrl);
+  color: #cbe6ff;
+  transition: background-color var(--dur-fast) var(--ease-ui), color var(--dur-fast) var(--ease-ui), border-color var(--dur-fast) var(--ease-ui);
+}
+
+:root[data-theme="persona3"] .pawon-check-row:hover,
+:root[data-theme="persona3"] .pawon-check-row.checked {
+  background: var(--p3-paper);
+  color: var(--p3-navy-deep);
+  border-color: var(--p3-cyan);
+  box-shadow: 3px 3px 0 var(--p3-magenta);
+}
+
+:root[data-theme="persona3"] .pawon-check-row.checked .pawon-check-meta,
+:root[data-theme="persona3"] .pawon-check-row:hover .pawon-check-meta {
+  color: var(--p3-navy-deep);
+  font-weight: 700;
+}
+
+:root[data-theme="persona3"] .pawon-check-row.checked::after {
+  content: "";
+  width: 8px;
+  height: 8px;
+  background: var(--p3-crimson-pill);
+  flex-shrink: 0;
+  clip-path: polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%);
+}
+
+/* Curve & Dish Workbench Chrome & Presets */
+:root[data-theme="persona3"] :is(.curve-top, .vis-top) {
+  padding-bottom: 6px;
+  border-bottom: 1.5px solid rgba(0, 229, 255, 0.30);
+}
+
+:root[data-theme="persona3"] .vis-top {
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+:root[data-theme="persona3"] .vis-actions {
+  min-width: 0;
+  max-width: 100%;
+  flex-shrink: 1;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+:root[data-theme="persona3"] .vis-actions .btn-sm {
+  padding: 3px 7px;
+  font-size: 11px;
+}
+
+:root[data-theme="persona3"] .err-badge {
+  white-space: normal;
+  font-size: 10px;
+}
+
+:root[data-theme="persona3"] .vis-footer {
+  flex-wrap: wrap;
+  gap: 4px;
+  font-size: 10px;
+}
+
+:root[data-theme="persona3"] .curve-hud-pill {
+  background: var(--p3-navy-deep);
+  border: 1.5px solid var(--p3-cyan);
+  border-radius: var(--radius-ctrl);
+  color: var(--p3-paper);
+  font-weight: 700;
+}
+
+:root[data-theme="persona3"] .curve-footer {
+  font-family: var(--sans);
+  font-size: 10px;
+}
+
+:root[data-theme="persona3"] .curve-card {
+  background: var(--p3-navy-deep);
+  border: 1.5px solid rgba(125, 211, 252, 0.42);
+  border-radius: var(--radius-ctrl);
+  color: #cbe6ff;
+}
+
+:root[data-theme="persona3"] .curve-card:hover {
+  border-color: var(--p3-cyan);
+  color: var(--p3-paper);
+}
+
+:root[data-theme="persona3"] .curve-card.active {
+  background: var(--p3-paper);
+  color: var(--p3-navy-deep);
+  border-color: var(--p3-cyan);
+  box-shadow: 2px 2px 0 var(--p3-magenta);
+  font-weight: 700;
+}
+
+/* ThemeStudio Concept Rows */
+:root[data-theme="persona3"] .concept-row {
+  border-bottom: 1px solid rgba(125, 211, 252, 0.22);
+}
+
+:root[data-theme="persona3"] .concept-row:hover {
+  background: #0f254a;
+}
+
+:root[data-theme="persona3"] .concept-row.active {
+  background: var(--p3-paper);
+  color: var(--p3-navy-deep);
+}
+
+:root[data-theme="persona3"] .concept-row.active :is(strong, .concept-arch, .concept-desc) {
+  color: var(--p3-navy-deep);
+}
+
+:root[data-theme="persona3"] .concept-row.active .concept-state {
+  background: var(--p3-cyan);
+  border-color: var(--p3-navy-deep);
+  color: var(--p3-navy-deep);
+  font-weight: 700;
+}
+
+/* High-Contrast Apply Flash States */
+:root[data-theme="persona3"] :is(.btn, .theme-quick-btn, .topbar-chip, .curve-card).just-applied {
+  background: var(--p3-navy-deep) !important;
+  border-color: var(--p3-cyan) !important;
+  color: var(--p3-cyan) !important;
+}
+
+:root[data-theme="persona3"] .concept-row.just-applied {
+  background: var(--p3-paper) !important;
+  border-color: var(--p3-magenta) !important;
+  color: var(--p3-navy-deep) !important;
+}
+
+:root[data-theme="persona3"] :is(.btn-primary.just-applied, .btn-accent.just-applied, .concept-row.active.just-applied .concept-state) {
+  background: var(--p3-crimson-pill) !important;
+  border-color: var(--p3-paper) !important;
+  color: var(--p3-paper) !important;
+}
+
+/* Angular P3R Range Sliders & DualRangeSlider Track Isolation */
+:root[data-theme="persona3"] input[type="range"]:not(.thumb-input)::-webkit-slider-runnable-track {
+  height: 5px;
+  border-radius: 0;
+  border: 1px solid rgba(125, 211, 252, 0.40);
+}
+
+:root[data-theme="persona3"] input[type="range"].thumb-input::-webkit-slider-runnable-track {
+  height: 5px;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+}
+
+:root[data-theme="persona3"] .slider-track .track-bg {
+  height: 5px;
+  border-radius: 0;
+  border: 1px solid rgba(125, 211, 252, 0.40);
+}
+
+:root[data-theme="persona3"] :is(.slider-track, .slider-track:hover, .slider-track:focus-within) .track-fill {
+  height: 5px;
+  border-radius: 0;
+  background: var(--p3-cyan);
+}
+
+:root[data-theme="persona3"] input[type="range"]::-webkit-slider-thumb {
+  width: 11px;
+  height: 16px;
+  margin-top: -6px;
+  border-radius: 1px;
+  background: var(--p3-paper);
+  border: 2px solid var(--p3-navy-deep);
+  box-shadow: 2px 2px 0 var(--p3-cyan);
+}
+
+:root[data-theme="persona3"] input[type="range"]:hover::-webkit-slider-thumb,
+:root[data-theme="persona3"] input[type="range"]:focus-visible::-webkit-slider-thumb {
+  background: var(--p3-cyan);
+  border-color: var(--p3-navy-deep);
+  box-shadow: 2px 2px 0 var(--p3-magenta);
+  transform: scale(1.08);
+}
+
+/* Geometry-Protected Diagram SVGs & Hero Canvas (Strictly Upright, Zero Skew) */
+:root[data-theme="persona3"] :is(.curve-svg, .dish-svg, .dot-matrix-svg, .pawon-spark-svg, .wheel-svg, .scope-svg, .vel-svg, .cal-radar, .bz-svg, .gauge-svg, .gimbal-svg, .wave-svg, .mod-chart, .hero-ds5-svg, .ds5-canvas-el) {
+  transform: none;
+}
+
+/* Reduced Motion Guard */
+:root[data-theme="persona3"][data-motion="reduced"] :is(.topbar-tab, .slot-card, .pawon-check-row, .btn, .seg-btn, .wing-title-btn, input[type="range"]::-webkit-slider-thumb) {
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-theme="persona3"] :is(.topbar-tab, .slot-card, .pawon-check-row, .btn, .seg-btn, .wing-title-btn, input[type="range"]::-webkit-slider-thumb) {
+    transition: none;
+  }
+}
+
+/* Compact 1020x700 & Simulator Topbar Fit Across All Languages */
+@media (max-width: 1200px) {
+  :root[data-theme="persona3"] .topbar-shell {
+    gap: 6px;
+    padding: 0 8px;
+  }
+  :root[data-theme="persona3"] .topbar-brand {
+    gap: 5px;
+    padding-right: 6px;
+  }
+  :root[data-theme="persona3"] .topbar-tab {
+    padding: 4px 7px;
+    font-size: 11.5px;
+    gap: 4px;
+    clip-path: polygon(5px 0%, 100% 0%, calc(100% - 5px) 100%, 0% 100%);
+  }
+  :root[data-theme="persona3"] .topbar-tab.active::after {
+    display: none;
+  }
+  :root[data-theme="persona3"] .topbar-right {
+    gap: 5px;
+  }
+  :root[data-theme="persona3"] .topbar-profile-chip {
+    max-width: 132px;
+    padding: 0 7px;
+  }
+  :root[data-theme="persona3"] .topbar-theme-chip {
+    max-width: 108px;
+    padding: 0 7px;
+  }
+}

@@ -1,9 +1,28 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, shallowRef, watch } from "vue";
-import { invoke } from "@tauri-apps/api/core";
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { type UnlistenFn } from "@tauri-apps/api/event";
+import { invoke, listen } from "./utils/tauriBridge";
 import DualRangeSlider from "./components/DualRangeSlider.vue";
-import MiniDualSenseMonitor from "./components/MiniDualSenseMonitor.vue";
+import HomeOverviewPanel from "./components/HomeOverviewPanel.vue";
+import {
+  getProfileGame,
+  loadProfileGameMap,
+  reconcileProfileGameMap,
+  setProfileGame,
+  type ProfileGameMeta,
+} from "./utils/profileGameMeta";
+import ProfileSettingsModal from "./components/ProfileSettingsModal.vue";
+import {
+  executeSaveModalDraftSequence,
+  loadSlotDeck,
+  reconcileSlotDeck,
+  resolveSlotForProfileSwitch,
+  saveSlotDeck,
+  type GameSlotEntry,
+  type ProfileSlotModalDraft,
+  type SlotId,
+} from "./utils/profileSlotMeta";
+import { buildProfileFromShareImport, type DecodedSharePayload } from "./utils/profileShareCode";
 import NavIcon from "./components/NavIcon.vue";
 import StickCurveEditor from "./components/StickCurveEditor.vue";
 import StickVisualizer from "./components/StickVisualizer.vue";
@@ -15,12 +34,23 @@ import ValStepper from "./components/ValStepper.vue";
 const BumperPanel = defineAsyncComponent(() => import("./components/BumperPanel.vue"));
 const GyroPanel = defineAsyncComponent(() => import("./components/GyroPanel.vue"));
 const LightbarPanel = defineAsyncComponent(() => import("./components/LightbarPanel.vue"));
-const AnalogModulePanel = defineAsyncComponent(() => import("./components/AnalogModulePanel.vue"));
+const SettingsHubPanel = defineAsyncComponent(() => import("./components/SettingsHubPanel.vue"));
 const StickAnglePanel = defineAsyncComponent(() => import("./components/StickAnglePanel.vue"));
+const StickBitZonesPanel = defineAsyncComponent(() => import("./components/StickBitZonesPanel.vue"));
 const StickCalibrationPanel = defineAsyncComponent(() => import("./components/StickCalibrationPanel.vue"));
 const StickFilterPanel = defineAsyncComponent(() => import("./components/StickFilterPanel.vue"));
-const ThemeStudioPanel = defineAsyncComponent(() => import("./components/ThemeStudioPanel.vue"));
-const UsbPollingPanel = defineAsyncComponent(() => import("./components/UsbPollingPanel.vue"));
+import { LOCALE_OPTIONS, locale, setLocale, t } from "./i18n";
+import {
+  DEFAULT_BOOT_TAB,
+  PRIMARY_TOPBAR_ITEMS,
+  resolveDeepLinkRoute,
+  SETTINGS_TABS,
+  type AppTabId,
+  type DeepLinkKind,
+  type HardwareSubTabId,
+  type SettingsTabId,
+  type TopbarNavItem,
+} from "./utils/settingsRoute";
 import {
   applyDesignPrefsToRoot,
   findThemeConcept,
@@ -35,20 +65,27 @@ import type {
   CurvePoint,
   CurvePreset,
   DualStickModuleConfig,
+  DualTriggerHardwareConfig,
   GyroCalibrationSnapshot,
   GyroConfig,
   GyroOutput,
   GyroPreset,
+  HardwareSwitchConfig,
   LightbarConfig,
   ModulePresetInfo,
   ModuleProbeResult,
   OutputMode,
   ProfileState,
   ProfileStoreSnapshot,
+  StickBitZonesConfig,
   StickConfig,
   StickSide,
+  SwitchModuleKind,
+  SwitchPresetInfo,
   TelemetryFrame,
   TriggerConfig,
+  TriggerModuleKind,
+  TriggerPresetInfo,
   UsbPollingStatus,
 } from "./types";
 
@@ -56,45 +93,292 @@ const store = ref<ProfileStoreSnapshot | null>(null);
 const presets = ref<CurvePreset[]>([]);
 const gyroPresets = ref<GyroPreset[]>([]);
 const modulePresets = ref<ModulePresetInfo[]>([]);
+const triggerPresets = ref<TriggerPresetInfo[]>([]);
+const switchPresets = ref<SwitchPresetInfo[]>([]);
 const lastModuleProbeResult = ref<ModuleProbeResult | null>(null);
-const activeTab = ref<"sticks" | "triggers" | "bumpers" | "gyro" | "usb" | "modules" | "lightbar" | "design">("sticks");
-type RailSection = "inputs" | "hardware" | "interface";
-const RAIL_SECTIONS_KEY = "ds5_connect_rail_sections_v1";
+const activeTab = ref<AppTabId>(DEFAULT_BOOT_TAB);
+const settingsTab = ref<SettingsTabId>("general");
+const hardwareSubTab = ref<HardwareSubTabId>("sticks");
 
-function loadRailSections(): Record<RailSection, boolean> {
+function openSettingsTarget(target: DeepLinkKind) {
+  const res = resolveDeepLinkRoute(target);
+  activeTab.value = res.activeTab;
+  settingsTab.value = res.settingsTab;
+  hardwareSubTab.value = res.hardwareSubTab;
+}
+
+const profileGameMap = ref<Record<string, ProfileGameMeta>>(loadProfileGameMap());
+const activeGameLabel = computed(() =>
+  profile.value ? getProfileGame(profileGameMap.value, profile.value.name) : "FPS"
+);
+
+const slotDeck = ref<GameSlotEntry[]>([]);
+const activeSlotId = ref<SlotId | null>("P1");
+const modalSlotId = ref<SlotId | null>(null);
+const isModalSaving = ref(false);
+const modalImportResult = ref<{ seq: number; ok: boolean }>({ seq: 0, ok: false });
+const modalSlot = computed(
+  () => slotDeck.value.find((s) => s.slotId === modalSlotId.value) ?? null
+);
+
+function syncInitialSlotDeck() {
+  if (!store.value || store.value.profiles.length === 0) return;
+  slotDeck.value = loadSlotDeck(
+    store.value.profiles,
+    store.value.active_index,
+    profileGameMap.value
+  );
+  const activeProf = store.value.profiles[store.value.active_index]?.name ?? "";
+  activeSlotId.value = resolveSlotForProfileSwitch(
+    slotDeck.value,
+    activeSlotId.value,
+    activeProf
+  );
+}
+
+function onUpdateProfileGame(profileName: string, gameTag: string) {
+  profileGameMap.value = setProfileGame(profileGameMap.value, profileName, gameTag);
+  notifyApplied(`${t("home.gameLabel")}: ${getProfileGame(profileGameMap.value, profileName)}`, "profile-game");
+}
+
+async function onActivateSlot(slotId: SlotId) {
+  const targetSlot = slotDeck.value.find((s) => s.slotId === slotId);
+  if (!targetSlot || !store.value) return;
+  activeSlotId.value = slotId;
+  const idx = store.value.profiles.findIndex((p) => p.name === targetSlot.profileName);
+  if (idx >= 0 && idx !== store.value.active_index) {
+    await onSwitchProfile(idx, slotId);
+  }
+}
+
+async function onOpenSlotModal(slotId: SlotId, gameIdx?: number) {
+  const slotIdx = slotDeck.value.findIndex((s) => s.slotId === slotId);
+  if (slotIdx < 0 || !store.value) return;
+  if (
+    typeof gameIdx === "number" &&
+    gameIdx >= 0 &&
+    gameIdx < slotDeck.value[slotIdx].games.length
+  ) {
+    const nextDeck = slotDeck.value.map((s, i) =>
+      i === slotIdx ? { ...s, activeGameIndex: gameIdx } : s
+    );
+    slotDeck.value = nextDeck;
+    saveSlotDeck(nextDeck);
+  }
+  if (activeSlotId.value !== slotId) {
+    await onActivateSlot(slotId);
+  }
+  modalSlotId.value = slotId;
+}
+
+async function onSwitchModalSlot(slotId: SlotId) {
+  await onOpenSlotModal(slotId);
+}
+
+async function commitModalProfileToBackend(
+  target: ProfileState,
+  flags: { stickChanged: boolean; gyroChanged: boolean; outputModeChanged: boolean },
+  switchedProfile: boolean
+) {
+  if (flags.stickChanged) {
+    await invoke("update_stick_config", { side: "right", config: target.right_stick });
+  }
+  if (flags.gyroChanged) {
+    await invoke("update_gyro_config", { config: target.gyro });
+  }
+  if (flags.outputModeChanged) {
+    await invoke("set_output_mode", { mode: target.output_mode });
+  }
+  if (flags.stickChanged || flags.gyroChanged || flags.outputModeChanged) {
+    saveStatus.value = "saving";
+    await invoke("save_profiles");
+    saveStatus.value = "saved";
+  }
+  if (switchedProfile || flags.stickChanged) {
+    await refreshCurveSamples();
+  }
+}
+
+async function onSaveModalDraft(draft: ProfileSlotModalDraft, nextSlotId?: SlotId) {
+  if (!store.value || isModalSaving.value) return;
+  isModalSaving.value = true;
   try {
-    const raw = localStorage.getItem(RAIL_SECTIONS_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as Partial<Record<RailSection, boolean>>;
-      return {
-        inputs: parsed.inputs ?? true,
-        hardware: parsed.hardware ?? false,
-        interface: parsed.interface ?? false,
-      };
+    const res = await executeSaveModalDraftSequence({
+      draft,
+      nextSlotId,
+      store: store.value,
+      slotDeck: slotDeck.value,
+      legacyGameMap: profileGameMap.value,
+      flushDiskSave,
+      switchProfile: (idx) => invoke<ProfileStoreSnapshot>("switch_profile", { index: idx }),
+      commitProfile: commitModalProfileToBackend,
+      openSlotModal: (slotId) => onOpenSlotModal(slotId),
+    });
+    if (!res.saved || !res.profileName || !res.nextDeck || !res.nextLegacyMap) {
+      return;
     }
-  } catch {
-    // Ignore storage read errors
+    if (res.nextStore) {
+      store.value = res.nextStore;
+    }
+    slotDeck.value = res.nextDeck;
+    profileGameMap.value = res.nextLegacyMap;
+    if (!nextSlotId) {
+      if (res.nextActiveSlotId !== undefined) {
+        activeSlotId.value = res.nextActiveSlotId;
+      }
+      modalSlotId.value = null;
+    }
+    notifyApplied(
+      t("modal.savedToast", { slot: draft.slotId, profile: res.profileName }),
+      `slot-save:${draft.slotId}`
+    );
+  } finally {
+    isModalSaving.value = false;
   }
-  return { inputs: true, hardware: false, interface: false };
 }
 
-const openSections = ref<Record<RailSection, boolean>>(loadRailSections());
+async function onModalCloneProfile(sourceProfileName: string) {
+  if (!store.value) return;
+  const idx = store.value.profiles.findIndex((p) => p.name === sourceProfileName);
+  if (idx >= 0) {
+    await onCloneProfileAt(idx);
+  }
+}
 
-function toggleRailSection(sec: RailSection) {
-  openSections.value[sec] = !openSections.value[sec];
+async function onImportShareCode(
+  payload: DecodedSharePayload,
+  opts: { profileName: string; replaceActive: boolean; sourceProfileName?: string },
+  modalSlotTarget?: SlotId
+) {
+  if (!store.value) return;
+  if (modalSlotTarget) isModalSaving.value = true;
+  let importOk = false;
   try {
-    localStorage.setItem(RAIL_SECTIONS_KEY, JSON.stringify(openSections.value));
-  } catch {
-    // Ignore storage write errors
+    await flushDiskSave();
+    if (opts.replaceActive && opts.sourceProfileName) {
+      const targetIdx = store.value.profiles.findIndex((p) => p.name === opts.sourceProfileName);
+      if (targetIdx >= 0 && targetIdx !== store.value.active_index) {
+        store.value = await invoke<ProfileStoreSnapshot>("switch_profile", { index: targetIdx });
+      }
+    }
+    const baseProf = store.value.profiles[store.value.active_index] ?? store.value.profiles[0];
+    if (!baseProf) return;
+    const built = buildProfileFromShareImport(baseProf, payload, opts.profileName);
+    const prevCount = store.value.profiles.length;
+    const prevName = baseProf.name;
+    try {
+      store.value = await invoke<ProfileStoreSnapshot>("import_profile", {
+        profile: built,
+        replaceActive: opts.replaceActive,
+      });
+    } catch (err) {
+      notifyApplied(String(err), "profile-import-err");
+      return;
+    }
+    await refreshCurveSamples();
+    const importedProf = store.value.profiles[store.value.active_index];
+    if (!importedProf) return;
+
+    const targetName = importedProf.name;
+    if (payload.gameTag) {
+      profileGameMap.value = setProfileGame(profileGameMap.value, targetName, payload.gameTag);
+    } else if (!opts.replaceActive && store.value.profiles.length > prevCount) {
+      profileGameMap.value = reconcileProfileGameMap(profileGameMap.value, {
+        type: "clone",
+        from: prevName,
+        to: targetName,
+      });
+    }
+
+    if (opts.replaceActive && prevName !== targetName) {
+      slotDeck.value = reconcileSlotDeck(
+        slotDeck.value,
+        { type: "rename", from: prevName, to: targetName },
+        store.value.profiles
+      );
+      saveSlotDeck(slotDeck.value);
+    }
+
+    if (modalSlotTarget) {
+      const nextDeck = slotDeck.value.map((s) => {
+        if (s.slotId !== modalSlotTarget) return s;
+        const nextGames =
+          payload.gameTag && !s.games.some((g) => g.toLowerCase() === payload.gameTag!.toLowerCase())
+            ? [payload.gameTag, ...s.games].slice(0, 3)
+            : s.games;
+        return {
+          ...s,
+          profileName: targetName,
+          games: nextGames,
+          activeGameIndex: payload.gameTag ? 0 : s.activeGameIndex,
+        };
+      });
+      slotDeck.value = nextDeck;
+      saveSlotDeck(nextDeck);
+      activeSlotId.value = modalSlotTarget;
+    } else {
+      activeSlotId.value = resolveSlotForProfileSwitch(
+        slotDeck.value,
+        activeSlotId.value,
+        targetName
+      );
+    }
+    importOk = true;
+    notifyApplied(t("share.importedToast", { name: targetName }), "profile-import");
+  } finally {
+    if (modalSlotTarget) isModalSaving.value = false;
+    modalImportResult.value = { seq: modalImportResult.value.seq + 1, ok: importOk };
   }
 }
 
-function isRailGroupShown(sec: RailSection): boolean {
-  return designPrefs.value.layout === "topbar" || openSections.value[sec];
+async function onModalOpenFullCurve(pendingDraft: ProfileSlotModalDraft | null) {
+  if (pendingDraft) {
+    await onSaveModalDraft(pendingDraft);
+  } else {
+    modalSlotId.value = null;
+  }
+  onNavigateFromHome({ tab: "sticks", side: "right", section: "curve" });
+}
+
+function selectTopbarItem(item: TopbarNavItem) {
+  activeTab.value = item.tab;
+}
+
+function isTopbarItemActive(item: TopbarNavItem): boolean {
+  return activeTab.value === item.tab;
+}
+
+function onNavigateFromHome(
+  target:
+    | { tab: "sticks"; side: "left" | "right"; section?: "curve" | "filters" | "bitzones" }
+    | { tab: "triggers" | "bumpers" | "gyro" | "lightbar" | "settings" }
+) {
+  if (target.tab === "sticks") {
+    void selectStickChannel(target.side);
+    if (target.section) stickSection.value = target.section;
+    return;
+  }
+  if (target.tab === "settings") {
+    openSettingsTarget("general");
+    return;
+  }
+  activeTab.value = target.tab;
+}
+
+function topbarBrandStatus(): string {
+  if (!telemetry.value?.connected) return t("hw.simulator");
+  return `${telemetry.value.polling_hz || 0} Hz`;
+}
+
+function cycleNextLocale() {
+  const idx = LOCALE_OPTIONS.findIndex((o) => o.code === locale.value);
+  const next = LOCALE_OPTIONS[(idx + 1) % LOCALE_OPTIONS.length];
+  setLocale(next.code);
+  notifyApplied(`${t("settings.langTitle")}: ${next.nativeLabel}`, "topbar-lang");
 }
 
 const usbStatus = ref<UsbPollingStatus | null>(null);
-const stickSection = ref<"curve" | "filters" | "angle" | "calibration">("curve");
+const stickSection = ref<"curve" | "filters" | "angle" | "bitzones" | "calibration">("curve");
 
 function syncUiTelemetryMode() {
   const active = !document.hidden;
@@ -104,14 +388,7 @@ function syncUiTelemetryMode() {
   void invoke("set_ui_telemetry_mode", { active, focused, waveActive }).catch(() => {});
 }
 
-watch([activeTab, stickSection], ([tab]) => {
-  const sec: RailSection =
-    tab === "usb" || tab === "modules" || tab === "lightbar"
-      ? "hardware"
-      : tab === "design"
-        ? "interface"
-        : "inputs";
-  if (!openSections.value[sec]) openSections.value[sec] = true;
+watch([activeTab, stickSection], () => {
   syncUiTelemetryMode();
 });
 const designPrefs = ref<DesignPreferences>(loadDesignPrefs());
@@ -210,7 +487,7 @@ function isSameVisualTelemetry(a: TelemetryFrame | null, b: TelemetryFrame): boo
   ) {
     return false;
   }
-  if (activeTab.value === "modules") {
+  if (activeTab.value === "settings" && settingsTab.value === "hardware") {
     const adl = a.left_hw_drift_lsb ?? [0, 0];
     const bdl = b.left_hw_drift_lsb ?? [0, 0];
     const adr = a.right_hw_drift_lsb ?? [0, 0];
@@ -219,7 +496,24 @@ function isSameVisualTelemetry(a: TelemetryFrame | null, b: TelemetryFrame): boo
       Math.round(adl[0] * 100) !== Math.round(bdl[0] * 100) ||
       Math.round(adl[1] * 100) !== Math.round(bdl[1] * 100) ||
       Math.round(adr[0] * 100) !== Math.round(bdr[0] * 100) ||
-      Math.round(adr[1] * 100) !== Math.round(bdr[1] * 100)
+      Math.round(adr[1] * 100) !== Math.round(bdr[1] * 100) ||
+      a.hardware_switch_stats?.conditioned_buttons !== b.hardware_switch_stats?.conditioned_buttons ||
+      a.hardware_switch_stats?.dropouts_bridged !== b.hardware_switch_stats?.dropouts_bridged ||
+      a.hardware_switch_stats?.chatter_blocked !== b.hardware_switch_stats?.chatter_blocked ||
+      a.hardware_switch_stats?.dpad_diagonals_blocked !== b.hardware_switch_stats?.dpad_diagonals_blocked ||
+      a.hardware_switch_stats?.stick_clicks_blocked !== b.hardware_switch_stats?.stick_clicks_blocked ||
+      Math.round((a.left_trigger_phase_lead_ms ?? 0) * 100) !== Math.round((b.left_trigger_phase_lead_ms ?? 0) * 100) ||
+      Math.round((a.right_trigger_phase_lead_ms ?? 0) * 100) !== Math.round((b.right_trigger_phase_lead_ms ?? 0) * 100)
+    ) {
+      return false;
+    }
+  }
+  if (activeTab.value === "sticks" && stickSection.value === "bitzones") {
+    if (
+      Math.round((a.left_out.active_bit_depth ?? 16) * 10) !== Math.round((b.left_out.active_bit_depth ?? 16) * 10) ||
+      Math.round((a.right_out.active_bit_depth ?? 16) * 10) !== Math.round((b.right_out.active_bit_depth ?? 16) * 10) ||
+      Math.round((a.left_out.combat_zone_blend ?? 0) * 100) !== Math.round((b.left_out.combat_zone_blend ?? 0) * 100) ||
+      Math.round((a.right_out.combat_zone_blend ?? 0) * 100) !== Math.round((b.right_out.combat_zone_blend ?? 0) * 100)
     ) {
       return false;
     }
@@ -233,8 +527,6 @@ function isSameVisualTelemetry(a: TelemetryFrame | null, b: TelemetryFrame): boo
 }
 
 const saveStatus = ref<"saved" | "saving">("saved");
-const editingName = ref(false);
-const draftName = ref("");
 const selectedFilterPreset = ref<string>("");
 const editingFilterName = ref(false);
 const draftFilterName = ref("");
@@ -377,12 +669,78 @@ const DEFAULT_HARDWARE_MODULES: DualStickModuleConfig = {
     phase_lag_comp_ms: 0,
     drift_track_lsb: 0,
   },
-  low_latency_8k_16bit: false,
+  low_latency_8k_16bit: true,
+};
+
+const DEFAULT_HARDWARE_TRIGGERS: DualTriggerHardwareConfig = {
+  left: {
+    kind: "oem_pot_trigger",
+    snap_binary: false,
+    linearity_bias: 0,
+    micro_stiction_comp: 0.03,
+    idle_noise_lsb: 0.45,
+    phase_lag_comp_ms: 0.35,
+    spray_hold_ms: 4,
+    post_release_chatter_ms: 2,
+  },
+  right: {
+    kind: "oem_pot_trigger",
+    snap_binary: false,
+    linearity_bias: 0,
+    micro_stiction_comp: 0.03,
+    idle_noise_lsb: 0.45,
+    phase_lag_comp_ms: 0.35,
+    spray_hold_ms: 4,
+    post_release_chatter_ms: 2,
+  },
+};
+
+const DEFAULT_HARDWARE_SWITCHES: HardwareSwitchConfig = {
+  bumpers: { kind: "oem_silicone_membrane", release_hold_ms: 3, chatter_guard_ms: 4 },
+  face: { kind: "oem_silicone_membrane", release_hold_ms: 3, chatter_guard_ms: 4 },
+  dpad: { kind: "oem_silicone_membrane", release_hold_ms: 3, chatter_guard_ms: 4 },
+  stick_clicks: { kind: "oem_silicone_membrane", release_hold_ms: 3, chatter_guard_ms: 4 },
+  dpad_strict_4way: false,
+  l3_press_guard_ms: 0,
+  r3_press_guard_ms: 0,
 };
 
 const activeHardwareModules = computed<DualStickModuleConfig>(
   () => store.value?.hardware_modules ?? DEFAULT_HARDWARE_MODULES
 );
+
+const activeHardwareTriggers = computed<DualTriggerHardwareConfig>(
+  () => store.value?.hardware_triggers ?? DEFAULT_HARDWARE_TRIGGERS
+);
+
+const activeHardwareSwitches = computed<HardwareSwitchConfig>(
+  () => store.value?.hardware_switches ?? DEFAULT_HARDWARE_SWITCHES
+);
+
+const TRIG_SHORT_TAGS: Record<TriggerModuleKind, string> = {
+  oem_pot_trigger: "OEM Pot",
+  hall_trigger: "Hall",
+  mouse_click_trigger: "Clicky",
+  raw_bypass: "Raw 1:1",
+  custom: "Custom",
+};
+
+const SW_SHORT_TAGS: Record<SwitchModuleKind, string> = {
+  oem_silicone_membrane: "OEM Silicone",
+  microswitch_clicky: "Clicky Mod",
+  worn_chatter_guard: "Worn Fix",
+  raw_bypass: "Raw 1:1",
+  custom: "Custom",
+};
+
+function trigShortTagForSide(side: StickSide): string {
+  const m = side === "left" ? activeHardwareTriggers.value.left : activeHardwareTriggers.value.right;
+  return TRIG_SHORT_TAGS[m.kind] ?? "Custom";
+}
+
+function switchGroupTag(key: "bumpers" | "face" | "dpad" | "stick_clicks"): string {
+  return SW_SHORT_TAGS[activeHardwareSwitches.value[key].kind] ?? "Custom";
+}
 
 const MODULE_SHORT_TAGS: Record<AnalogModuleKind, string> = {
   gulikit_linear_tmr: "GuliKit",
@@ -406,12 +764,12 @@ const modulesNavTag = computed(() => {
 
 const lightbarNavTag = computed(() => {
   const m = profile.value?.lightbar?.mode ?? "static";
-  if (m === "off") return "Off";
-  if (m === "static") return "Static";
-  if (m === "breathing") return "Breathing";
-  if (m === "rainbow") return "Rainbow";
-  if (m === "dual_pulse") return "Dual Pulse";
-  return "Reactive";
+  if (m === "off") return t("lb.offTag");
+  if (m === "static") return t("lb.staticTag");
+  if (m === "breathing") return t("lb.breatheTag");
+  if (m === "rainbow") return t("lb.rainbowTag");
+  if (m === "dual_pulse") return t("lb.dualTag");
+  return t("lb.reactiveTag");
 });
 
 const gyroOut = computed<GyroOutput>(() => telemetry.value?.gyro_out ?? DEFAULT_GYRO_OUT);
@@ -419,10 +777,10 @@ const gyroCal = computed<GyroCalibrationSnapshot>(() => telemetry.value?.gyro_ca
 
 const gyroNavTag = computed(() => {
   const g = activeGyro.value;
-  if (!g.enabled || g.output_mode === "off") return "Off";
-  if (g.output_mode === "stick_fusion") return "Stick AA";
-  if (g.output_mode === "mouse_direct") return "Mouse";
-  return "Hybrid";
+  if (!g.enabled || g.output_mode === "off") return t("nav.offTag");
+  if (g.output_mode === "stick_fusion") return t("nav.fusionTag");
+  if (g.output_mode === "mouse_direct") return t("nav.mouseTag");
+  return t("nav.hybridTag");
 });
 
 const activeStick = computed<StickConfig | null>(() => {
@@ -576,6 +934,16 @@ async function flushDiskSave() {
     hwThrottleTimer = null;
     await syncHardwareModules(store.value.hardware_modules, true);
   }
+  if (hwTrigThrottleTimer !== null && store.value?.hardware_triggers) {
+    window.clearTimeout(hwTrigThrottleTimer);
+    hwTrigThrottleTimer = null;
+    await syncHardwareTriggers(store.value.hardware_triggers, true);
+  }
+  if (hwSwThrottleTimer !== null && store.value?.hardware_switches) {
+    window.clearTimeout(hwSwThrottleTimer);
+    hwSwThrottleTimer = null;
+    await syncHardwareSwitches(store.value.hardware_switches, true);
+  }
   if (saveTimer !== null) {
     window.clearTimeout(saveTimer);
     saveTimer = null;
@@ -706,30 +1074,61 @@ async function onSimulateGyro(pitchDps: number, yawDps: number, rollDps: number)
   await invoke("set_simulated_gyro", { pitchDps, yawDps, rollDps });
 }
 
-async function onSwitchProfile(index: number) {
+async function onSwitchProfile(index: number, preferredSlotId?: SlotId) {
   await flushDiskSave();
   store.value = await invoke<ProfileStoreSnapshot>("switch_profile", { index });
   await refreshCurveSamples();
-  notifyApplied(`Profile Active: ${store.value.profiles[index]?.name ?? "Profile"}`);
+  const nextName = store.value.profiles[index]?.name ?? "";
+  activeSlotId.value = resolveSlotForProfileSwitch(
+    slotDeck.value,
+    preferredSlotId ?? activeSlotId.value,
+    nextName
+  );
+  notifyApplied(`Profile Active: ${nextName || "Profile"}`);
 }
 
-async function onProfileSelectChange(rawVal: string) {
-  if (rawVal.startsWith("quick:")) {
-    const kind = rawVal.slice(6);
-    await flushDiskSave();
-    store.value = await invoke<ProfileStoreSnapshot>("create_quick_profile", { kind });
-    await refreshCurveSamples();
-    notifyApplied(
-      kind === "casual" ? "Created Casual Friendly (DS5)" : "Created FPS Aim Assist+",
-      "profile-new"
+async function renameActiveProfileDirect(newName: string) {
+  if (!store.value) return;
+  const trimmed = newName.trim();
+  if (!trimmed) return;
+  const prevName = store.value.profiles[store.value.active_index]?.name;
+  store.value = await invoke<ProfileStoreSnapshot>("rename_profile", {
+    index: store.value.active_index,
+    name: trimmed,
+  });
+  if (prevName && prevName !== trimmed) {
+    profileGameMap.value = reconcileProfileGameMap(profileGameMap.value, {
+      type: "rename",
+      from: prevName,
+      to: trimmed,
+    });
+    slotDeck.value = reconcileSlotDeck(
+      slotDeck.value,
+      { type: "rename", from: prevName, to: trimmed },
+      store.value.profiles
     );
-    return;
   }
-  await onSwitchProfile(Number(rawVal));
+  notifyApplied(`Renamed Profile: ${trimmed}`, "profile-rename");
+}
+
+async function applyQuickProfileKind(kind: string) {
+  await flushDiskSave();
+  store.value = await invoke<ProfileStoreSnapshot>("create_quick_profile", { kind });
+  await refreshCurveSamples();
+  activeSlotId.value = resolveSlotForProfileSwitch(
+    slotDeck.value,
+    activeSlotId.value,
+    store.value.profiles[store.value.active_index]?.name ?? ""
+  );
+  notifyApplied(
+    kind === "casual" ? "Created Casual Friendly (DS5)" : "Created FPS Aim Assist+",
+    "profile-new"
+  );
 }
 
 async function onCreateProfile() {
   await flushDiskSave();
+  const prevName = profile.value?.name;
   const maxTreshold = (store.value?.profiles ?? []).reduce((acc, p) => {
     const m = /Steady Beam Treshold\s+(\d+)/i.exec(p.name);
     return m ? Math.max(acc, Number(m[1])) : acc;
@@ -738,32 +1137,79 @@ async function onCreateProfile() {
   store.value = await invoke<ProfileStoreSnapshot>("create_profile", {
     name: nextName,
   });
+  if (prevName) {
+    profileGameMap.value = reconcileProfileGameMap(profileGameMap.value, {
+      type: "clone",
+      from: prevName,
+      to: nextName,
+    });
+  }
   await refreshCurveSamples();
+  activeSlotId.value = resolveSlotForProfileSwitch(
+    slotDeck.value,
+    activeSlotId.value,
+    store.value.profiles[store.value.active_index]?.name ?? ""
+  );
   notifyApplied(`Created Profile: ${nextName}`, "profile-new");
 }
 
-function startRename() {
-  if (!profile.value) return;
-  draftName.value = profile.value.name;
-  editingName.value = true;
-}
-
-async function commitRename() {
-  if (!store.value || !editingName.value) return;
-  editingName.value = false;
-  if (!draftName.value.trim()) return;
-  store.value = await invoke<ProfileStoreSnapshot>("rename_profile", {
-    index: store.value.active_index,
-    name: draftName.value,
+async function onCloneProfileAt(index: number) {
+  await flushDiskSave();
+  const srcName = store.value?.profiles[index]?.name;
+  if (!store.value || !srcName) return;
+  if (store.value.active_index !== index) {
+    store.value = await invoke<ProfileStoreSnapshot>("switch_profile", { index });
+  }
+  const base = srcName.replace(/\s+Copy(\s+\d+)?$/i, "");
+  let copyIdx = 2;
+  let candidate = `${base} Copy`;
+  const existing = new Set(store.value.profiles.map((p) => p.name));
+  while (existing.has(candidate)) {
+    candidate = `${base} Copy ${copyIdx++}`;
+  }
+  const prevCount = store.value.profiles.length;
+  store.value = await invoke<ProfileStoreSnapshot>("create_profile", { name: candidate });
+  await refreshCurveSamples();
+  activeSlotId.value = resolveSlotForProfileSwitch(
+    slotDeck.value,
+    activeSlotId.value,
+    store.value.profiles[store.value.active_index]?.name ?? ""
+  );
+  if (store.value.profiles.length <= prevCount) {
+    return;
+  }
+  profileGameMap.value = reconcileProfileGameMap(profileGameMap.value, {
+    type: "clone",
+    from: srcName,
+    to: candidate,
   });
-  notifyApplied(`Renamed Profile: ${draftName.value.trim()}`, "profile-rename");
+  notifyApplied(`Cloned Profile: ${candidate}`, "profile-new");
 }
 
 async function onDeleteProfile() {
   if (!store.value || store.value.profiles.length <= 1) return;
+  const deletedName = store.value.profiles[store.value.active_index]?.name ?? "";
   store.value = await invoke<ProfileStoreSnapshot>("delete_profile", {
     index: store.value.active_index,
   });
+  if (deletedName) {
+    const remainingNames = store.value.profiles.map((p) => p.name);
+    profileGameMap.value = reconcileProfileGameMap(profileGameMap.value, {
+      type: "delete",
+      name: deletedName,
+      remainingNames,
+    });
+    slotDeck.value = reconcileSlotDeck(
+      slotDeck.value,
+      { type: "delete", name: deletedName, remainingNames },
+      store.value.profiles
+    );
+    activeSlotId.value = resolveSlotForProfileSwitch(
+      slotDeck.value,
+      activeSlotId.value,
+      store.value.profiles[store.value.active_index]?.name ?? ""
+    );
+  }
   await refreshCurveSamples();
   notifyApplied("Profile Deleted", "profile-del");
 }
@@ -1209,6 +1655,10 @@ async function resetCalibration(side: StickSide) {
 
 let hwSyncSeq = 0;
 let hwThrottleTimer: number | null = null;
+let hwTrigSeq = 0;
+let hwTrigThrottleTimer: number | null = null;
+let hwSwSeq = 0;
+let hwSwThrottleTimer: number | null = null;
 let finishingModuleProbe = false;
 
 async function syncHardwareModules(next: DualStickModuleConfig, immediate = false) {
@@ -1220,8 +1670,8 @@ async function syncHardwareModules(next: DualStickModuleConfig, immediate = fals
     saveStatus.value = "saving";
     try {
       const snap = await invoke<ProfileStoreSnapshot>("update_hardware_modules", { config: next });
-      if (seq === hwSyncSeq) {
-        store.value = snap;
+      if (seq === hwSyncSeq && store.value) {
+        store.value.hardware_modules = snap.hardware_modules ?? next;
         saveStatus.value = "saved";
       }
     } catch (err) {
@@ -1241,6 +1691,74 @@ async function syncHardwareModules(next: DualStickModuleConfig, immediate = fals
       void run();
     }, 45);
   }
+}
+
+async function syncHardwareTriggers(next: DualTriggerHardwareConfig, immediate = false) {
+  if (store.value) {
+    store.value = { ...store.value, hardware_triggers: next };
+  }
+  const seq = ++hwTrigSeq;
+  const run = async () => {
+    saveStatus.value = "saving";
+    try {
+      const snap = await invoke<ProfileStoreSnapshot>("update_hardware_triggers", { config: next });
+      if (seq === hwTrigSeq && store.value) {
+        store.value.hardware_triggers = snap.hardware_triggers ?? next;
+        saveStatus.value = "saved";
+      }
+    } catch (err) {
+      saveStatus.value = "saved";
+      notifyApplied(`Trigger Hardware Save Error: ${String(err)}`);
+    }
+  };
+  if (hwTrigThrottleTimer !== null) {
+    window.clearTimeout(hwTrigThrottleTimer);
+    hwTrigThrottleTimer = null;
+  }
+  if (immediate) {
+    await run();
+  } else {
+    hwTrigThrottleTimer = window.setTimeout(() => {
+      hwTrigThrottleTimer = null;
+      void run();
+    }, 45);
+  }
+}
+
+async function syncHardwareSwitches(next: HardwareSwitchConfig, immediate = false) {
+  if (store.value) {
+    store.value = { ...store.value, hardware_switches: next };
+  }
+  const seq = ++hwSwSeq;
+  const run = async () => {
+    saveStatus.value = "saving";
+    try {
+      const snap = await invoke<ProfileStoreSnapshot>("update_hardware_switches", { config: next });
+      if (seq === hwSwSeq && store.value) {
+        store.value.hardware_switches = snap.hardware_switches ?? next;
+        saveStatus.value = "saved";
+      }
+    } catch (err) {
+      saveStatus.value = "saved";
+      notifyApplied(`Switch Hardware Save Error: ${String(err)}`);
+    }
+  };
+  if (hwSwThrottleTimer !== null) {
+    window.clearTimeout(hwSwThrottleTimer);
+    hwSwThrottleTimer = null;
+  }
+  if (immediate) {
+    await run();
+  } else {
+    hwSwThrottleTimer = window.setTimeout(() => {
+      hwSwThrottleTimer = null;
+      void run();
+    }, 45);
+  }
+}
+
+async function resetHardwareSwitchStats() {
+  await invoke("reset_hardware_switch_stats");
 }
 
 async function startModuleProbe(side: StickSide) {
@@ -1764,6 +2282,74 @@ function applyAnglePreset(kind: "off" | "horiz_beam" | "cardinal_4" | "octagonal
   notifyApplied(`Angle Applied: ${angleLabels[kind]}`, `angle-preset:${kind}`);
 }
 
+function defaultBitZonesConfig(): StickBitZonesConfig {
+  return {
+    enabled: false,
+    base: {
+      radial_enabled: false,
+      radial_count: 3,
+      radial_zones: [
+        { end_pct: 0.5, bits: 14 },
+        { end_pct: 0.75, bits: 12 },
+        { end_pct: 1.0, bits: 10 },
+        { end_pct: 1.0, bits: null },
+      ],
+      blend_width: 0.04,
+      directional_enabled: false,
+      directional_mode: "one_by_one",
+      dir_bits: [null, null, null, null, null, null, null, null],
+      straight_pct: 0.7,
+    },
+    combat_enabled: false,
+    combat_activation: "ads_or_firing",
+    combat_sources: { ads_l1: true, ads_l2: true, fire_r1: true, fire_r2: true },
+    combat_blend_ms: 20,
+    combat: {
+      radial_enabled: true,
+      radial_count: 3,
+      radial_zones: [
+        { end_pct: 0.6, bits: null },
+        { end_pct: 0.82, bits: 14 },
+        { end_pct: 1.0, bits: 12 },
+        { end_pct: 1.0, bits: null },
+      ],
+      blend_width: 0.04,
+      directional_enabled: false,
+      directional_mode: "one_by_one",
+      dir_bits: [null, null, null, null, null, null, null, null],
+      straight_pct: 0.7,
+    },
+  };
+}
+
+const activeBitZones = computed<StickBitZonesConfig>(
+  () => activeStick.value?.bit_zones ?? defaultBitZonesConfig()
+);
+
+function updateBitZones(next: StickBitZonesConfig, immediate: boolean) {
+  if (!activeStick.value) return;
+  activeStick.value.bit_zones = next;
+  void syncStickConfig(immediate);
+}
+
+async function copyBitZonesToOtherSide() {
+  if (!profile.value || !activeStick.value) return;
+  const targetSide: StickSide = activeSide.value === "right" ? "left" : "right";
+  const targetStick = targetSide === "left" ? profile.value.left_stick : profile.value.right_stick;
+  const copied = JSON.parse(JSON.stringify(activeBitZones.value)) as StickBitZonesConfig;
+  targetStick.bit_zones = copied;
+  await invoke("update_stick_config", { side: targetSide, config: targetStick });
+  await flushDiskSave();
+  notifyApplied(`Copied Bit Zones ${activeSide.value.toUpperCase()} → ${targetSide.toUpperCase()}`);
+}
+
+function resetBitZones() {
+  if (!activeStick.value) return;
+  activeStick.value.bit_zones = defaultBitZonesConfig();
+  void syncStickConfig(true);
+  notifyApplied(`${activeSide.value === "right" ? "Right" : "Left"} Stick Bit Zones Reset`);
+}
+
 const usbPollingTag = computed(() => {
   const s = usbStatus.value;
   if (!s) return "Probe...";
@@ -1785,6 +2371,7 @@ async function onSimulateBumper(side: StickSide, pressed: boolean) {
 
 onMounted(async () => {
   store.value = await invoke<ProfileStoreSnapshot>("get_profile_store");
+  syncInitialSlotDeck();
   presets.value = await invoke<CurvePreset[]>("list_presets");
   try {
     gyroPresets.value = await invoke<GyroPreset[]>("list_gyro_presets");
@@ -1795,6 +2382,16 @@ onMounted(async () => {
     modulePresets.value = await invoke<ModulePresetInfo[]>("list_analog_modules");
   } catch {
     modulePresets.value = [];
+  }
+  try {
+    triggerPresets.value = await invoke<TriggerPresetInfo[]>("list_trigger_modules");
+  } catch {
+    triggerPresets.value = [];
+  }
+  try {
+    switchPresets.value = await invoke<SwitchPresetInfo[]>("list_switch_modules");
+  } catch {
+    switchPresets.value = [];
   }
   telemetry.value = await invoke<TelemetryFrame>("get_telemetry_snapshot");
   try {
@@ -1844,289 +2441,138 @@ onUnmounted(() => {
 
 <template>
   <div class="console-frame">
-    <!-- HARDWARE NAVIGATION RAIL / TOPBAR -->
-    <aside class="hw-rail">
-      <div class="brand">
-        <div class="brand-id">
-          <img class="brand-logo" src="/logo.png" alt="DS Connect" width="30" height="30" />
-          <div>
-            <div class="brand-title">DS Connect</div>
-            <div class="brand-sub">Controller DSP</div>
-          </div>
-        </div>
+    <!-- TOP-BAR WORKSPACE NAVIGATION -->
+    <header class="topbar-shell">
+      <div class="topbar-brand">
+        <img class="brand-logo" src="/logo.png" alt="DS Connect" width="26" height="26" />
+        <span class="brand-title">{{ t("app.title") }}</span>
+        <button
+          v-if="telemetry"
+          type="button"
+          class="topbar-chip topbar-brand-pill"
+          style="height: 24px; padding: 0 8px; font-size: 11px"
+          :title="`USB Host: ${telemetry.polling_hz} Hz · MCU: ${telemetry.mcu_hz ?? 0} Hz · Monitor: ${telemetry.monitor_hz ?? 60} Hz`"
+          @click="openSettingsTarget('usb')"
+        >
+          <span class="status-dot" :class="telemetry.connected ? 'ok' : ''"></span>
+          <span>{{ topbarBrandStatus() }}</span>
+        </button>
       </div>
 
-      <div class="hw-unit" v-if="telemetry">
-        <div class="hw-top">
-          <span class="hw-name">
-            {{ telemetry.connected ? telemetry.device_name : "Simulator" }}
-          </span>
-          <span
-            class="hw-rate"
-            style="cursor: pointer"
-            :title="`Host USB Poll: ${telemetry.polling_hz} Hz · MCU Fresh: ${telemetry.mcu_hz ?? 0} Hz · Monitor: ${telemetry.monitor_hz ?? 60} Hz${telemetry.firmware_info ? ` · FW ${telemetry.firmware_info.fw_version} (${telemetry.firmware_info.hw_info})` : ''}`"
-            @click="activeTab = 'usb'"
-          >
-            {{ telemetry.polling_hz || 0 }} Hz
-          </span>
-        </div>
-        <div class="hw-badges">
-          <div class="hw-badge" :class="telemetry.vigem_available ? 'ok' : 'warn'">
-            {{ telemetry.vigem_available ? "ViGEm OK" : "ViGEm Off" }}
-          </div>
-          <div class="hw-badge" :class="telemetry.hidhide_detected ? 'ok' : 'warn'">
-            {{ telemetry.hidhide_detected ? "HidHide OK" : "HidHide Off" }}
-          </div>
-        </div>
-      </div>
-
-      <nav class="rail-nav" v-if="profile" aria-label="Primary channels">
+      <nav class="topbar-nav" v-if="profile" aria-label="Primary sections">
         <button
+          v-for="item in PRIMARY_TOPBAR_ITEMS"
+          :key="item.id"
           type="button"
-          class="rail-section-btn"
-          :class="{ 'has-active': ['sticks', 'triggers', 'bumpers', 'gyro'].includes(activeTab) }"
-          :aria-expanded="openSections.inputs"
-          @click="toggleRailSection('inputs')"
+          class="topbar-tab"
+          :class="{ active: isTopbarItemActive(item) }"
+          @click="selectTopbarItem(item)"
         >
-          <span>Inputs</span>
-          <svg class="rail-chevron" viewBox="0 0 12 12" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M3 4.5L6 7.5L9 4.5" />
-          </svg>
-        </button>
-        <button
-          v-show="isRailGroupShown('inputs')"
-          class="rail-btn"
-          :class="{ active: activeTab === 'sticks' && activeSide === 'right' }"
-          @click="selectStickChannel('right')"
-        >
-          <span class="rail-btn-main"><NavIcon name="right-stick" /><span>Right Stick</span></span>
-          <span class="rail-tag">{{ Math.round(profile.right_stick.deadzone.inner * 100) }}% DZ</span>
-        </button>
-        <button
-          v-show="isRailGroupShown('inputs')"
-          class="rail-btn"
-          :class="{ active: activeTab === 'sticks' && activeSide === 'left' }"
-          @click="selectStickChannel('left')"
-        >
-          <span class="rail-btn-main"><NavIcon name="left-stick" /><span>Left Stick</span></span>
-          <span class="rail-tag">{{ Math.round(profile.left_stick.deadzone.inner * 100) }}% DZ</span>
-        </button>
-        <button
-          v-show="isRailGroupShown('inputs')"
-          class="rail-btn"
-          :class="{ active: activeTab === 'triggers' }"
-          @click="activeTab = 'triggers'"
-        >
-          <span class="rail-btn-main"><NavIcon name="triggers" /><span>Triggers</span></span>
-          <span class="rail-tag">
-            {{
-              profile.right_trigger.turbo_enabled
-                ? `Turbo ${Math.round(profile.right_trigger.turbo_rate_hz ?? 20)}Hz`
-                : profile.right_trigger.hair_mode === "off"
-                  ? "Analog"
-                  : `Hair ${Math.round(profile.right_trigger.actuation_point * 100)}%`
-            }}
-          </span>
-        </button>
-        <button
-          v-show="isRailGroupShown('inputs')"
-          class="rail-btn"
-          :class="{ active: activeTab === 'bumpers' }"
-          @click="activeTab = 'bumpers'"
-        >
-          <span class="rail-btn-main"><NavIcon name="bumpers" /><span>Bumpers</span></span>
-          <span class="rail-tag">
-            {{
-              profile.right_bumper.turbo_enabled
-                ? `Turbo ${Math.round(profile.right_bumper.turbo_rate_hz ?? 20)}Hz`
-                : profile.right_bumper.stabilizer_enabled
-                  ? "Anti-Drop"
-                  : "Raw 0ms"
-            }}
-          </span>
-        </button>
-        <button
-          v-show="isRailGroupShown('inputs')"
-          class="rail-btn"
-          :class="{ active: activeTab === 'gyro' }"
-          @click="activeTab = 'gyro'"
-        >
-          <span class="rail-btn-main"><NavIcon name="gyro" /><span>Gyro</span></span>
-          <span class="rail-tag">{{ gyroNavTag }}</span>
-        </button>
-
-        <button
-          type="button"
-          class="rail-section-btn"
-          :class="{ 'has-active': activeTab === 'usb' || activeTab === 'modules' || activeTab === 'lightbar' }"
-          :aria-expanded="openSections.hardware"
-          @click="toggleRailSection('hardware')"
-        >
-          <span>Hardware</span>
-          <svg class="rail-chevron" viewBox="0 0 12 12" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M3 4.5L6 7.5L9 4.5" />
-          </svg>
-        </button>
-        <button
-          v-show="isRailGroupShown('hardware')"
-          class="rail-btn"
-          :class="{ active: activeTab === 'usb' }"
-          @click="activeTab = 'usb'"
-        >
-          <span class="rail-btn-main"><NavIcon name="usb" /><span>USB Polling</span></span>
-          <span class="rail-tag">{{ usbPollingTag }}</span>
-        </button>
-        <button
-          v-show="isRailGroupShown('hardware')"
-          class="rail-btn"
-          :class="{ active: activeTab === 'modules' }"
-          @click="activeTab = 'modules'"
-        >
-          <span class="rail-btn-main"><NavIcon name="modules" /><span>Analog Modules</span></span>
-          <span class="rail-tag">{{ modulesNavTag }}</span>
-        </button>
-        <button
-          v-show="isRailGroupShown('hardware')"
-          class="rail-btn"
-          :class="{ active: activeTab === 'lightbar' }"
-          @click="activeTab = 'lightbar'"
-        >
-          <span class="rail-btn-main"><NavIcon name="lightbar" /><span>Lightbar LED</span></span>
-          <span class="rail-tag">{{ lightbarNavTag }}</span>
-        </button>
-
-        <button
-          type="button"
-          class="rail-section-btn"
-          :class="{ 'has-active': activeTab === 'design' }"
-          :aria-expanded="openSections.interface"
-          @click="toggleRailSection('interface')"
-        >
-          <span>Interface</span>
-          <svg class="rail-chevron" viewBox="0 0 12 12" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M3 4.5L6 7.5L9 4.5" />
-          </svg>
-        </button>
-        <button
-          v-show="isRailGroupShown('interface')"
-          class="rail-btn"
-          :class="{ active: activeTab === 'design' }"
-          @click="activeTab = 'design'"
-        >
-          <span class="rail-btn-main"><NavIcon name="studio" /><span>Design Studio</span></span>
-          <span class="rail-tag">{{ activeThemeConcept.id === "instrument-mono" ? "Mono" : activeThemeConcept.name.split(" ")[0] }}</span>
+          <NavIcon :name="item.icon" />
+          <span>{{ t(item.labelKey) }}</span>
         </button>
       </nav>
 
-      <div class="rail-spacer"></div>
+      <div class="topbar-right">
+        <button
+          v-if="profile"
+          type="button"
+          class="topbar-chip topbar-profile-chip"
+          :title="`${profile.name} · ${activeGameLabel} (${t('home.openProfileManager')})`"
+          @click="openSettingsTarget('general')"
+        >
+          <span class="status-dot coral"></span>
+          <span class="topbar-chip-trunc">{{ profile.name }}</span>
+        </button>
 
-      <MiniDualSenseMonitor :telemetry="telemetry" />
+        <button
+          type="button"
+          class="theme-quick-btn"
+          :class="{ 'just-applied': appliedFlashKey === 'topbar-lang' }"
+          :title="t('topbar.langTitle')"
+          @click="cycleNextLocale()"
+        >
+          <NavIcon name="globe" />
+          <span>{{ locale.toUpperCase() }}</span>
+        </button>
 
-      <div class="profile-dock" v-if="store && profile">
-        <div class="field-row profile-dock-status">
-          <span class="field-label" style="font-size: 11px">Active profile</span>
-          <span
-            class="mono"
-            style="font-size: 11px; font-weight: 500"
-            :style="{ color: saveStatus === 'saved' ? 'var(--ok)' : 'var(--ice)' }"
-            :title="store.storage_path"
-          >
-            {{ saveStatus === "saved" ? "Saved" : "Saving" }}
-          </span>
-        </div>
-
-        <div v-if="!editingName" class="field" style="gap: 6px">
-          <select
-            aria-label="Active profile"
-            :value="String(store.active_index)"
-            @change="onProfileSelectChange(($event.target as HTMLSelectElement).value)"
-          >
-            <option v-for="(p, i) in store.profiles" :key="i" :value="String(i)">
-              {{ p.name }}
-            </option>
-            <optgroup label="Quick Setup (New Profile)">
-              <option value="quick:casual">+ Casual Friendly (Light DS5)</option>
-              <option value="quick:fps_aa">+ FPS Aim Assist+ (Sticky)</option>
-            </optgroup>
-          </select>
-          <div class="profile-dock-actions">
-            <button class="btn" :class="{ 'just-applied': appliedFlashKey === 'profile-new' }" @click="onCreateProfile">New</button>
-            <button class="btn" :class="{ 'just-applied': appliedFlashKey === 'profile-rename' }" @click="startRename">Rename</button>
-            <button class="btn" :class="{ 'just-applied': appliedFlashKey === 'profile-del' }" :disabled="store.profiles.length <= 1" @click="onDeleteProfile">Del</button>
-          </div>
-        </div>
-
-        <div v-else class="field-row">
-          <input
-            v-model="draftName"
-            aria-label="Profile name"
-            style="flex: 1; min-width: 0; background: var(--panel); border: 1px solid var(--coral); border-radius: var(--radius-ctrl); padding: 5px 8px"
-            @keyup.enter="commitRename"
-            @keyup.esc="editingName = false"
-          />
-          <button class="btn btn-primary" @click="commitRename">OK</button>
-          <button class="btn" @click="editingName = false">Esc</button>
-        </div>
-
-        <div class="seg-group profile-dock-mode" style="margin-top: 2px">
-          <button
-            class="seg-btn"
-            :class="{ active: profile.output_mode === 'virtual_ds4' }"
-            @click="setOutputMode('virtual_ds4')"
-          >
-            Virtual DS4
-          </button>
-          <button
-            class="seg-btn"
-            :class="{ active: profile.output_mode === 'native_pass_through' }"
-            @click="setOutputMode('native_pass_through')"
-          >
-            Pass-Thru
-          </button>
-        </div>
-
-        <div v-if="telemetry?.last_error" class="pill warn" style="font-size: 10.5px">
-          {{ telemetry.last_error }}
-        </div>
+        <button
+          class="theme-quick-btn topbar-theme-chip"
+          :class="{ 'just-applied': appliedFlashKey === 'theme-next' }"
+          :title="t('topbar.themeTitle')"
+          @click="activeTab === 'settings' && settingsTab === 'appearance' ? cycleNextConcept() : openSettingsTarget('appearance')"
+        >
+          <span class="theme-dot" style="background: var(--coral); flex-shrink: 0"></span>
+          <span class="topbar-chip-trunc">{{ activeTab === 'settings' && settingsTab === 'appearance' ? t('topbar.nextTheme') : activeThemeConcept.name }}</span>
+        </button>
       </div>
-    </aside>
+    </header>
 
     <!-- RIGHT MAIN BENCH -->
     <main class="bench" v-if="store && profile && activeStick && activeTrigger">
-      <header class="bench-topbar">
+      <header class="bench-topbar" v-if="activeTab !== 'home'">
         <div
           v-if="activeTab === 'sticks'"
-          class="seg-group"
-          style="grid-template-columns: repeat(4, auto)"
+          class="topbar-stick-row"
         >
-          <button
-            class="seg-btn"
-            :class="{ active: stickSection === 'curve' }"
-            @click="stickSection = 'curve'"
+          <div class="seg-group" style="width: auto">
+            <button
+              type="button"
+              class="seg-btn"
+              :class="{ active: activeSide === 'right' }"
+              @click="selectStickChannel('right')"
+            >
+              {{ t("nav.rightStick") }}
+            </button>
+            <button
+              type="button"
+              class="seg-btn"
+              :class="{ active: activeSide === 'left' }"
+              @click="selectStickChannel('left')"
+            >
+              {{ t("nav.leftStick") }}
+            </button>
+          </div>
+          <div
+            class="seg-group"
+            style="grid-template-columns: repeat(5, auto)"
           >
-            Curve
-          </button>
-          <button
-            class="seg-btn"
-            :class="{ active: stickSection === 'filters' }"
-            @click="stickSection = 'filters'"
-          >
-            RC &amp; Snapback
-          </button>
-          <button
-            class="seg-btn"
-            :class="{ active: stickSection === 'angle' }"
-            @click="stickSection = 'angle'"
-          >
-            Angle
-          </button>
-          <button
-            class="seg-btn"
-            :class="{ active: stickSection === 'calibration' }"
-            @click="stickSection = 'calibration'"
-          >
-            Calibrate
-          </button>
+            <button
+              class="seg-btn"
+              :class="{ active: stickSection === 'curve' }"
+              @click="stickSection = 'curve'"
+            >
+              {{ t("stickTab.curve") }}
+            </button>
+            <button
+              class="seg-btn"
+              :class="{ active: stickSection === 'filters' }"
+              @click="stickSection = 'filters'"
+            >
+              {{ t("stickTab.filters") }}
+            </button>
+            <button
+              class="seg-btn"
+              :class="{ active: stickSection === 'angle' }"
+              @click="stickSection = 'angle'"
+            >
+              {{ t("stickTab.angle") }}
+            </button>
+            <button
+              class="seg-btn"
+              :class="{ active: stickSection === 'bitzones' }"
+              @click="stickSection = 'bitzones'"
+            >
+              {{ t("stickTab.bitzones") }}
+            </button>
+            <button
+              class="seg-btn"
+              :class="{ active: stickSection === 'calibration' }"
+              @click="stickSection = 'calibration'"
+            >
+              {{ t("stickTab.calibrate") }}
+            </button>
+          </div>
         </div>
 
         <div v-else-if="activeTab === 'triggers'" class="seg-group">
@@ -2135,94 +2581,108 @@ onUnmounted(() => {
             :class="{ active: activeSide === 'left' }"
             @click="switchSide('left')"
           >
-            Left Trigger (L2)
+            {{ t("trigTab.left") }}
           </button>
           <button
             class="seg-btn"
             :class="{ active: activeSide === 'right' }"
             @click="switchSide('right')"
           >
-            Right Trigger (R2)
+            {{ t("trigTab.right") }}
+          </button>
+        </div>
+
+        <div v-else-if="activeTab === 'settings'" class="seg-group" style="grid-template-columns: repeat(3, auto)">
+          <button
+            v-for="tabId in SETTINGS_TABS"
+            :key="tabId"
+            class="seg-btn"
+            :class="{ active: settingsTab === tabId }"
+            @click="settingsTab = tabId"
+          >
+            {{ tabId === 'general' ? t('settings.tabGeneral') : tabId === 'appearance' ? t('settings.tabAppearance') : t('settings.tabHardware') }}
           </button>
         </div>
 
         <div v-else-if="activeTab === 'bumpers'" class="card-title" style="font-size: 14px">
-          Bumpers L1 / R1
+          {{ t("topbar.bumpersTitle") }}
         </div>
 
         <div v-else-if="activeTab === 'gyro'" class="card-title" style="font-size: 14px">
-          Gyroscope &amp; IMU DSP
-        </div>
-
-        <div v-else-if="activeTab === 'usb'" class="card-title" style="font-size: 14px">
-          USB Hardware Polling Rate
-        </div>
-
-        <div v-else-if="activeTab === 'modules'" class="card-title" style="font-size: 14px">
-          Hardware Analog Module &amp; Low-Latency DSP
-        </div>
-
-        <div v-else-if="activeTab === 'lightbar'" class="card-title" style="font-size: 14px">
-          DualSense Lightbar &amp; Player LEDs
+          {{ t("topbar.gyroTitle") }}
         </div>
 
         <div v-else class="card-title" style="font-size: 14px">
-          Design Studio
+          {{ t("topbar.lightbarTitle") }}
         </div>
 
         <div class="bench-meta-group">
           <div class="bench-meta" v-if="activeTab === 'sticks'">
-            <span>RC <strong>{{ rcSummaryText }}</strong></span>
-            <span>Snapback <strong style="color: var(--ok)">{{ snapSummaryText }}</strong></span>
-            <span>Angle <strong style="color: var(--ice)">{{ angleSummaryText }}</strong></span>
+            <span>{{ t("topbar.rcLabel") }} <strong>{{ rcSummaryText }}</strong></span>
+            <span>{{ t("topbar.snapLabel") }} <strong style="color: var(--ok)">{{ snapSummaryText }}</strong></span>
+            <span>{{ t("topbar.angleLabel") }} <strong style="color: var(--ice)">{{ angleSummaryText }}</strong></span>
           </div>
           <div class="bench-meta" v-else-if="activeTab === 'triggers'">
-            <span>Mode <strong>{{ activeTrigger.hair_mode }}</strong></span>
-            <span>Feel <strong>{{ activeTrigger.physical_stop }}</strong></span>
+            <span>{{ t("topbar.modeLabel") }} <strong>{{ activeTrigger.hair_mode }}</strong></span>
+            <span>{{ t("topbar.feelLabel") }} <strong>{{ activeTrigger.physical_stop }}</strong></span>
           </div>
           <div class="bench-meta" v-else-if="activeTab === 'gyro'">
-            <span>Route <strong style="color: var(--ice)">{{ gyroNavTag }}</strong></span>
-            <span>Step <strong>{{ gyroOut.sample_dt_ms.toFixed(2) }} ms</strong></span>
-          </div>
-          <div class="bench-meta" v-else-if="activeTab === 'usb'">
-            <span>Host <strong style="color: var(--ice)">{{ telemetry?.polling_hz ?? 0 }} Hz</strong></span>
-            <span>MCU <strong style="color: var(--ok)">{{ telemetry?.mcu_hz ?? 0 }} Hz</strong></span>
-          </div>
-          <div class="bench-meta" v-else-if="activeTab === 'modules'">
-            <span>R/L <strong>{{ moduleShortTagForSide('right') }} / {{ moduleShortTagForSide('left') }}</strong></span>
-            <span>Pipeline <strong :style="{ color: activeHardwareModules.low_latency_8k_16bit ? 'var(--ok)' : 'var(--muted)' }">{{ activeHardwareModules.low_latency_8k_16bit ? '16-Bit / 8K ON' : 'Standard' }}</strong></span>
+            <span>{{ t("topbar.routeLabel") }} <strong>{{ gyroNavTag }}</strong></span>
+            <span>{{ t("topbar.stepLabel") }} <strong>{{ gyroOut.sample_dt_ms.toFixed(2) }} ms</strong></span>
           </div>
           <div class="bench-meta" v-else-if="activeTab === 'lightbar'">
-            <span>Mode <strong style="color: var(--ice)">{{ lightbarNavTag }}</strong></span>
-            <span>Bright <strong>{{ Math.round(activeLightbar.brightness_pct) }}%</strong></span>
+            <span>{{ t("topbar.modeLabel") }} <strong>{{ lightbarNavTag }}</strong></span>
+            <span>{{ t("topbar.brightLabel") }} <strong>{{ Math.round(activeLightbar.brightness_pct) }}%</strong></span>
           </div>
-          <div class="bench-meta" v-else-if="activeTab === 'design'">
-            <span>Theme <strong>{{ activeThemeConcept.name }}</strong></span>
-            <span>Shell <strong style="color: var(--ice)">{{ designPrefs.layout }}</strong></span>
+          <div class="bench-meta" v-else-if="activeTab === 'settings'">
+            <span>R/L <strong>{{ moduleShortTagForSide('right') }} / {{ moduleShortTagForSide('left') }}</strong></span>
+            <span>USB <strong>{{ usbPollingTag }}</strong></span>
           </div>
 
           <div class="bench-meta" v-if="telemetry" :title="`Display VBlank: ${telemetry.monitor_hz || 60} Hz · Host Poll: ${telemetry.polling_hz} Hz · MCU: ${telemetry.mcu_hz ?? 0} Hz`">
-            <span>Mon <strong style="color: var(--ok)">{{ telemetry.monitor_hz || 60 }} Hz</strong></span>
+            <span>{{ t("topbar.monLabel") }} <strong>{{ telemetry.monitor_hz || 60 }} Hz</strong></span>
           </div>
-
-          <button
-            class="theme-quick-btn"
-            :class="{ 'just-applied': appliedFlashKey === 'theme-next' }"
-            title="Switch design concept"
-            @click="activeTab === 'design' ? cycleNextConcept() : (activeTab = 'design')"
-          >
-            <span class="theme-dot" style="background: var(--coral)"></span>
-            <span>{{ activeTab === 'design' ? 'Next Concept' : activeThemeConcept.name }}</span>
-          </button>
         </div>
       </header>
 
+      <!-- WORKSPACE: STICK LABS HOME & PER-GAME MODAL -->
+      <ProfileSettingsModal
+        :open="modalSlot !== null"
+        :slot="modalSlot"
+        :slots="slotDeck"
+        :profiles="store.profiles"
+        :active-slot-id="activeSlotId"
+        :saving="isModalSaving"
+        :import-result="modalImportResult"
+        @close="modalSlotId = null"
+        @switch-modal-slot="onSwitchModalSlot"
+        @save-apply="onSaveModalDraft"
+        @clone-profile="onModalCloneProfile"
+        @open-full-curve="onModalOpenFullCurve"
+        @import-profile="onImportShareCode"
+        @notify="(msg: string, fk?: string) => notifyApplied(msg, fk ?? '')"
+      />
+
+      <HomeOverviewPanel
+        v-if="activeTab === 'home'"
+        key="home"
+        :store="store"
+        :profile="profile"
+        :slots="slotDeck"
+        :active-slot-id="activeSlotId"
+        :telemetry="telemetry"
+        @activate-slot="onActivateSlot"
+        @open-slot-modal="onOpenSlotModal"
+        @set-output-mode="setOutputMode"
+        @navigate-tool="onNavigateFromHome"
+      />
+
       <!-- WORKSPACE: STICKS -> CURVE & GEOMETRY -->
-      <div class="bench-workspace" v-if="activeTab === 'sticks' && stickSection === 'curve'" key="sticks-curve">
+      <div class="bench-workspace" v-else-if="activeTab === 'sticks' && stickSection === 'curve'" key="sticks-curve">
         <section class="strip">
-          <div class="strip-block">
+          <div class="ctrl-card">
             <div class="card-title">
-              <span>Deadzone Range</span>
+              <span>{{ t("stick.deadzoneRange") }}</span>
               <span class="field-val">
                 {{ Math.round(activeStick.deadzone.inner * 100) }}% — {{ Math.round(activeStick.deadzone.outer * 100) }}%
               </span>
@@ -2230,20 +2690,20 @@ onUnmounted(() => {
             <DualRangeSlider
               :min-val="activeStick.deadzone.inner"
               :max-val="activeStick.deadzone.outer"
-              min-label="Inner"
-              max-label="Outer"
+              :min-label="t('stick.inner')"
+              :max-label="t('stick.outer')"
               @update:min-val="(v) => { activeStick!.deadzone.inner = v; syncStickConfig(false); }"
               @update:max-val="(v) => { activeStick!.deadzone.outer = v; syncStickConfig(false); }"
               @commit="syncStickConfig(true)"
             />
             <div v-if="activeStick.deadzone.inner < 0.05" class="caution-note">
-              Inner &lt;5% menjaga Aim Assist sensitif — aktifkan Zero Center / Snapback bila drift.
+              {{ t("stick.innerWarn") }}
             </div>
           </div>
 
-          <div class="strip-block">
+          <div class="ctrl-card">
             <div class="card-title">
-              <span>Anti-Deadzone Boost</span>
+              <span>{{ t("stick.antiDeadzone") }}</span>
               <span class="field-val">
                 {{ Math.round(activeStick.deadzone.anti_inner * 100) }}% — {{ Math.round(activeStick.deadzone.anti_outer * 100) }}%
               </span>
@@ -2251,17 +2711,17 @@ onUnmounted(() => {
             <DualRangeSlider
               :min-val="activeStick.deadzone.anti_inner"
               :max-val="activeStick.deadzone.anti_outer"
-              min-label="Floor"
-              max-label="Ceiling"
+              :min-label="t('stick.floor')"
+              :max-label="t('stick.ceiling')"
               @update:min-val="(v) => { activeStick!.deadzone.anti_inner = v; syncStickConfig(false); }"
               @update:max-val="(v) => { activeStick!.deadzone.anti_outer = v; syncStickConfig(false); }"
               @commit="syncStickConfig(true)"
             />
           </div>
 
-          <div class="strip-block">
+          <div class="ctrl-card">
             <div class="card-title">
-              <span>Response Curve</span>
+              <span>{{ t("stick.responseCurve") }}</span>
               <span class="field-val">{{ activeStick.curve_mode.type }}</span>
             </div>
             <div class="curve-cards">
@@ -2273,7 +2733,7 @@ onUnmounted(() => {
                 <svg viewBox="0 0 28 28" width="18" height="18">
                   <line x1="4" y1="24" x2="24" y2="4" stroke="currentColor" stroke-width="2.2" />
                 </svg>
-                <span>Linear</span>
+                <span>{{ t("stick.curveLinear") }}</span>
               </button>
               <button
                 class="curve-card"
@@ -2283,7 +2743,7 @@ onUnmounted(() => {
                 <svg viewBox="0 0 28 28" width="18" height="18">
                   <path d="M4 24 Q 18 22, 24 4" fill="none" stroke="currentColor" stroke-width="2.2" />
                 </svg>
-                <span>Precision</span>
+                <span>{{ t("stick.curveConcave") }}</span>
               </button>
               <button
                 class="curve-card"
@@ -2293,7 +2753,7 @@ onUnmounted(() => {
                 <svg viewBox="0 0 28 28" width="18" height="18">
                   <path d="M4 24 Q 10 6, 24 4" fill="none" stroke="currentColor" stroke-width="2.2" />
                 </svg>
-                <span>Fast</span>
+                <span>{{ t("stick.curveConvex") }}</span>
               </button>
               <button
                 class="curve-card"
@@ -2305,13 +2765,13 @@ onUnmounted(() => {
                   <circle cx="10" cy="19" r="2" fill="currentColor" />
                   <circle cx="18" cy="9" r="2" fill="currentColor" />
                 </svg>
-                <span>Custom</span>
+                <span>{{ t("stick.curveCustom") }}</span>
               </button>
             </div>
             <div v-if="activeStick.curve_mode.type !== 'linear'" class="field">
               <div class="field-row">
                 <span class="field-label">
-                  {{ activeStick.curve_mode.type === "custom" ? "Smoothness (Linear → PCHIP)" : "Curvature" }}
+                  {{ activeStick.curve_mode.type === "custom" ? t("stick.smoothness") : t("stick.curvature") }}
                 </span>
                 <ValStepper
                   :model-value="currentCurvaturePct"
@@ -2335,16 +2795,16 @@ onUnmounted(() => {
             </div>
           </div>
 
-          <div class="strip-block">
+          <div class="ctrl-card">
             <div class="card-title">
-              <span>Axis Ratio &amp; Stabilization</span>
+              <span>{{ t("stick.axisRatio") }}</span>
               <span class="field-val">
                 X {{ Math.round(activeStick.x_scale * 100) }}% · Y {{ Math.round(activeStick.y_scale * 100) }}%
               </span>
             </div>
             <div class="field">
               <div class="field-row">
-                <span class="field-label">Micro-Tremor Anti-Jitter</span>
+                <span class="field-label">{{ t("stick.antiJitter") }}</span>
                 <ValStepper
                   :model-value="activeStick.anti_jitter"
                   :min="0"
@@ -2367,7 +2827,7 @@ onUnmounted(() => {
             </div>
             <div class="field">
               <div class="field-row">
-                <span class="field-label">Horizontal Gain (X)</span>
+                <span class="field-label">{{ t("stick.gainX") }}</span>
                 <ValStepper
                   :model-value="activeStick.x_scale"
                   :min="0.5"
@@ -2390,7 +2850,7 @@ onUnmounted(() => {
             </div>
             <div class="field">
               <div class="field-row">
-                <span class="field-label">Vertical Recoil Gain (Y)</span>
+                <span class="field-label">{{ t("stick.gainY") }}</span>
                 <ValStepper
                   :model-value="activeStick.y_scale"
                   :min="0.5"
@@ -2414,7 +2874,7 @@ onUnmounted(() => {
             <div class="field" v-if="activeSide === 'right'">
               <div class="field-row">
                 <span class="field-label" title="Rotational AA micro-engagement & sub-LSB continuous tracking while ADS/firing (0% = off)">
-                  Aim Assist Lock
+                  {{ t("stick.aaBoost") }}
                 </span>
                 <ValStepper
                   :model-value="activeStick.aa_boost ?? 0"
@@ -2438,15 +2898,15 @@ onUnmounted(() => {
             </div>
           </div>
 
-          <div class="strip-block">
+          <div class="ctrl-card">
             <div class="card-title">
-              <span>Geometry &amp; Centering</span>
+              <span>{{ t("stick.geometryCentering") }}</span>
               <button
                 class="btn"
                 :class="{ 'just-applied': appliedFlashKey === 'zero-center' }"
                 @click="calibrateCenter"
               >
-                {{ appliedFlashKey === "zero-center" ? "✓ Centered" : "Zero Center" }}
+                {{ appliedFlashKey === "zero-center" ? `✓ ${t('stick.zeroCenter')}` : t("stick.zeroCenter") }}
               </button>
             </div>
             <div class="seg-group">
@@ -2455,14 +2915,14 @@ onUnmounted(() => {
                 :class="{ active: activeStick.shaping === 'circular' }"
                 @click="activeStick.shaping = 'circular'; syncStickConfig(true); notifyApplied('Geometry: Circle Boundary')"
               >
-                Circle Boundary
+                {{ t("stick.circleBoundary") }}
               </button>
               <button
                 class="seg-btn"
                 :class="{ active: activeStick.shaping === 'raw_square' }"
                 @click="activeStick.shaping = 'raw_square'; syncStickConfig(true); notifyApplied('Geometry: Raw Square')"
               >
-                Raw Square
+                {{ t("stick.rawSquare") }}
               </button>
             </div>
             <div class="seg-group">
@@ -2471,29 +2931,49 @@ onUnmounted(() => {
                 :class="{ active: activeStick.deadzone.mode === 'radial' }"
                 @click="activeStick.deadzone.mode = 'radial'; syncStickConfig(true); notifyApplied('Deadzone Mode: Radial')"
               >
-                Radial DZ
+                {{ t("stick.radialDz") }}
               </button>
               <button
                 class="seg-btn"
                 :class="{ active: activeStick.deadzone.mode === 'axial' }"
                 @click="activeStick.deadzone.mode = 'axial'; syncStickConfig(true); notifyApplied('Deadzone Mode: Axial')"
               >
-                Axial DZ
+                {{ t("stick.axialDz") }}
               </button>
             </div>
             <div class="field">
               <div class="field-row">
                 <span class="field-label">
-                  Resolution / Bit
+                  {{ t("stick.resolutionBit") }}
                   <button
-                    v-if="activeHardwareModules.low_latency_8k_16bit"
+                    v-if="activeStick.bit_zones?.enabled"
                     type="button"
                     class="pill ok"
                     style="margin-left: 6px; cursor: pointer"
-                    title="Virtual 16-Bit / 8K Low-Latency aktif di lapisan hardware (buka Analog Modules)"
-                    @click="activeTab = 'modules'"
+                    :title="t('stick.bzActiveTip')"
+                    @click="stickSection = 'bitzones'"
                   >
-                    Virtual 16-Bit (8K ON)
+                    {{ t("stick.bitZonesOn") }} →
+                  </button>
+                  <button
+                    v-else-if="activeHardwareModules.low_latency_8k_16bit"
+                    type="button"
+                    class="pill ok"
+                    style="margin-left: 6px; cursor: pointer"
+                    :title="t('stick.virtual16Tip')"
+                    @click="openSettingsTarget('sticks')"
+                  >
+                    Virtual 16-Bit (8K)
+                  </button>
+                  <button
+                    v-if="!activeStick.bit_zones?.enabled"
+                    type="button"
+                    class="pill info"
+                    style="margin-left: 6px; cursor: pointer"
+                    :title="t('stick.bzOpenTip')"
+                    @click="stickSection = 'bitzones'"
+                  >
+                    {{ t("stickTab.bitzones") }} →
                   </button>
                 </span>
                 <ValStepper
@@ -2501,7 +2981,7 @@ onUnmounted(() => {
                   :min="8"
                   :max="12"
                   :step="1"
-                  :display="activeHardwareModules.low_latency_8k_16bit ? '16-bit (8K)' : `${activeStick.quantization_bits ?? 12}-bit`"
+                  :display="activeStick.bit_zones?.enabled ? 'Bit Zones' : activeHardwareModules.low_latency_8k_16bit ? '16-bit (8K)' : `${activeStick.quantization_bits ?? 12}-bit`"
                   @update:model-value="(v) => { activeStick!.quantization_bits = v; syncStickConfig(false); }"
                   @commit="syncStickConfig(true)"
                 />
@@ -2527,20 +3007,20 @@ onUnmounted(() => {
               <div style="display: flex; gap: 12px">
                 <label class="checkbox-row">
                   <input type="checkbox" v-model="activeStick.invert_x" @change="syncStickConfig(true)" />
-                  <span>Inv X</span>
+                  <span>{{ t("stick.invX") }}</span>
                 </label>
                 <label class="checkbox-row">
                   <input type="checkbox" v-model="activeStick.invert_y" @change="syncStickConfig(true)" />
-                  <span>Inv Y</span>
+                  <span>{{ t("stick.invY") }}</span>
                 </label>
               </div>
             </div>
           </div>
 
           <!-- GAMESIR-STYLE POINT ADJUSTMENT (NO-RECOIL & PERMANENT AA LOCK) -->
-          <div class="strip-block">
+          <div class="ctrl-card">
             <div class="card-title" style="flex-wrap: nowrap">
-              <span style="white-space: nowrap">Point Adjustment</span>
+              <span style="white-space: nowrap">{{ t("stick.pointAdj") }}</span>
               <div style="display: flex; gap: 8px; align-items: center; flex-shrink: 0">
                 <label class="checkbox-row" style="font-size: 11px">
                   <input
@@ -2548,7 +3028,7 @@ onUnmounted(() => {
                     :checked="pointAdj().enabled"
                     @change="pointAdj().enabled = ($event.target as HTMLInputElement).checked; syncStickConfig(true)"
                   />
-                  <span>Active</span>
+                  <span>{{ t("stick.active") }}</span>
                 </label>
                 <button
                   class="btn"
@@ -2556,18 +3036,18 @@ onUnmounted(() => {
                   style="padding: 3px 8px; font-size: 11px"
                   @click="resetPointAdj"
                 >
-                  {{ appliedFlashKey === "point-reset" ? "✓ Reset 0%" : "Reset 0%" }}
+                  {{ appliedFlashKey === "point-reset" ? `✓ ${t('stick.reset0')}` : t("stick.reset0") }}
                 </button>
               </div>
             </div>
 
-            <div style="display: flex; align-items: center; gap: 12px">
-              <div style="display: grid; grid-template-columns: 20px 60px 20px; grid-template-rows: 18px 60px 18px; align-items: center; justify-items: center; gap: 3px; flex-shrink: 0">
-                <div />
-                <button class="btn" style="padding: 1px 6px; font-size: 9.5px" title="Nudge Up 0.25%" @click="nudgePointAdj(0, -0.0025)">▲</button>
-                <div />
-                <button class="btn" style="padding: 4px 3px; font-size: 9.5px" title="Nudge Left 0.25%" @click="nudgePointAdj(-0.0025, 0)">◀</button>
-                <svg viewBox="-16 -16 32 32" width="60" height="60" style="background: var(--scope-bg); border: 1px solid var(--line); border-radius: 50%">
+            <div class="pa-workspace">
+              <div class="pa-dpad">
+                <div aria-hidden="true" />
+                <button type="button" class="btn pa-nudge-btn" title="Nudge Up 0.25%" @click="nudgePointAdj(0, -0.0025)">▲</button>
+                <div aria-hidden="true" />
+                <button type="button" class="btn pa-nudge-btn" title="Nudge Left 0.25%" @click="nudgePointAdj(-0.0025, 0)">◀</button>
+                <svg class="pa-radar-svg" viewBox="-16 -16 32 32" width="64" height="64">
                   <circle cx="0" cy="0" r="13.5" fill="none" stroke="var(--scope-grid)" stroke-width="0.6" />
                   <circle cx="0" cy="0" r="6.75" fill="none" stroke="var(--scope-grid)" stroke-dasharray="1.2,1.2" stroke-width="0.6" />
                   <circle cx="0" cy="0" r="3.375" fill="none" stroke="var(--scope-grid)" stroke-dasharray="0.9,1.2" stroke-width="0.45" />
@@ -2580,36 +3060,36 @@ onUnmounted(() => {
                     :fill="pointAdj().enabled ? 'var(--coral)' : 'var(--muted)'"
                   />
                 </svg>
-                <button class="btn" style="padding: 4px 3px; font-size: 9.5px" title="Nudge Right 0.25%" @click="nudgePointAdj(0.0025, 0)">▶</button>
-                <div />
-                <button class="btn" style="padding: 1px 6px; font-size: 9.5px" title="Nudge Down 0.25% (Anti-Recoil)" @click="nudgePointAdj(0, 0.0025)">▼</button>
-                <div />
+                <button type="button" class="btn pa-nudge-btn" title="Nudge Right 0.25%" @click="nudgePointAdj(0.0025, 0)">▶</button>
+                <div aria-hidden="true" />
+                <button type="button" class="btn pa-nudge-btn" title="Nudge Down 0.25% (Anti-Recoil)" @click="nudgePointAdj(0, 0.0025)">▼</button>
+                <div aria-hidden="true" />
               </div>
 
-              <div style="flex: 1; display: flex; flex-direction: column; gap: 5px; min-width: 0">
+              <div class="pa-sliders">
                 <div class="field-row" style="font-size: 11px; flex-wrap: nowrap">
                   <span class="field-label" style="white-space: nowrap">
-                    Raw Bias
+                    {{ t("stick.rawBias") }}
                     <span
                       v-if="pointAdj().enabled && !pointAdjEngagedNow"
                       style="color: var(--muted); margin-left: 3px"
                     >
-                      (Standby)
+                      ({{ t("stick.standby") }})
                     </span>
                     <span
                       v-else-if="pointAdjEngagedNow"
                       style="color: var(--ok); margin-left: 3px"
                     >
-                      (Live)
+                      ({{ t("stick.liveTag") }})
                     </span>
                   </span>
-                  <span class="field-val" style="color: var(--ice); white-space: nowrap">
+                  <span class="field-val" style="white-space: nowrap">
                     {{ formatPointPct(pointAdj().x_offset, "R", "L") }} · {{ formatPointPct(pointAdj().y_offset, "Down", "Up") }}
                   </span>
                 </div>
                 <div class="field">
                   <div class="field-row" style="font-size: 11px">
-                    <span class="field-label">Y Pull (↑ / ↓)</span>
+                    <span class="field-label">{{ t("stick.yPull") }}</span>
                     <ValStepper
                       :model-value="pointAdj().y_offset"
                       :min="-0.2"
@@ -2632,7 +3112,7 @@ onUnmounted(() => {
                 </div>
                 <div class="field">
                   <div class="field-row" style="font-size: 11px">
-                    <span class="field-label">X Offset (← / →)</span>
+                    <span class="field-label">{{ t("stick.xOffset") }}</span>
                     <ValStepper
                       :model-value="pointAdj().x_offset"
                       :min="-0.2"
@@ -2656,48 +3136,48 @@ onUnmounted(() => {
               </div>
             </div>
 
-            <div class="seg-group" style="margin-top: 2px; grid-template-columns: repeat(4, minmax(0, 1fr))">
+            <div class="seg-group pa-mode-row">
               <button
+                type="button"
                 class="seg-btn"
-                style="padding: 4px; font-size: 11px"
                 :class="{ active: pointAdj().mode === 'always' }"
-                @click="pointAdj().mode = 'always'; syncStickConfig(true); notifyApplied('Point Adj Mode: Always')"
+                @click="pointAdj().mode = 'always'; syncStickConfig(true); notifyApplied(`${t('stick.pointAdj')}: ${t('stick.modeAlways')}`)"
               >
-                Always
+                {{ t("stick.modeAlways") }}
               </button>
               <button
+                type="button"
                 class="seg-btn"
-                style="padding: 4px; font-size: 11px"
                 :class="{ active: pointAdj().mode === 'while_ads' }"
-                @click="pointAdj().mode = 'while_ads'; syncStickConfig(true); notifyApplied('Point Adj Mode: While ADS')"
+                @click="pointAdj().mode = 'while_ads'; syncStickConfig(true); notifyApplied(`${t('stick.pointAdj')}: ${t('stick.modeAds')}`)"
               >
-                While ADS
+                {{ t("stick.modeAds") }}
               </button>
               <button
+                type="button"
                 class="seg-btn"
-                style="padding: 4px; font-size: 11px"
                 :class="{ active: pointAdj().mode === 'while_firing' }"
-                @click="pointAdj().mode = 'while_firing'; syncStickConfig(true); notifyApplied('Point Adj Mode: While Fire')"
+                @click="pointAdj().mode = 'while_firing'; syncStickConfig(true); notifyApplied(`${t('stick.pointAdj')}: ${t('stick.modeFiring')}`)"
               >
-                While Fire
+                {{ t("stick.modeFiring") }}
               </button>
               <button
+                type="button"
                 class="seg-btn"
-                style="padding: 4px; font-size: 11px"
                 :class="{ active: pointAdj().mode === 'ads_and_firing' }"
-                @click="pointAdj().mode = 'ads_and_firing'; syncStickConfig(true); notifyApplied('Point Adj Mode: ADS + Fire')"
+                @click="pointAdj().mode = 'ads_and_firing'; syncStickConfig(true); notifyApplied(`${t('stick.pointAdj')}: ${t('stick.modeAdsFire')}`)"
               >
-                ADS+Fire
+                {{ t("stick.modeAdsFire") }}
               </button>
             </div>
 
-            <div class="seg-group" style="margin-top: 2px; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; padding: 3px">
+            <div class="pa-presets-row">
               <button
-                class="seg-btn"
-                style="padding: 5px 4px; font-size: 11px"
+                type="button"
+                class="btn btn-sm pa-preset-btn"
                 title="0.8% AA Drift Lock (Always)"
                 :class="{
-                  active: pointAdj().enabled && Math.abs(pointAdj().y_offset - 0.008) < 0.001 && pointAdj().mode === 'always',
+                  'btn-selected': pointAdj().enabled && Math.abs(pointAdj().y_offset - 0.008) < 0.001 && pointAdj().mode === 'always',
                   'just-applied': appliedFlashKey === 'pa:aa',
                 }"
                 @click="pointAdj().enabled = true; pointAdj().x_offset = 0; pointAdj().y_offset = 0.008; pointAdj().mode = 'always'; syncStickConfig(true); notifyApplied('Point Adj Applied: 0.8% AA Drift', 'pa:aa')"
@@ -2705,11 +3185,11 @@ onUnmounted(() => {
                 0.8% AA
               </button>
               <button
-                class="seg-btn"
-                style="padding: 5px 4px; font-size: 11px"
+                type="button"
+                class="btn btn-sm pa-preset-btn"
                 title="2.5% Light Anti-Recoil (While Firing)"
                 :class="{
-                  active: pointAdj().enabled && Math.abs(pointAdj().y_offset - 0.025) < 0.001 && pointAdj().mode === 'while_firing',
+                  'btn-selected': pointAdj().enabled && Math.abs(pointAdj().y_offset - 0.025) < 0.001 && pointAdj().mode === 'while_firing',
                   'just-applied': appliedFlashKey === 'pa:light',
                 }"
                 @click="pointAdj().enabled = true; pointAdj().x_offset = 0; pointAdj().y_offset = 0.025; pointAdj().mode = 'while_firing'; syncStickConfig(true); notifyApplied('Point Adj Applied: 2.5% Light', 'pa:light')"
@@ -2717,11 +3197,11 @@ onUnmounted(() => {
                 2.5% Light
               </button>
               <button
-                class="seg-btn"
-                style="padding: 5px 4px; font-size: 11px"
+                type="button"
+                class="btn btn-sm pa-preset-btn"
                 title="4.8% SMG Beam (While Firing)"
                 :class="{
-                  active: pointAdj().enabled && Math.abs(pointAdj().y_offset - 0.048) < 0.001 && pointAdj().mode === 'while_firing',
+                  'btn-selected': pointAdj().enabled && Math.abs(pointAdj().y_offset - 0.048) < 0.001 && pointAdj().mode === 'while_firing',
                   'just-applied': appliedFlashKey === 'pa:smg',
                 }"
                 @click="pointAdj().enabled = true; pointAdj().x_offset = 0; pointAdj().y_offset = 0.048; pointAdj().mode = 'while_firing'; syncStickConfig(true); notifyApplied('Point Adj Applied: 4.8% SMG Beam', 'pa:smg')"
@@ -2729,11 +3209,11 @@ onUnmounted(() => {
                 4.8% SMG
               </button>
               <button
-                class="seg-btn"
-                style="padding: 5px 4px; font-size: 11px"
+                type="button"
+                class="btn btn-sm pa-preset-btn"
                 title="6.5% Zero-Recoil (While Firing)"
                 :class="{
-                  active: pointAdj().enabled && Math.abs(pointAdj().y_offset - 0.065) < 0.001 && pointAdj().mode === 'while_firing',
+                  'btn-selected': pointAdj().enabled && Math.abs(pointAdj().y_offset - 0.065) < 0.001 && pointAdj().mode === 'while_firing',
                   'just-applied': appliedFlashKey === 'pa:zero',
                 }"
                 @click="pointAdj().enabled = true; pointAdj().x_offset = 0; pointAdj().y_offset = 0.065; pointAdj().mode = 'while_firing'; syncStickConfig(true); notifyApplied('Point Adj Applied: 6.5% Zero-Recoil', 'pa:zero')"
@@ -2779,25 +3259,25 @@ onUnmounted(() => {
 
           <div class="telemetry-strip">
             <div class="tel-cell">
-              <span class="tel-k">Output XY</span>
+              <span class="tel-k">{{ t("stick.outputXy") }}</span>
               <span class="tel-v">
                 {{ (activeOutput.out_norm_x * 100).toFixed(1) }}%, {{ (activeOutput.out_norm_y * 100).toFixed(1) }}%
               </span>
             </div>
             <div class="tel-cell">
-              <span class="tel-k">Raw to DS4</span>
+              <span class="tel-k">{{ t("stick.rawToDs4") }}</span>
               <span class="tel-v">
-                ({{ activeRaw.x }}, {{ activeRaw.y }}) to ({{ activeOutput.out_u8_x }}, {{ activeOutput.out_u8_y }})
+                ({{ activeRaw.x }},{{ activeRaw.y }}) → ({{ activeOutput.out_u8_x }},{{ activeOutput.out_u8_y }})
               </span>
             </div>
             <div class="tel-cell">
-              <span class="tel-k">Stick velocity</span>
+              <span class="tel-k">{{ t("stick.velocity") }}</span>
               <span class="tel-v" style="color: var(--ice)">
                 {{ activeOutput.stick_velocity.toFixed(1) }} / 128
               </span>
             </div>
             <div class="tel-cell">
-              <span class="tel-k">RC and snapback</span>
+              <span class="tel-k">{{ t("stick.rcSnap") }}</span>
               <span class="tel-v" style="color: var(--coral)">
                 {{ activeOutput.effective_rc_value }} ({{ activeOutput.snapbacks_blocked }} blocked)
               </span>
@@ -2806,21 +3286,21 @@ onUnmounted(() => {
 
           <div class="signal-summary">
             <div class="sig-card">
-              <span class="tel-k">RC filter</span>
+              <span class="tel-k">{{ t("stick.rcFilter") }}</span>
               <span class="tel-v" style="font-size: 12px">{{ rcSummaryText }}</span>
             </div>
             <div class="sig-card">
-              <span class="tel-k">Snapback guard</span>
+              <span class="tel-k">{{ t("stick.snapGuard") }}</span>
               <span class="tel-v" style="font-size: 12px">{{ snapSummaryText }}</span>
             </div>
             <div class="sig-card">
-              <span class="tel-k">Angle correction</span>
+              <span class="tel-k">{{ t("stick.angleCorr") }}</span>
               <span class="tel-v" style="font-size: 12px">{{ angleSummaryText }}</span>
             </div>
           </div>
 
           <div class="preset-bar">
-            <span class="field-label" style="font-weight: 600">Curve Presets</span>
+            <span class="field-label" style="font-weight: 600">{{ t("stick.curvePresets") }}</span>
             <div class="preset-chips">
               <button
                 v-for="p in presets"
@@ -2843,8 +3323,8 @@ onUnmounted(() => {
       <div class="bench-workspace wide" v-else-if="activeTab === 'sticks' && stickSection === 'filters'" key="sticks-filters">
         <section class="oled-stage">
           <div class="preset-bar" style="padding-top: 0; border-top: none; padding-bottom: 8px; border-bottom: 1px solid var(--line)">
-            <span class="field-label" style="font-weight: 600">Quick Filter Presets</span>
-            <div v-if="!editingFilterName" style="display: flex; align-items: center; gap: 6px; flex: 1; flex-wrap: wrap; max-width: 720px; min-width: 240px">
+            <span class="field-label" style="font-weight: 600">{{ t("filter.rcPresets") }}</span>
+            <div v-if="!editingFilterName" style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap; max-width: 720px; min-width: 240px">
               <select
                 v-model="selectedFilterPreset"
                 aria-label="RC and Snapback preset"
@@ -2862,14 +3342,14 @@ onUnmounted(() => {
                 :disabled="!selectedFilterPreset"
                 @click="selectedFilterPreset && applyFilterPreset(selectedFilterPreset)"
               >
-                {{ appliedFlashKey === "filter-apply" ? "✓ Applied" : "Apply" }}
+                {{ appliedFlashKey === "filter-apply" ? "✓" : t("home.activate") }}
               </button>
               <button
                 class="btn"
                 :class="{ 'just-applied': appliedFlashKey === 'filter-new' }"
                 @click="onCreateFilterPreset"
               >
-                New
+                {{ t("profile.new") }}
               </button>
               <button
                 class="btn"
@@ -2877,7 +3357,7 @@ onUnmounted(() => {
                 :disabled="!selectedFilterPresetObj"
                 @click="startFilterRename"
               >
-                Rename
+                {{ t("profile.rename") }}
               </button>
               <button
                 class="btn"
@@ -2885,7 +3365,7 @@ onUnmounted(() => {
                 :disabled="!selectedFilterPresetObj || filterPresetOptions.length <= 1"
                 @click="onDeleteFilterPreset"
               >
-                Del
+                {{ t("profile.delete") }}
               </button>
             </div>
             <div v-else style="display: flex; align-items: center; gap: 6px; flex: 1; max-width: 520px; min-width: 240px">
@@ -2896,8 +3376,8 @@ onUnmounted(() => {
                 @keyup.enter="commitFilterRename"
                 @keyup.esc="editingFilterName = false"
               />
-              <button class="btn btn-primary" @click="commitFilterRename">OK</button>
-              <button class="btn" @click="editingFilterName = false">Esc</button>
+              <button class="btn btn-primary" @click="commitFilterRename">{{ t("profile.confirmOk") }}</button>
+              <button class="btn" @click="editingFilterName = false">{{ t("profile.cancel") }}</button>
             </div>
           </div>
 
@@ -2955,18 +3435,35 @@ onUnmounted(() => {
         </section>
       </div>
 
+      <!-- WORKSPACE: STICKS -> BIT ZONES -->
+      <div class="bench-workspace wide" v-else-if="activeTab === 'sticks' && stickSection === 'bitzones'" key="sticks-bitzones">
+        <section class="oled-stage" style="overflow-y: auto">
+          <StickBitZonesPanel
+            :side="activeSide"
+            :side-label="activeSide === 'left' ? 'Left Stick' : 'Right Stick'"
+            :bit-zones="activeBitZones"
+            :output="activeOutput"
+            :low-latency-enabled="activeHardwareModules.low_latency_8k_16bit"
+            @update-bit-zones="updateBitZones"
+            @copy-to-other="copyBitZonesToOtherSide"
+            @reset="resetBitZones"
+            @notify="notifyApplied"
+          />
+        </section>
+      </div>
+
       <!-- WORKSPACE: STICKS -> FIREBIRD CALIBRATION -->
       <div class="bench-workspace wide" v-else-if="activeTab === 'sticks' && stickSection === 'calibration'" key="sticks-cal">
         <section class="oled-stage" style="display: flex; flex-direction: column; gap: 12px; overflow-y: auto">
           <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; border-bottom: 1px solid var(--line); padding-bottom: 10px">
-            <span class="field-label">Active Sensor Layer: <strong style="color: var(--text)">{{ moduleShortTagForSide('right') }} (R) · {{ moduleShortTagForSide('left') }} (L)</strong></span>
+            <span class="field-label">{{ t("stick.activeSensorLayer") }}: <strong style="color: var(--text)">{{ moduleShortTagForSide('right') }} (R) · {{ moduleShortTagForSide('left') }} (L)</strong></span>
             <button
               type="button"
               class="pill info"
               style="cursor: pointer"
-              @click="activeTab = 'modules'"
+              @click="openSettingsTarget('sticks')"
             >
-              Configure Analog Module ({{ modulesNavTag }}) →
+              {{ t("stick.configModule") }} ({{ modulesNavTag }}) →
             </button>
           </div>
           <StickCalibrationPanel
@@ -2994,9 +3491,9 @@ onUnmounted(() => {
       <!-- WORKSPACE: TRIGGERS (L2 / R2) -->
       <div class="bench-workspace" v-else-if="activeTab === 'triggers'" key="triggers">
         <section class="strip">
-          <div class="strip-block">
+          <div class="ctrl-card">
             <div class="card-title">
-              <span>Trigger Deadzone</span>
+              <span>{{ t("trig.deadzone") }}</span>
               <span class="field-val">
                 {{ Math.round(activeTrigger.deadzone.inner * 100) }}% — {{ Math.round(activeTrigger.deadzone.outer * 100) }}%
               </span>
@@ -3004,29 +3501,29 @@ onUnmounted(() => {
             <DualRangeSlider
               :min-val="activeTrigger.deadzone.inner"
               :max-val="activeTrigger.deadzone.outer"
-              min-label="Initial"
-              max-label="Max"
+              :min-label="t('range.initial')"
+              :max-label="t('range.max')"
               @update:min-val="(v) => { activeTrigger!.deadzone.inner = v; syncTriggerConfig(false); }"
               @update:max-val="(v) => { activeTrigger!.deadzone.outer = v; syncTriggerConfig(false); }"
               @commit="syncTriggerConfig(true)"
             />
           </div>
 
-          <div class="strip-block">
-            <div class="card-title">Trigger Anti-Deadzone</div>
+          <div class="ctrl-card">
+            <div class="card-title">{{ t("trig.antiDeadzone") }}</div>
             <DualRangeSlider
               :min-val="activeTrigger.deadzone.anti_inner"
               :max-val="activeTrigger.deadzone.anti_outer"
-              min-label="Floor"
-              max-label="Ceiling"
+              :min-label="t('stick.floor')"
+              :max-label="t('stick.ceiling')"
               @update:min-val="(v) => { activeTrigger!.deadzone.anti_inner = v; syncTriggerConfig(false); }"
               @update:max-val="(v) => { activeTrigger!.deadzone.anti_outer = v; syncTriggerConfig(false); }"
               @commit="syncTriggerConfig(true)"
             />
           </div>
 
-          <div class="strip-block">
-            <div class="card-title">Trigger Curve Adjustment</div>
+          <div class="ctrl-card">
+            <div class="card-title">{{ t("trig.curveTitle") }}</div>
             <div class="curve-cards">
               <button
                 class="curve-card"
@@ -3036,7 +3533,7 @@ onUnmounted(() => {
                 <svg viewBox="0 0 28 28" width="20" height="20">
                   <line x1="4" y1="24" x2="24" y2="4" stroke="currentColor" stroke-width="2.2" />
                 </svg>
-                <span>Linear</span>
+                <span>{{ t("stick.curveLinear") }}</span>
               </button>
               <button
                 class="curve-card"
@@ -3046,7 +3543,7 @@ onUnmounted(() => {
                 <svg viewBox="0 0 28 28" width="20" height="20">
                   <path d="M4 24 Q 18 22, 24 4" fill="none" stroke="currentColor" stroke-width="2.2" />
                 </svg>
-                <span>Smooth</span>
+                <span>{{ t("trig.curveSmooth") }}</span>
               </button>
               <button
                 class="curve-card"
@@ -3056,7 +3553,7 @@ onUnmounted(() => {
                 <svg viewBox="0 0 28 28" width="20" height="20">
                   <path d="M4 24 Q 10 6, 24 4" fill="none" stroke="currentColor" stroke-width="2.2" />
                 </svg>
-                <span>Fast</span>
+                <span>{{ t("stick.curveConvex") }}</span>
               </button>
               <button
                 class="curve-card"
@@ -3068,12 +3565,12 @@ onUnmounted(() => {
                   <circle cx="10" cy="19" r="2" fill="currentColor" />
                   <circle cx="18" cy="9" r="2" fill="currentColor" />
                 </svg>
-                <span>Custom</span>
+                <span>{{ t("stick.curveCustom") }}</span>
               </button>
             </div>
             <div v-if="activeTrigger.curve_mode.type !== 'linear'" class="field">
               <div class="field-row">
-                <span class="field-label">Curvature</span>
+                <span class="field-label">{{ t("stick.curvature") }}</span>
                 <ValStepper
                   :model-value="currentTriggerCurvaturePct"
                   :min="0"
@@ -3096,29 +3593,29 @@ onUnmounted(() => {
             </div>
           </div>
 
-          <div class="strip-block">
-            <div class="card-title">Hair Trigger Mode</div>
+          <div class="ctrl-card">
+            <div class="card-title">{{ t("trig.hairModeTitle") }}</div>
             <div class="seg-group" style="grid-template-columns: repeat(3, 1fr)">
               <button
                 class="seg-btn"
                 :class="{ active: activeTrigger.hair_mode === 'off' }"
                 @click="activeTrigger.hair_mode = 'off'; syncTriggerConfig(true); notifyApplied('Hair Trigger: Off')"
               >
-                Off
+                {{ t("trig.modeOff") }}
               </button>
               <button
                 class="seg-btn"
                 :class="{ active: activeTrigger.hair_mode === 'adaptive' }"
                 @click="activeTrigger.hair_mode = 'adaptive'; syncTriggerConfig(true); notifyApplied('Hair Trigger: Adaptive')"
               >
-                Adaptive
+                {{ t("trig.hairAdaptive") }}
               </button>
               <button
                 class="seg-btn"
                 :class="{ active: activeTrigger.hair_mode === 'fixed' }"
                 @click="activeTrigger.hair_mode = 'fixed'; syncTriggerConfig(true); notifyApplied('Hair Trigger: Fixed')"
               >
-                Fixed
+                {{ t("trig.hairFixed") }}
               </button>
             </div>
 
@@ -3126,7 +3623,7 @@ onUnmounted(() => {
               <div class="field">
                 <div class="field-row">
                   <span class="field-label">
-                    {{ activeTrigger.hair_mode === "fixed" ? "Initial (Start Actuation)" : "Actuation Point" }}
+                    {{ activeTrigger.hair_mode === "fixed" ? t("trig.startActuation") : t("trig.actuation") }}
                   </span>
                   <ValStepper
                     :model-value="activeTrigger.actuation_point"
@@ -3151,7 +3648,7 @@ onUnmounted(() => {
 
               <div v-if="activeTrigger.hair_mode === 'fixed'" class="field">
                 <div class="field-row">
-                  <span class="field-label">Max (Full 100% Stroke)</span>
+                  <span class="field-label">{{ t("trig.maxStroke") }}</span>
                   <ValStepper
                     :model-value="activeTrigger.fixed_max ?? activeTrigger.actuation_point"
                     :min="0.005"
@@ -3177,7 +3674,7 @@ onUnmounted(() => {
             <template v-if="activeTrigger.hair_mode === 'adaptive'">
               <div class="field">
                 <div class="field-row">
-                  <span class="field-label">Rapid Press Δ (Re-fire)</span>
+                  <span class="field-label">{{ t("trig.rapidPressField") }}</span>
                   <ValStepper
                     :model-value="activeTrigger.rapid_press_delta"
                     :min="0.01"
@@ -3200,7 +3697,7 @@ onUnmounted(() => {
               </div>
               <div class="field">
                 <div class="field-row">
-                  <span class="field-label">Rapid Release Δ (Reset)</span>
+                  <span class="field-label">{{ t("trig.rapidReleaseField") }}</span>
                   <ValStepper
                     :model-value="activeTrigger.rapid_release_delta"
                     :min="0.03"
@@ -3224,11 +3721,11 @@ onUnmounted(() => {
             </template>
           </div>
 
-          <div class="strip-block">
-            <div class="card-title">Anti-Drop Spray &amp; Tap Stabilizer</div>
+          <div class="ctrl-card">
+            <div class="card-title">{{ t("trig.stabilizerTitle") }}</div>
             <div class="field">
               <div class="field-row">
-                <span class="field-label">Min Firing Pulse (Tap Hold)</span>
+                <span class="field-label">{{ t("trig.minPulseField") }}</span>
                 <ValStepper
                   :model-value="Math.round(activeTrigger.min_pulse_ms ?? 0)"
                   :min="0"
@@ -3251,7 +3748,7 @@ onUnmounted(() => {
             </div>
             <div class="field">
               <div class="field-row">
-                <span class="field-label">Spray Release Hold</span>
+                <span class="field-label">{{ t("trig.sprayHoldField") }}</span>
                 <ValStepper
                   :model-value="Math.round(activeTrigger.release_hold_ms ?? 0)"
                   :min="0"
@@ -3274,7 +3771,7 @@ onUnmounted(() => {
             </div>
             <div class="field">
               <div class="field-row">
-                <span class="field-label">Release Hysteresis</span>
+                <span class="field-label">{{ t("trig.hysteresisField") }}</span>
                 <ValStepper
                   :model-value="activeTrigger.hysteresis ?? 0.005"
                   :min="0"
@@ -3297,17 +3794,17 @@ onUnmounted(() => {
             </div>
           </div>
 
-          <div class="strip-block">
-            <div class="card-title">DualSense Tactile Trigger Feel</div>
+          <div class="ctrl-card">
+            <div class="card-title">{{ t("trig.feelTitle") }}</div>
             <select v-model="activeTrigger.physical_stop" @change="syncTriggerConfig(true); notifyApplied(`Trigger Feel: ${activeTrigger.physical_stop}`)">
-              <option value="off">Off (Standar DS5 Paling Ringan — 0g Motor)</option>
-              <option value="clicky_snap">Clicky Snap (~2–11% — Ringan &amp; Clicky)</option>
-              <option value="light_wall">Light Stop (~22% Travel)</option>
-              <option value="firm_wall">Firm Stop (~15% Travel — Berat)</option>
+              <option value="off">{{ t("trig.feelOff") }}</option>
+              <option value="clicky_snap">{{ t("trig.feelClicky") }}</option>
+              <option value="light_wall">{{ t("trig.feelLight") }}</option>
+              <option value="firm_wall">{{ t("trig.feelFirm") }}</option>
             </select>
           </div>
 
-          <div class="strip-block">
+          <div class="ctrl-card">
             <TurboControlBlock
               :cfg="activeTrigger"
               embedded
@@ -3319,12 +3816,23 @@ onUnmounted(() => {
         <section class="oled-stage">
           <div class="card-title">
             <span>{{ activeSide === "left" ? "L2 Trigger" : "R2 Trigger" }} Firing Analyzer</span>
-            <span class="brand-sub" v-if="activeTrigger.turbo_enabled">
-              Turbo {{ Math.round(activeTrigger.turbo_rate_hz ?? 20) }} Hz{{ activeTrigger.continuous_trigger ? " · 1-Tap Continuous" : "" }} aktif
-            </span>
-            <span class="brand-sub" v-else-if="activeTrigger.hair_mode !== 'off'">
-              {{ activeTrigger.hair_mode === "fixed" ? "Fixed 0→255 / Short-Stroke aktif" : "Adaptive Rapid Trigger aktif" }}
-            </span>
+            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap">
+              <button
+                type="button"
+                class="pill info"
+                style="cursor: pointer"
+                title="Open upstream Trigger hardware sensor & phase lead settings"
+                @click="openSettingsTarget('triggers')"
+              >
+                HW: {{ trigShortTagForSide(activeSide) }}{{ activeHardwareModules.low_latency_8k_16bit && activeHardwareTriggers[activeSide].kind !== 'raw_bypass' ? ' · 16b/8K' : '' }} →
+              </button>
+              <span class="brand-sub" v-if="activeTrigger.turbo_enabled">
+                {{ t("trig.turboActiveBadge", { hz: String(Math.round(activeTrigger.turbo_rate_hz ?? 20)) }) }}{{ activeTrigger.continuous_trigger ? ` · ${t("trig.continuousTag")}` : "" }}
+              </span>
+              <span class="brand-sub" v-else-if="activeTrigger.hair_mode !== 'off'">
+                {{ activeTrigger.hair_mode === "fixed" ? t("trig.hairFixedBadge") : t("trig.hairAdaptiveBadge") }}
+              </span>
+            </div>
           </div>
 
           <div class="dual-scopes">
@@ -3351,7 +3859,7 @@ onUnmounted(() => {
           </div>
 
           <div class="preset-bar">
-            <span class="field-label" style="font-weight: 600">Trigger Firing Presets</span>
+            <span class="field-label" style="font-weight: 600">{{ t("trig.presetsTitle") }}</span>
             <div class="preset-chips">
               <button class="btn" :class="{ 'btn-primary': !profile.right_trigger.turbo_enabled, 'just-applied': appliedFlashKey === 'trigger-preset:feather_stock' }" @click="applyTriggerPreset('feather_stock')">Feather Stock DS5 (0.8%)</button>
               <button class="btn" :class="{ 'just-applied': appliedFlashKey === 'trigger-preset:feather_short' }" @click="applyTriggerPreset('feather_short')">Short-Stroke (1–12%)</button>
@@ -3378,7 +3886,16 @@ onUnmounted(() => {
       <div class="bench-workspace wide" v-else-if="activeTab === 'bumpers'" key="bumpers">
         <section class="oled-stage">
           <div class="preset-bar" style="padding-top: 0; border-top: none; padding-bottom: 8px; border-bottom: 1px solid var(--line)">
-            <span class="field-label" style="font-weight: 600">Bumper Firing Presets</span>
+            <span class="field-label" style="font-weight: 600">{{ t("bump.presetsTitle") }}</span>
+            <button
+              type="button"
+              class="pill info"
+              style="cursor: pointer; margin-left: auto"
+              title="Open upstream Switch & 4-Way D-Pad hardware settings"
+              @click="openSettingsTarget('switches')"
+            >
+              HW Switch: {{ switchGroupTag('bumpers') }}{{ activeHardwareSwitches.dpad_strict_4way ? ' · 4-Way D-Pad' : '' }} →
+            </button>
             <div class="preset-chips">
               <button
                 class="btn"
@@ -3469,40 +3986,14 @@ onUnmounted(() => {
         :presets="gyroPresets"
         :connected="!!telemetry?.connected"
         :applied-flash-key="appliedFlashKey"
+        :game-map="profileGameMap"
+        :save-status="saveStatus"
         @sync="syncGyroConfig"
         @apply-preset="applyGyroPreset"
         @start-cal="startGyroCalibration"
         @cancel-cal="cancelGyroCalibration"
         @reset-cal="resetGyroCalibration"
         @simulate="onSimulateGyro"
-        @notify="(msg, fk) => notifyApplied(msg, fk ?? '')"
-      />
-
-      <!-- WORKSPACE: USB POLLING RATE (HIDUSBF) -->
-      <div class="bench-workspace wide" v-else-if="activeTab === 'usb'" key="usb">
-        <section class="oled-stage" style="overflow-y: auto">
-          <UsbPollingPanel
-            :telemetry="telemetry"
-            @status-updated="(s) => { usbStatus = s; }"
-            @applied="(msg) => notifyApplied(msg)"
-          />
-        </section>
-      </div>
-
-      <!-- WORKSPACE: HARDWARE ANALOG MODULES & 8K/16-BIT LOW-LATENCY -->
-      <AnalogModulePanel
-        v-else-if="activeTab === 'modules'"
-        key="modules"
-        :config="activeHardwareModules"
-        :presets="modulePresets"
-        :telemetry="telemetry"
-        :last-probe-result="lastModuleProbeResult"
-        :applied-flash-key="appliedFlashKey"
-        @update-config="syncHardwareModules"
-        @start-probe="startModuleProbe"
-        @advance-probe="advanceModuleProbe"
-        @finish-probe="finishModuleProbe"
-        @cancel-probe="cancelModuleProbe"
         @notify="(msg, fk) => notifyApplied(msg, fk ?? '')"
       />
 
@@ -3513,23 +4004,56 @@ onUnmounted(() => {
         :config="activeLightbar"
         :telemetry="telemetry"
         :applied-flash-key="appliedFlashKey"
+        :game-map="profileGameMap"
+        :save-status="saveStatus"
         @sync="syncLightbarConfig"
         @notify="(msg, fk) => notifyApplied(msg, fk ?? '')"
         @inspect-zone="onInspectHairlineZone"
       />
 
-      <!-- WORKSPACE: DESIGN STUDIO -->
-      <div class="bench-workspace wide" v-else key="design">
-        <section class="oled-stage" style="overflow-y: auto">
-          <ThemeStudioPanel
-            :prefs="designPrefs"
-            :telemetry="telemetry"
-            @update:prefs="onUpdateDesignPrefs"
-            @applied="(msg) => notifyApplied(msg)"
-            @inspect-zone="onInspectHairlineZone"
-          />
-        </section>
-      </div>
+      <!-- WORKSPACE: UNIFIED SETTINGS HUB -->
+      <SettingsHubPanel
+        v-else
+        key="settings"
+        :sub-tab="settingsTab"
+        :hardware-sub-tab="hardwareSubTab"
+        :prefs="designPrefs"
+        :store="store"
+        :telemetry="telemetry"
+        :usb-status="usbStatus"
+        :module-presets="modulePresets"
+        :trigger-presets="triggerPresets"
+        :switch-presets="switchPresets"
+        :hardware-modules="activeHardwareModules"
+        :hardware-triggers="activeHardwareTriggers"
+        :hardware-switches="activeHardwareSwitches"
+        :last-probe-result="lastModuleProbeResult"
+        :applied-flash-key="appliedFlashKey"
+        :game-map="profileGameMap"
+        :save-status="saveStatus"
+        @update:subTab="(tb: SettingsTabId) => { settingsTab = tb; }"
+        @update:hardwareSubTab="(hb: HardwareSubTabId) => { hardwareSubTab = hb; }"
+        @update:prefs="onUpdateDesignPrefs"
+        @switch-profile="onSwitchProfile"
+        @quick-profile="applyQuickProfileKind"
+        @create-profile="onCreateProfile"
+        @rename-profile="renameActiveProfileDirect"
+        @delete-profile="onDeleteProfile"
+        @import-profile="onImportShareCode"
+        @set-output-mode="setOutputMode"
+        @update-game="onUpdateProfileGame"
+        @update-hardware-modules="syncHardwareModules"
+        @update-hardware-triggers="syncHardwareTriggers"
+        @update-hardware-switches="syncHardwareSwitches"
+        @reset-switch-stats="resetHardwareSwitchStats"
+        @start-probe="startModuleProbe"
+        @advance-probe="advanceModuleProbe"
+        @finish-probe="finishModuleProbe"
+        @cancel-probe="cancelModuleProbe"
+        @usb-status-updated="(s: UsbPollingStatus) => { usbStatus = s; }"
+        @inspect-zone="onInspectHairlineZone"
+        @notify="(msg: string, fk?: string) => notifyApplied(msg, fk ?? '')"
+      />
     </main>
 
     <Transition name="toast-pop">

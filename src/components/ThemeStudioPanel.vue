@@ -1,16 +1,19 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import HairlineConsole from "./HairlineConsole.vue";
+import { t } from "../i18n";
 import {
   ACCENT_SWATCHES,
   DEFAULT_DESIGN_PREFS,
   THEME_CONCEPTS,
+  findThemeConcept,
   type DesignPreferences,
   type LayoutMode,
   type MotionMode,
   type RadiusMode,
   type SurfaceMode,
   type ThemeConcept,
+  type TypographyVoiceMode,
 } from "../themes";
 import type { TelemetryFrame } from "../types";
 
@@ -38,9 +41,7 @@ function flash(key: string, message: string) {
   emit("applied", message);
 }
 
-const activeConcept = computed(
-  () => THEME_CONCEPTS.find((c) => c.id === props.prefs.themeId) ?? THEME_CONCEPTS[0]
-);
+const activeConcept = computed(() => findThemeConcept(props.prefs.themeId));
 
 function selectConcept(concept: ThemeConcept) {
   if (lockLayout.value) {
@@ -49,7 +50,7 @@ function selectConcept(concept: ThemeConcept) {
       themeId: concept.id,
       customAccent: null,
     });
-    flash(`concept:${concept.id}`, `Palette applied: ${concept.name}`);
+    flash(`concept:${concept.id}`, `${t("studio.concepts")}: ${concept.name}`);
   } else {
     emit("update:prefs", {
       themeId: concept.id,
@@ -57,9 +58,10 @@ function selectConcept(concept: ThemeConcept) {
       surface: concept.recommended.surface,
       radius: concept.recommended.radius,
       motion: props.prefs.motion,
+      typographyVoice: props.prefs.typographyVoice ?? "auto",
       customAccent: null,
     });
-    flash(`concept:${concept.id}`, `Concept applied: ${concept.name}`);
+    flash(`concept:${concept.id}`, `${t("studio.concepts")}: ${concept.name}`);
   }
 }
 
@@ -73,7 +75,7 @@ function patchPref<K extends keyof DesignPreferences>(key: K, val: DesignPrefere
 
 function resetStudio() {
   emit("update:prefs", { ...DEFAULT_DESIGN_PREFS });
-  flash("reset-studio", "Reset to Obsidian Studio");
+  flash("reset-studio", "Reset to NERV MAGI");
 }
 
 const layoutModes: Array<{ id: LayoutMode; label: string }> = [
@@ -93,6 +95,12 @@ const radiusModes: Array<{ id: RadiusMode; label: string }> = [
   { id: "sharp", label: "4px" },
   { id: "precision", label: "8px" },
   { id: "soft", label: "12px" },
+];
+
+const typoVoices: Array<{ id: TypographyVoiceMode; labelKey: "studio.typoAuto" | "studio.typoSans" | "studio.typoMono" }> = [
+  { id: "auto", labelKey: "studio.typoAuto" },
+  { id: "sans", labelKey: "studio.typoSans" },
+  { id: "mono", labelKey: "studio.typoMono" },
 ];
 
 const motionModes: Array<{ id: MotionMode; label: string }> = [
@@ -153,7 +161,7 @@ const motionModes: Array<{ id: MotionMode; label: string }> = [
     <div class="studio-right">
       <div class="studio-right-head">
         <div>
-          <h2 class="studio-title">Design direction</h2>
+          <h2 class="studio-title">{{ t("studio.concepts") }}</h2>
           <p class="studio-sub">
             Switch structural theme, typography voice, and canvas contrast without affecting DSP filters.
           </p>
@@ -161,7 +169,7 @@ const motionModes: Array<{ id: MotionMode; label: string }> = [
         <div class="studio-head-actions">
           <label class="checkbox-row" style="font-size: 11.5px; white-space: nowrap">
             <input type="checkbox" v-model="lockLayout" />
-            <span>Keep layout</span>
+            <span>{{ t("studio.keepLayout") }}</span>
           </label>
           <button
             type="button"
@@ -169,7 +177,7 @@ const motionModes: Array<{ id: MotionMode; label: string }> = [
             :class="{ 'just-applied': flashKey === 'reset-studio' }"
             @click="resetStudio"
           >
-            {{ flashKey === "reset-studio" ? "Reset applied" : "Reset" }}
+            {{ flashKey === "reset-studio" ? t("studio.resetDone") : t("studio.reset") }}
           </button>
         </div>
       </div>
@@ -195,18 +203,18 @@ const motionModes: Array<{ id: MotionMode; label: string }> = [
           <span class="concept-copy">
             <span class="concept-name-row">
               <strong>{{ concept.name }}</strong>
-              <span class="concept-arch">{{ concept.architectureNote }}</span>
+              <span class="concept-arch">{{ concept.archKey ? t(concept.archKey) : concept.architectureNote }}</span>
             </span>
-            <span class="concept-desc">{{ concept.tagline }}</span>
+            <span class="concept-desc">{{ concept.taglineKey ? t(concept.taglineKey) : concept.tagline }}</span>
           </span>
 
           <span class="concept-state mono">
             {{
               flashKey === `concept:${concept.id}`
-                ? "Applied"
+                ? "✓"
                 : prefs.themeId === concept.id
-                  ? "Active"
-                  : "Select"
+                  ? t("settings.langActive")
+                  : ""
             }}
           </span>
         </button>
@@ -215,7 +223,7 @@ const motionModes: Array<{ id: MotionMode; label: string }> = [
       <div class="studio-arch-grid">
         <div class="field">
           <div class="field-row">
-            <span class="field-label">Shell layout</span>
+            <span class="field-label">{{ t("studio.shellLayout") }}</span>
             <span class="mono muted-val">{{ prefs.layout }}</span>
           </div>
           <div class="seg-group seg-4" role="radiogroup" aria-label="Workspace layout">
@@ -234,7 +242,7 @@ const motionModes: Array<{ id: MotionMode; label: string }> = [
 
         <div class="studio-triple-controls">
           <div class="field">
-            <span class="field-label">Surface</span>
+            <span class="field-label">{{ t("studio.surface") }}</span>
             <div class="seg-group seg-3">
               <button
                 v-for="s in surfaceModes"
@@ -250,7 +258,7 @@ const motionModes: Array<{ id: MotionMode; label: string }> = [
           </div>
 
           <div class="field">
-            <span class="field-label">Corners</span>
+            <span class="field-label">{{ t("studio.radius") }}</span>
             <div class="seg-group seg-3">
               <button
                 v-for="r in radiusModes"
@@ -266,7 +274,7 @@ const motionModes: Array<{ id: MotionMode; label: string }> = [
           </div>
 
           <div class="field">
-            <span class="field-label">Motion</span>
+            <span class="field-label">{{ t("studio.motion") }}</span>
             <div class="seg-group seg-3">
               <button
                 v-for="m in motionModes"
@@ -279,6 +287,25 @@ const motionModes: Array<{ id: MotionMode; label: string }> = [
                 {{ m.label }}
               </button>
             </div>
+          </div>
+        </div>
+
+        <div class="field">
+          <div class="field-row">
+            <span class="field-label">{{ t("studio.typography") }}</span>
+            <span class="mono muted-val">{{ prefs.typographyVoice ?? "auto" }}</span>
+          </div>
+          <div class="seg-group seg-3" role="radiogroup" :aria-label="t('studio.typography')">
+            <button
+              v-for="tv in typoVoices"
+              :key="tv.id"
+              type="button"
+              class="seg-btn"
+              :class="{ active: (prefs.typographyVoice ?? 'auto') === tv.id }"
+              @click="patchPref('typographyVoice', tv.id, `Typography: ${t(tv.labelKey)}`)"
+            >
+              {{ t(tv.labelKey) }}
+            </button>
           </div>
         </div>
       </div>
@@ -327,8 +354,8 @@ const motionModes: Array<{ id: MotionMode; label: string }> = [
 
 .zone-chip:hover {
   color: var(--text);
-  border-color: var(--coral-border);
-  background: var(--accent-soft);
+  border-color: var(--line-hi);
+  background: var(--panel-2);
 }
 
 .zone-chip:active {
@@ -422,11 +449,11 @@ const motionModes: Array<{ id: MotionMode; label: string }> = [
 }
 
 .concept-row:hover {
-  background: var(--accent-soft);
+  background: var(--panel);
 }
 
 .concept-row.active {
-  background: var(--well);
+  background: var(--panel-2);
 }
 
 .swatch-trio {
@@ -480,9 +507,9 @@ const motionModes: Array<{ id: MotionMode; label: string }> = [
 }
 
 .concept-row.active .concept-state {
-  color: var(--coral);
-  border-color: var(--coral-border);
-  background: var(--coral-soft);
+  color: var(--text);
+  border-color: var(--line-hi);
+  background: var(--well);
   font-weight: 500;
 }
 

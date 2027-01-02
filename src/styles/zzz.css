@@ -1,0 +1,787 @@
+/* ==========================================================================
+   DS Connect — Zenless Zone Zero Phaethon HDD CRT Theme
+   Strictly scoped under :root[data-theme="zzz-hdd"] — zero bleed.
+   ========================================================================== */
+
+:root[data-theme="zzz-hdd"] {
+  --zzz-lime: #c8ff00;
+  --zzz-orange: #ff7b1c;
+  --zzz-ink: #101013;
+  --zzz-white: #f3f4f6;
+  --zzz-muted-ink: #d4d6dc;
+  --zzz-panel: #17171b;
+  --zzz-flash-row: #2b2c34;
+  --zzz-shadow-blk: 0 1px 0 rgba(255, 255, 255, 0.06), 3px 3px 0 #09090b;
+  --zzz-shadow-modal: 0 0 0 1px rgba(200, 255, 0, 0.35), 6px 6px 0 #09090b;
+  --zzz-display: "Space Grotesk", "Geist Variable", "Noto Sans JP Variable", sans-serif;
+}
+
+:root[data-theme="zzz-hdd"][data-radius="sharp"] {
+  --radius-frame: 0px !important;
+  --radius-card: 0px !important;
+  --radius-ctrl: 0px !important;
+}
+
+:root[data-theme="zzz-hdd"][data-radius="precision"] {
+  --radius-frame: 6px !important;
+  --radius-card: 5px !important;
+  --radius-ctrl: 4px !important;
+}
+
+:root[data-theme="zzz-hdd"][data-radius="soft"] {
+  --radius-frame: 12px !important;
+  --radius-card: 10px !important;
+  --radius-ctrl: 7px !important;
+}
+
+:root[data-theme="zzz-hdd"][data-surface="matte"] {
+  --zzz-shadow-blk: 0 0 0 0 transparent;
+  --zzz-shadow-modal: 0 0 0 0 transparent;
+}
+
+:root[data-theme="zzz-hdd"][data-surface="glass"] {
+  --panel: rgba(23, 23, 27, 0.88) !important;
+  --panel-2: rgba(33, 33, 39, 0.90) !important;
+  --well: rgba(12, 13, 16, 0.86) !important;
+}
+
+:root[data-theme="zzz-hdd"][data-surface="glass"] :is(.topbar-shell, .bench, .oled-stage, .strip, .pawon-backdrop) {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+:root[data-theme="zzz-hdd"][data-typo="mono"] {
+  --zzz-display: var(--mono);
+}
+
+/* Base EN / ID Geometric Cassette Typography */
+:root[data-theme="zzz-hdd"] :is(
+  h1,
+  h2,
+  h3,
+  .brand-title,
+  .card-title,
+  .topbar-tab,
+  .wing-title-btn,
+  .slot-id-label,
+  .pawon-title,
+  .pawon-game-display,
+  .concept-name-row strong,
+  .concept-state,
+  .btn,
+  .seg-btn,
+  .pill:not(.mono)
+) {
+  font-family: var(--zzz-display);
+  line-height: normal;
+}
+
+:root[data-theme="zzz-hdd"] .pill:not(.mono) {
+  font-family: var(--zzz-display);
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+/* Strict Upright Japanese Rules + Mono Toggle Support */
+:root[data-theme="zzz-hdd"][data-lang="ja"] :is(
+  h1,
+  h2,
+  h3,
+  .brand-title,
+  .card-title,
+  .topbar-tab,
+  .wing-title-btn,
+  .slot-id-label,
+  .pawon-title,
+  .pawon-game-display,
+  .concept-name-row strong,
+  .concept-state,
+  .topbar-chip,
+  .theme-quick-btn,
+  .btn,
+  .seg-btn,
+  .pill:not(.mono)
+) {
+  font-family: "Noto Sans JP Variable", sans-serif;
+  font-style: normal;
+  line-break: strict;
+  font-synthesis-weight: none;
+  text-shadow: none;
+  letter-spacing: 0;
+}
+
+:root[data-theme="zzz-hdd"][data-lang="ja"][data-typo="mono"] :is(
+  h1,
+  h2,
+  h3,
+  .brand-title,
+  .card-title,
+  .topbar-tab,
+  .wing-title-btn,
+  .slot-id-label,
+  .pawon-title,
+  .pawon-game-display,
+  .concept-name-row strong,
+  .concept-state,
+  .topbar-chip,
+  .theme-quick-btn,
+  .btn,
+  .seg-btn,
+  .pill:not(.mono)
+) {
+  font-family: var(--mono);
+  font-style: normal;
+  line-break: strict;
+  font-synthesis-weight: none;
+  text-shadow: none;
+  letter-spacing: 0;
+}
+
+/* Topbar Shell, Cassette Pill Navigation & Indicators */
+:root[data-theme="zzz-hdd"] .topbar-shell {
+  background: var(--panel);
+  border-bottom: 2px solid #2b2b34;
+  box-shadow: inset 0 -1px 0 rgba(200, 255, 0, 0.14), 0 3px 0 #0a0a0d;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+:root[data-theme="zzz-hdd"] .brand-title {
+  color: var(--zzz-white);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+:root[data-theme="zzz-hdd"] .topbar-nav {
+  align-items: center;
+}
+
+:root[data-theme="zzz-hdd"] .topbar-tab {
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: var(--well);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: var(--zzz-white);
+  font-weight: 500;
+}
+
+:root[data-theme="zzz-hdd"] .topbar-tab:hover {
+  background: var(--panel-2);
+  border-color: rgba(200, 255, 0, 0.55);
+  color: var(--zzz-white);
+}
+
+:root[data-theme="zzz-hdd"] .topbar-tab.active {
+  background: var(--zzz-lime);
+  border-color: var(--zzz-lime);
+  color: var(--zzz-ink);
+  font-weight: 700;
+  box-shadow: 0 2px 0 rgba(16, 16, 19, 0.85);
+}
+
+:root[data-theme="zzz-hdd"] .topbar-tab.active .nav-icon {
+  color: var(--zzz-ink);
+}
+
+:root[data-theme="zzz-hdd"] :is(.topbar-chip, .theme-quick-btn) {
+  border-radius: 999px;
+  background: var(--well);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: var(--zzz-white);
+  box-shadow: none;
+}
+
+:root[data-theme="zzz-hdd"] :is(.topbar-chip, .theme-quick-btn):hover:not(:disabled) {
+  background: var(--panel-2);
+  border-color: var(--zzz-lime);
+  color: var(--zzz-white);
+}
+
+:root[data-theme="zzz-hdd"] .topbar-profile-chip {
+  max-width: 164px;
+}
+
+:root[data-theme="zzz-hdd"] .topbar-theme-chip {
+  background: var(--panel-2);
+  border-color: rgba(200, 255, 0, 0.55);
+  color: var(--zzz-white);
+  font-weight: 700;
+}
+
+:root[data-theme="zzz-hdd"] .topbar-theme-chip:hover:not(:disabled) {
+  background: var(--zzz-lime);
+  border-color: var(--zzz-lime);
+  color: var(--zzz-ink);
+}
+
+:root[data-theme="zzz-hdd"] .topbar-theme-chip .theme-dot {
+  background: #ff7b1c !important;
+  border: 1px solid var(--zzz-ink);
+}
+
+:root[data-theme="zzz-hdd"] .topbar-theme-chip.just-applied .theme-dot {
+  background: var(--zzz-ink) !important;
+  border-color: var(--zzz-lime);
+}
+
+/* Home Overview CRT Array & VHS Cartridge Bays */
+:root[data-theme="zzz-hdd"] .dot-scope-wing {
+  background: var(--panel);
+  border: 1.5px solid rgba(255, 255, 255, 0.14);
+  border-radius: var(--radius-card);
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.08), var(--zzz-shadow-blk);
+}
+
+:root[data-theme="zzz-hdd"] .wing-title-btn {
+  background: var(--panel-2);
+  border: 1px solid rgba(200, 255, 0, 0.45);
+  border-radius: 999px;
+  padding: 4px 12px;
+  color: var(--zzz-white);
+  font-weight: 700;
+}
+
+:root[data-theme="zzz-hdd"] .wing-title-btn:hover {
+  background: var(--zzz-orange);
+  border-color: var(--zzz-orange);
+  color: var(--zzz-ink);
+}
+
+:root[data-theme="zzz-hdd"] .wing-title-btn .wing-chev {
+  color: currentColor;
+  opacity: 0.92;
+}
+
+:root[data-theme="zzz-hdd"] .dot-matrix-btn {
+  background: var(--scope-dish);
+  border: 2px solid #2b2b34;
+  border-radius: 999px;
+  padding: 8px;
+  box-shadow: inset 0 0 0 1px rgba(200, 255, 0, 0.22);
+}
+
+:root[data-theme="zzz-hdd"] .dot-matrix-btn:hover {
+  border-color: var(--zzz-lime);
+  box-shadow: inset 0 0 0 1px rgba(200, 255, 0, 0.52);
+}
+
+:root[data-theme="zzz-hdd"] .home-center-stage {
+  min-width: 0;
+  background: var(--well);
+  border: 2px solid #2b2b34;
+  border-radius: var(--radius-frame);
+  padding: 12px 14px;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+}
+
+:root[data-theme="zzz-hdd"] .home-center-headline {
+  border-left: 5px solid var(--zzz-lime);
+  padding-left: 8px;
+  color: var(--zzz-white);
+}
+
+:root[data-theme="zzz-hdd"] .hero-keycap {
+  background: var(--panel-2);
+  border-color: rgba(255, 255, 255, 0.22);
+  border-radius: var(--radius-ctrl);
+  color: var(--zzz-white);
+}
+
+:root[data-theme="zzz-hdd"] .slots-manage-link {
+  border-radius: var(--radius-ctrl);
+  color: var(--zzz-lime);
+}
+
+:root[data-theme="zzz-hdd"] .slot-card {
+  background: var(--panel);
+  border: 1.5px solid rgba(255, 255, 255, 0.14);
+  border-radius: var(--radius-card);
+  box-shadow: var(--zzz-shadow-blk);
+}
+
+:root[data-theme="zzz-hdd"] .slot-card:hover {
+  background: var(--panel-2);
+  border-color: rgba(200, 255, 0, 0.55);
+}
+
+:root[data-theme="zzz-hdd"] .slot-card.active {
+  background-color: var(--panel-2);
+  background-image: linear-gradient(90deg, #ff7b1c 0 38%, #c8ff00 38% 100%);
+  background-size: 100% 5px;
+  background-position: top left;
+  background-repeat: no-repeat;
+  border: 1.5px solid var(--zzz-lime);
+  box-shadow: var(--zzz-shadow-blk);
+}
+
+:root[data-theme="zzz-hdd"] .slot-id-label {
+  display: inline-block;
+  padding: 1px 8px;
+  background: var(--well);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+  color: var(--muted);
+  font-weight: 700;
+  font-size: 12.5px;
+}
+
+:root[data-theme="zzz-hdd"] .slot-card.active .slot-id-label {
+  background: var(--zzz-lime);
+  border-color: var(--zzz-lime);
+  color: var(--zzz-ink);
+}
+
+:root[data-theme="zzz-hdd"] .slot-state-txt.on {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  background: var(--zzz-orange);
+  border-radius: 999px;
+  color: var(--zzz-ink);
+  font-weight: 700;
+}
+
+:root[data-theme="zzz-hdd"] .slot-state-txt.on::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--zzz-ink);
+  flex-shrink: 0;
+}
+
+:root[data-theme="zzz-hdd"] .slot-art-frame {
+  border-radius: var(--radius-ctrl);
+  border-color: rgba(255, 255, 255, 0.22);
+}
+
+:root[data-theme="zzz-hdd"] .slot-game-row {
+  border-radius: var(--radius-ctrl);
+  background: var(--well);
+  border-color: rgba(255, 255, 255, 0.12);
+  color: var(--zzz-white);
+}
+
+:root[data-theme="zzz-hdd"] :is(.slot-game-row:hover, .slot-game-row.current) {
+  background: var(--zzz-lime);
+  border-color: var(--zzz-lime);
+  color: var(--zzz-ink);
+  font-weight: 700;
+}
+
+:root[data-theme="zzz-hdd"] .slot-game-row.current .status-dot.ok {
+  background: var(--zzz-orange);
+  border: 1.5px solid var(--zzz-ink);
+}
+
+:root[data-theme="zzz-hdd"] .slot-cfg-icon {
+  border-radius: 999px;
+  background: var(--well);
+  border-color: rgba(255, 255, 255, 0.18);
+  color: var(--zzz-white);
+}
+
+:root[data-theme="zzz-hdd"] .slot-cfg-icon:hover {
+  background: var(--zzz-orange);
+  border-color: var(--zzz-orange);
+  color: var(--zzz-ink);
+}
+
+/* Phaethon HDD SYSTEM Modal */
+:root[data-theme="zzz-hdd"] .pawon-backdrop {
+  background: rgba(12, 12, 15, 0.78);
+  background-image: repeating-linear-gradient(
+    0deg,
+    rgba(255, 255, 255, 0.025) 0 1px,
+    transparent 1px 3px
+  );
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+:root[data-theme="zzz-hdd"] .pawon-modal {
+  background-color: var(--panel);
+  background-image: linear-gradient(90deg, #ff7b1c 0 38%, #c8ff00 38% 100%);
+  background-size: 100% 5px;
+  background-position: top left;
+  background-repeat: no-repeat;
+  border: 2px solid rgba(255, 255, 255, 0.18);
+  border-radius: var(--radius-frame);
+  box-shadow: var(--zzz-shadow-modal);
+}
+
+:root[data-theme="zzz-hdd"] .pawon-left {
+  background: var(--well);
+  border-right: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+:root[data-theme="zzz-hdd"] .pawon-hero-card {
+  background: var(--panel);
+  border: 1.5px solid rgba(255, 255, 255, 0.16);
+  border-radius: var(--radius-card);
+}
+
+:root[data-theme="zzz-hdd"] .pawon-art-banner {
+  border-radius: var(--radius-ctrl);
+  border-color: rgba(200, 255, 0, 0.45);
+}
+
+:root[data-theme="zzz-hdd"] :is(.pawon-float-pill, .monogram-chip) {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  background: var(--zzz-ink);
+  color: var(--zzz-white);
+  border: 1px solid var(--zzz-lime);
+  border-radius: 999px;
+}
+
+:root[data-theme="zzz-hdd"] .pawon-spark-svg {
+  border-radius: var(--radius-ctrl);
+  border-color: rgba(255, 255, 255, 0.16);
+}
+
+:root[data-theme="zzz-hdd"] .pawon-stat-cell {
+  background: var(--well);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-left: 3px solid var(--zzz-orange);
+  border-radius: var(--radius-ctrl);
+}
+
+:root[data-theme="zzz-hdd"] .pawon-close-btn {
+  border-radius: 999px;
+  background: var(--well);
+  border-color: rgba(255, 255, 255, 0.22);
+  color: var(--zzz-white);
+}
+
+:root[data-theme="zzz-hdd"] .pawon-close-btn:hover {
+  background: var(--zzz-orange);
+  border-color: var(--zzz-orange);
+  color: var(--zzz-ink);
+}
+
+:root[data-theme="zzz-hdd"] .pawon-check-row {
+  border-radius: var(--radius-ctrl);
+  background: var(--well);
+  border-color: rgba(255, 255, 255, 0.14);
+  color: var(--zzz-white);
+}
+
+:root[data-theme="zzz-hdd"] :is(.pawon-check-row:hover, .pawon-check-row.checked) {
+  background: var(--panel-2);
+  border: 1.5px solid var(--zzz-lime);
+  color: var(--zzz-white);
+  font-weight: 600;
+}
+
+:root[data-theme="zzz-hdd"] :is(.pawon-check-row:hover, .pawon-check-row.checked) .pawon-check-meta {
+  color: var(--zzz-muted-ink);
+}
+
+:root[data-theme="zzz-hdd"] .pawon-check-row.checked .pawon-check-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+:root[data-theme="zzz-hdd"] .pawon-check-row.checked .pawon-check-meta::after {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 2px;
+  background: var(--zzz-lime);
+  flex-shrink: 0;
+}
+
+:root[data-theme="zzz-hdd"] .pawon-footer {
+  background: var(--well);
+  border-top-color: rgba(255, 255, 255, 0.14);
+}
+
+/* Molded Workbench Cards, Dividers & Controls */
+:root[data-theme="zzz-hdd"] :is(.ctrl-card, .angle-box, .settings-card, .oled-stage, .vis-stage, .curve-stage) {
+  border: 1.5px solid rgba(255, 255, 255, 0.14);
+  border-radius: var(--radius-card);
+  box-shadow: var(--zzz-shadow-blk);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+:root[data-theme="zzz-hdd"] .strip-block:not(:last-child) {
+  border-bottom-color: rgba(255, 255, 255, 0.14);
+}
+
+:root[data-theme="zzz-hdd"] :is(.tel-cell, .sig-card) {
+  border-right-color: rgba(255, 255, 255, 0.14);
+}
+
+:root[data-theme="zzz-hdd"] :is(.telemetry-strip .tel-cell:first-child, .signal-summary .sig-card:first-child) {
+  padding-left: 8px;
+}
+
+:root[data-theme="zzz-hdd"] .diag-grid-2 {
+  border-color: rgba(255, 255, 255, 0.18);
+}
+
+:root[data-theme="zzz-hdd"] .card-title {
+  font-weight: 700;
+  color: var(--zzz-white);
+}
+
+:root[data-theme="zzz-hdd"] :is(.bench-topbar, .subtab-strip) {
+  border-bottom-color: rgba(255, 255, 255, 0.16);
+}
+
+:root[data-theme="zzz-hdd"] .vis-top {
+  flex-wrap: wrap;
+  min-width: 0;
+  gap: 6px;
+}
+
+:root[data-theme="zzz-hdd"] .vis-actions {
+  min-width: 0;
+  max-width: 100%;
+  flex-shrink: 1;
+  flex-wrap: wrap;
+}
+
+:root[data-theme="zzz-hdd"] .err-badge {
+  white-space: normal;
+  font-size: 10px;
+}
+
+:root[data-theme="zzz-hdd"] .vis-footer {
+  flex-wrap: wrap;
+  gap: 4px;
+  font-size: 10px;
+}
+
+:root[data-theme="zzz-hdd"] :is(.btn, select) {
+  border-radius: var(--radius-ctrl);
+}
+
+:root[data-theme="zzz-hdd"] .btn {
+  background: var(--panel-2);
+  border-color: rgba(255, 255, 255, 0.18);
+  color: var(--zzz-white);
+  box-shadow: none;
+}
+
+:root[data-theme="zzz-hdd"] .btn:hover:not(:disabled) {
+  background: var(--zzz-orange);
+  border-color: var(--zzz-orange);
+  color: var(--zzz-ink);
+}
+
+:root[data-theme="zzz-hdd"] :is(.btn-primary, .btn-accent) {
+  background: var(--zzz-lime);
+  border-color: var(--zzz-lime);
+  color: var(--zzz-ink);
+  font-weight: 700;
+}
+
+:root[data-theme="zzz-hdd"] :is(.btn-primary, .btn-accent):hover:not(:disabled) {
+  background: var(--zzz-orange);
+  border-color: var(--zzz-orange);
+  color: var(--zzz-ink);
+  opacity: 1;
+}
+
+:root[data-theme="zzz-hdd"] :is(.preset-chips .btn-primary, .btn.btn-selected) {
+  background: var(--panel-2);
+  border-color: var(--zzz-lime);
+  color: var(--zzz-white);
+  box-shadow: inset 0 -2px 0 var(--zzz-lime);
+}
+
+:root[data-theme="zzz-hdd"] :is(.preset-chips .btn-primary, .btn.btn-selected):hover:not(:disabled) {
+  background: var(--zzz-orange);
+  border-color: var(--zzz-orange);
+  color: var(--zzz-ink);
+}
+
+:root[data-theme="zzz-hdd"] .btn-primary:disabled {
+  background: var(--panel-2);
+  border-color: var(--line);
+  color: var(--muted);
+  box-shadow: none;
+}
+
+:root[data-theme="zzz-hdd"] .switch-pill[aria-checked="true"] .switch-thumb {
+  background: var(--zzz-ink);
+}
+
+:root[data-theme="zzz-hdd"] .seg-group {
+  background: var(--well);
+  border-color: rgba(255, 255, 255, 0.16);
+  border-radius: 999px;
+}
+
+:root[data-theme="zzz-hdd"] .seg-btn {
+  border-radius: 999px;
+  color: var(--text-2);
+}
+
+:root[data-theme="zzz-hdd"] .seg-btn.active {
+  background: var(--zzz-lime);
+  border-color: var(--zzz-lime);
+  color: var(--zzz-ink);
+  font-weight: 700;
+}
+
+:root[data-theme="zzz-hdd"] .lang-card.active {
+  border-color: var(--zzz-lime);
+  background: var(--panel-2);
+  box-shadow: inset 0 -2px 0 var(--zzz-lime);
+}
+
+:root[data-theme="zzz-hdd"] .lang-card.active :is(.lang-badge, .lang-sample) {
+  color: var(--zzz-lime);
+}
+
+:root[data-theme="zzz-hdd"] .concept-row {
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: var(--radius-ctrl);
+}
+
+:root[data-theme="zzz-hdd"] .concept-row:last-child {
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+:root[data-theme="zzz-hdd"] .concept-row.active {
+  border-color: var(--zzz-lime);
+  box-shadow: inset 3px 0 0 var(--zzz-orange), var(--zzz-shadow-blk);
+}
+
+:root[data-theme="zzz-hdd"] :is(.concept-row.active, .concept-row.just-applied) :is(.concept-arch, .concept-desc) {
+  color: var(--zzz-white);
+}
+
+:root[data-theme="zzz-hdd"] .concept-row.active .concept-state {
+  background: var(--zzz-lime);
+  color: var(--zzz-ink);
+  border-color: var(--zzz-lime);
+  font-weight: 700;
+}
+
+/* Range Sliders & Centered 4px DualRangeSlider */
+:root[data-theme="zzz-hdd"] input[type="range"]:not(.thumb-input)::-webkit-slider-runnable-track {
+  height: 5px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+:root[data-theme="zzz-hdd"] input[type="range"]:not(.thumb-input)::-webkit-slider-thumb {
+  width: 14px;
+  height: 14px;
+  margin-top: -5px;
+  border-radius: 999px;
+  background: var(--zzz-lime);
+  border: 1.5px solid var(--zzz-ink);
+  box-shadow: 0 1px 0 rgba(16, 16, 19, 0.75);
+}
+
+:root[data-theme="zzz-hdd"] :is(
+  input[type="range"]:not(.thumb-input):hover::-webkit-slider-thumb,
+  input[type="range"]:not(.thumb-input):focus-visible::-webkit-slider-thumb
+) {
+  background: var(--zzz-orange);
+  border-color: var(--zzz-ink);
+}
+
+:root[data-theme="zzz-hdd"] input[type="range"].thumb-input::-webkit-slider-runnable-track {
+  height: 4px;
+  background: transparent;
+  border: none;
+}
+
+:root[data-theme="zzz-hdd"] :is(.slider-track, .slider-track:hover, .slider-track:focus-within) .track-fill {
+  background: var(--zzz-lime);
+}
+
+:root[data-theme="zzz-hdd"] .slider-track .track-bg {
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+/* Apply-Flash AAA Dark-Ink Contrasts */
+:root[data-theme="zzz-hdd"] :is(.btn, .theme-quick-btn, .topbar-chip, .curve-card, .lang-card).just-applied {
+  background: var(--zzz-orange) !important;
+  color: var(--zzz-ink) !important;
+  border-color: var(--zzz-lime) !important;
+}
+
+:root[data-theme="zzz-hdd"] .lang-card.just-applied :is(.lang-badge, .lang-sample) {
+  color: var(--zzz-ink) !important;
+}
+
+:root[data-theme="zzz-hdd"] .concept-row.just-applied {
+  background: var(--zzz-flash-row) !important;
+  color: var(--zzz-white) !important;
+  border-color: var(--zzz-lime) !important;
+}
+
+:root[data-theme="zzz-hdd"] :is(.btn-primary.just-applied, .btn-accent.just-applied, .concept-row.active.just-applied .concept-state) {
+  background: var(--zzz-orange) !important;
+  color: var(--zzz-ink) !important;
+  border-color: var(--zzz-lime) !important;
+}
+
+/* Upright Schematic SVGs & Canvases (Zero Transform Distortion) */
+:root[data-theme="zzz-hdd"] :is(
+  .curve-svg,
+  .dish-svg,
+  .dot-matrix-svg,
+  .pawon-spark-svg,
+  .wheel-svg,
+  .scope-svg,
+  .vel-svg,
+  .cal-radar,
+  .bz-svg,
+  .gauge-svg,
+  .gimbal-svg,
+  .wave-svg,
+  .mod-chart,
+  .hero-ds5-svg,
+  .ds5-canvas-el
+) {
+  transform: none;
+}
+
+/* Reduced Motion Restraint */
+:root[data-theme="zzz-hdd"][data-motion="reduced"] * {
+  transition-duration: 0ms !important;
+  animation: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-theme="zzz-hdd"] * {
+    transition-duration: 0ms !important;
+    animation: none !important;
+  }
+}
+
+/* Compact Desktop Window Fit (1020x700 & <=1200px) */
+@media (max-width: 1200px) {
+  :root[data-theme="zzz-hdd"] .topbar-shell {
+    gap: 6px;
+    padding: 0 8px;
+  }
+
+  :root[data-theme="zzz-hdd"] .topbar-tab {
+    height: 28px;
+    padding: 0 7px;
+    font-size: 11px;
+  }
+
+  :root[data-theme="zzz-hdd"] .topbar-profile-chip {
+    max-width: 132px;
+  }
+
+  :root[data-theme="zzz-hdd"] .topbar-theme-chip {
+    max-width: 108px;
+  }
+}

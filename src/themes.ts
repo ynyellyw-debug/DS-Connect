@@ -1,15 +1,18 @@
+import type { MessageKey } from "./i18n/locales/en.ts";
+
 export type ThemeId =
-  | "obsidian-studio"
-  | "braun-atelier"
-  | "nordic-pane"
-  | "instrument-mono"
-  | "paper-swiss";
+  | "persona5"
+  | "persona3"
+  | "nier-yorha"
+  | "evangelion-magi"
+  | "zzz-hdd";
 
 export type LayoutMode = "console" | "floating" | "compact" | "topbar";
 export type SurfaceMode = "matte" | "elevated" | "glass";
 export type RadiusMode = "sharp" | "precision" | "soft";
 export type MotionMode = "smooth" | "snappy" | "reduced";
 export type TypoVoice = "sans" | "mono";
+export type TypographyVoiceMode = "auto" | TypoVoice;
 
 export interface DesignPreferences {
   themeId: ThemeId;
@@ -17,6 +20,7 @@ export interface DesignPreferences {
   surface: SurfaceMode;
   radius: RadiusMode;
   motion: MotionMode;
+  typographyVoice: TypographyVoiceMode;
   customAccent: string | null;
 }
 
@@ -25,6 +29,8 @@ export interface ThemeConcept {
   name: string;
   tagline: string;
   architectureNote: string;
+  taglineKey?: MessageKey;
+  archKey?: MessageKey;
   colorScheme: "dark" | "light";
   typoVoice: TypoVoice;
   recommended: {
@@ -47,6 +53,7 @@ export interface ThemeConcept {
     line: string;
     lineHi: string;
     text: string;
+    text2: string;
     muted: string;
     inkDark: string;
     solidLight: string;
@@ -55,6 +62,7 @@ export interface ThemeConcept {
     ok: string;
     warn: string;
     sliderTrack: string;
+    sliderFill: string;
     scopeBg: string;
     scopeDish: string;
     scopeInk: string;
@@ -69,240 +77,275 @@ export const STORAGE_KEY = "ds5_connect_design_prefs_v2";
 const LEGACY_STORAGE_KEY = "ds5_connect_design_prefs_v1";
 
 export const DEFAULT_DESIGN_PREFS: DesignPreferences = {
-  themeId: "obsidian-studio",
-  layout: "console",
-  surface: "matte",
-  radius: "precision",
+  themeId: "evangelion-magi",
+  layout: "topbar",
+  surface: "elevated",
+  radius: "sharp",
   motion: "smooth",
+  typographyVoice: "auto",
   customAccent: null,
 };
 
 export const THEME_CONCEPTS: ThemeConcept[] = [
   {
-    id: "obsidian-studio",
-    name: "Obsidian Studio",
-    tagline: "Graphite studio surface, off-white primary ink, quiet coral trace",
-    architectureNote: "Docked rail, open dividers",
+    id: "persona5",
+    name: "Persona 5",
+    tagline: "Stark ink obsidian, phantom crimson slashes, inverted CONFIG plates",
+    architectureNote: "Extreme Zine topbar, paper-cut collage",
+    taglineKey: "studio.concept.persona5.tagline",
+    archKey: "studio.concept.persona5.arch",
     colorScheme: "dark",
     typoVoice: "sans",
-    recommended: { layout: "console", surface: "matte", radius: "precision" },
+    recommended: { layout: "topbar", surface: "elevated", radius: "sharp" },
     tokens: {
-      chassis: "#090a0c",
-      chassisFx: "linear-gradient(180deg, #13151a 0%, #090a0d 100%)",
-      chassisFxSize: "100% 100%",
-      chassisFxRepeat: "no-repeat",
-      benchFx: "linear-gradient(180deg, rgba(255, 255, 255, 0.025) 0%, transparent 200px)",
-      benchFxSize: "100% 100%",
-      benchFxRepeat: "no-repeat",
-      logoFilter: "none",
-      panel: "#121417",
-      panel2: "#1b1e23",
-      well: "#0b0c0f",
-      line: "rgba(237, 237, 237, 0.08)",
-      lineHi: "rgba(237, 237, 237, 0.16)",
-      text: "#ededed",
-      muted: "#878d98",
-      inkDark: "#0b0c0e",
-      solidLight: "#ededed",
-      coral: "#fc575e",
-      ice: "#7dd3fc",
-      ok: "#4cc38a",
-      warn: "#e5a93c",
-      sliderTrack: "rgba(237, 237, 237, 0.12)",
-      scopeBg: "#07080a",
-      scopeDish: "#0f1115",
-      scopeInk: "#ededed",
-      scopeGrid: "rgba(237, 237, 237, 0.06)",
-      scopeDash: "rgba(237, 237, 237, 0.18)",
-      scopeRing: "rgba(237, 237, 237, 0.25)",
-      cardShadow: "none",
+      chassis: "#0a0a0c",
+      chassisFx:
+        "radial-gradient(rgba(230, 0, 18, 0.22) 1.3px, transparent 1.3px), linear-gradient(124deg, transparent 0%, transparent 64%, rgba(230, 0, 18, 0.14) 64%, rgba(230, 0, 18, 0.14) 68%, transparent 68%, #0a0a0c 100%)",
+      chassisFxSize: "10px 10px, 100% 100%",
+      chassisFxRepeat: "repeat, no-repeat",
+      benchFx: "radial-gradient(rgba(255, 255, 255, 0.045) 1px, transparent 1px)",
+      benchFxSize: "12px 12px",
+      benchFxRepeat: "repeat",
+      logoFilter: "contrast(1.18) drop-shadow(2px 2px 0 #e60012)",
+      panel: "#111115",
+      panel2: "#18181f",
+      well: "#070709",
+      line: "rgba(255, 255, 255, 0.22)",
+      lineHi: "rgba(230, 0, 18, 0.85)",
+      text: "#ffffff",
+      text2: "#d8dce6",
+      muted: "#a1a8b8",
+      inkDark: "#0a0a0c",
+      solidLight: "#ffffff",
+      coral: "#e60012",
+      ice: "#38bdf8",
+      ok: "#ffe600",
+      warn: "#ff5a1f",
+      sliderTrack: "rgba(255, 255, 255, 0.22)",
+      sliderFill: "#e60012",
+      scopeBg: "#070709",
+      scopeDish: "#0c0c10",
+      scopeInk: "#ffffff",
+      scopeGrid: "rgba(255, 255, 255, 0.10)",
+      scopeDash: "rgba(230, 0, 18, 0.45)",
+      scopeRing: "rgba(255, 255, 255, 0.34)",
+      cardShadow: "4px 4px 0 #000000",
     },
   },
   {
-    id: "braun-atelier",
-    name: "Braun Atelier",
-    tagline: "Warm stone aluminum chassis contrasted with dark recessed OLED scopes",
-    architectureNote: "Floating bench, warm hardware",
+    id: "persona3",
+    name: "Persona 3",
+    tagline: "Deep abyss navy, electric cyan refraction, P3 Reload CONFIG plates",
+    architectureNote: "Hydro-kinetic shard topbar, midnight abyss",
+    taglineKey: "studio.concept.persona3.tagline",
+    archKey: "studio.concept.persona3.arch",
+    colorScheme: "dark",
+    typoVoice: "sans",
+    recommended: { layout: "topbar", surface: "elevated", radius: "sharp" },
+    tokens: {
+      chassis: "#061124",
+      chassisFx:
+        "linear-gradient(128deg, rgba(0, 229, 255, 0.14) 0%, rgba(0, 102, 204, 0.10) 26%, transparent 26.2%, transparent 66%, rgba(0, 229, 255, 0.08) 66%, rgba(0, 229, 255, 0.08) 72%, transparent 72%), radial-gradient(rgba(125, 211, 252, 0.09) 1px, transparent 1px), linear-gradient(170deg, #091d3e 0%, #061124 58%, #030914 100%)",
+      chassisFxSize: "100% 100%, 14px 14px, 100% 100%",
+      chassisFxRepeat: "no-repeat, repeat, no-repeat",
+      benchFx: "radial-gradient(rgba(0, 229, 255, 0.045) 1px, transparent 1px)",
+      benchFxSize: "16px 16px",
+      benchFxRepeat: "repeat",
+      logoFilter: "drop-shadow(1px 1px 0 #00e5ff)",
+      panel: "#0b1b36",
+      panel2: "#10284d",
+      well: "#040c1b",
+      line: "rgba(125, 211, 252, 0.24)",
+      lineHi: "rgba(0, 229, 255, 0.85)",
+      text: "#ffffff",
+      text2: "#cbe6ff",
+      muted: "#84add6",
+      inkDark: "#050d1c",
+      solidLight: "#ffffff",
+      coral: "#00e5ff",
+      ice: "#ff477e",
+      ok: "#2ce6ff",
+      warn: "#f0c420",
+      sliderTrack: "rgba(148, 209, 255, 0.24)",
+      sliderFill: "#00e5ff",
+      scopeBg: "#040c1b",
+      scopeDish: "#081730",
+      scopeInk: "#ffffff",
+      scopeGrid: "rgba(0, 229, 255, 0.12)",
+      scopeDash: "rgba(255, 71, 126, 0.45)",
+      scopeRing: "rgba(148, 209, 255, 0.36)",
+      cardShadow: "4px 4px 0 #004e98",
+    },
+  },
+  {
+    id: "nier-yorha",
+    name: "NieR YoRHa",
+    tagline: "Warm parchment beige, double-rule Bunker hairlines, OS plug-in chip plates",
+    architectureNote: "YoRHa Bunker topbar, warm tactical parchment",
+    taglineKey: "studio.concept.nier-yorha.tagline",
+    archKey: "studio.concept.nier-yorha.arch",
     colorScheme: "light",
     typoVoice: "sans",
-    recommended: { layout: "floating", surface: "elevated", radius: "sharp" },
+    recommended: { layout: "topbar", surface: "elevated", radius: "sharp" },
     tokens: {
-      chassis: "#e2ded4",
-      chassisFx: "linear-gradient(165deg, #ebe7de 0%, #dbd6ca 100%)",
-      chassisFxSize: "100% 100%",
-      chassisFxRepeat: "no-repeat",
-      benchFx: "linear-gradient(180deg, rgba(255, 255, 255, 0.72) 0%, rgba(255, 255, 255, 0) 160px)",
-      benchFxSize: "100% 100%",
-      benchFxRepeat: "no-repeat",
-      logoFilter: "invert(0.91) sepia(0.22) saturate(1.55) hue-rotate(-8deg) contrast(1.18)",
-      panel: "#f6f4ee",
-      panel2: "#e3dfd5",
-      well: "#edeae1",
-      line: "rgba(24, 22, 20, 0.09)",
-      lineHi: "rgba(24, 22, 20, 0.20)",
-      text: "#191816",
-      muted: "#656159",
-      inkDark: "#f6f4ee",
-      solidLight: "#191816",
-      coral: "#d94826",
-      ice: "#2563eb",
-      ok: "#16a34a",
-      warn: "#d97706",
-      sliderTrack: "rgba(24, 22, 20, 0.14)",
-      scopeBg: "#111316",
-      scopeDish: "#17191d",
-      scopeInk: "#f1f0eb",
-      scopeGrid: "rgba(255, 255, 255, 0.07)",
-      scopeDash: "rgba(255, 255, 255, 0.20)",
-      scopeRing: "rgba(255, 255, 255, 0.26)",
-      cardShadow: "0 1px 3px rgba(24, 22, 20, 0.06), 0 10px 28px rgba(24, 22, 20, 0.05)",
+      chassis: "#d6d0b8",
+      chassisFx:
+        "linear-gradient(rgba(69, 66, 57, 0.055) 1px, transparent 1px), linear-gradient(90deg, rgba(69, 66, 57, 0.055) 1px, transparent 1px), linear-gradient(165deg, #dfd9c3 0%, #cfc9b0 100%)",
+      chassisFxSize: "24px 24px, 24px 24px, 100% 100%",
+      chassisFxRepeat: "repeat, repeat, no-repeat",
+      benchFx: "radial-gradient(rgba(69, 66, 57, 0.07) 1px, transparent 1px)",
+      benchFxSize: "16px 16px",
+      benchFxRepeat: "repeat",
+      logoFilter: "invert(0.91) sepia(0.24) saturate(1.45) hue-rotate(-6deg) contrast(1.18)",
+      panel: "#ebe6d3",
+      panel2: "#c8c2aa",
+      well: "#dfd9c3",
+      line: "rgba(69, 66, 57, 0.24)",
+      lineHi: "rgba(69, 66, 57, 0.72)",
+      text: "#35332d",
+      text2: "#4d493f",
+      muted: "#5c574b",
+      inkDark: "#f4f1ea",
+      solidLight: "#454239",
+      coral: "#9e3b25",
+      ice: "#225c6e",
+      ok: "#2f6f3e",
+      warn: "#9e4a12",
+      sliderTrack: "rgba(69, 66, 57, 0.24)",
+      sliderFill: "#454239",
+      scopeBg: "#e3dec8",
+      scopeDish: "#dad4bc",
+      scopeInk: "#35332d",
+      scopeGrid: "rgba(53, 51, 45, 0.14)",
+      scopeDash: "rgba(158, 59, 37, 0.48)",
+      scopeRing: "rgba(53, 51, 45, 0.36)",
+      cardShadow: "3px 3px 0 rgba(69, 66, 57, 0.28)",
     },
   },
   {
-    id: "nordic-pane",
-    name: "Arctic Topbar",
-    tagline: "Horizontal top-bar navigation with translucent ink surfaces and sky trace",
-    architectureNote: "Topbar nav, frosted panels",
+    id: "evangelion-magi",
+    name: "NERV MAGI",
+    tagline: "Emergency crimson hazard bars, tactical amber corner locks, phosphor green traces",
+    architectureNote: "NERV MAGI Emergency topbar, CRT hex void",
+    taglineKey: "studio.concept.evangelion-magi.tagline",
+    archKey: "studio.concept.evangelion-magi.arch",
     colorScheme: "dark",
     typoVoice: "sans",
-    recommended: { layout: "topbar", surface: "glass", radius: "soft" },
+    recommended: { layout: "topbar", surface: "elevated", radius: "sharp" },
     tokens: {
-      chassis: "#080c14",
-      chassisFx: "linear-gradient(155deg, #101b2d 0%, #0b121e 52%, #070b12 100%)",
-      chassisFxSize: "100% 100%",
-      chassisFxRepeat: "no-repeat",
-      benchFx: "linear-gradient(180deg, rgba(186, 230, 253, 0.055) 0%, transparent 140px)",
-      benchFxSize: "100% 100%",
-      benchFxRepeat: "no-repeat",
-      logoFilter: "none",
-      panel: "rgba(16, 24, 38, 0.72)",
-      panel2: "rgba(26, 37, 56, 0.84)",
-      well: "rgba(9, 14, 23, 0.62)",
-      line: "rgba(226, 232, 240, 0.09)",
-      lineHi: "rgba(125, 211, 252, 0.28)",
-      text: "#eef2f8",
-      muted: "#8490a6",
-      inkDark: "#080c14",
-      solidLight: "#e2e8f0",
-      coral: "#38bdf8",
-      ice: "#5eead4",
-      ok: "#4cc38a",
-      warn: "#f59e0b",
-      sliderTrack: "rgba(238, 242, 248, 0.14)",
-      scopeBg: "#06090f",
-      scopeDish: "#0c121d",
-      scopeInk: "#eef2f8",
-      scopeGrid: "rgba(238, 242, 248, 0.07)",
-      scopeDash: "rgba(125, 211, 252, 0.22)",
-      scopeRing: "rgba(238, 242, 248, 0.25)",
-      cardShadow: "0 12px 32px rgba(2, 6, 16, 0.38)",
+      chassis: "#090304",
+      chassisFx:
+        "radial-gradient(circle at 50% 18%, rgba(230, 0, 18, 0.14) 0%, transparent 56%), linear-gradient(172deg, #130406 0%, #090304 65%, #050202 100%)",
+      chassisFxSize: "100% 100%, 100% 100%",
+      chassisFxRepeat: "no-repeat, no-repeat",
+      benchFx: "radial-gradient(rgba(255, 140, 0, 0.055) 1px, transparent 1px)",
+      benchFxSize: "16px 16px",
+      benchFxRepeat: "repeat",
+      logoFilter: "sepia(1) saturate(4.2) hue-rotate(-14deg) brightness(1.06) drop-shadow(1px 1px 0 #e60012)",
+      panel: "#120607",
+      panel2: "#1c090b",
+      well: "#070203",
+      line: "rgba(255, 140, 0, 0.24)",
+      lineHi: "rgba(230, 0, 18, 0.85)",
+      text: "#ffe8d1",
+      text2: "#ff9d3b",
+      muted: "#d28f76",
+      inkDark: "#090304",
+      solidLight: "#ff9d3b",
+      coral: "#ff424e",
+      ice: "#39ff6a",
+      ok: "#39ff6a",
+      warn: "#ffcc00",
+      sliderTrack: "rgba(255, 140, 0, 0.24)",
+      sliderFill: "#e60012",
+      scopeBg: "#060203",
+      scopeDish: "#0a0304",
+      scopeInk: "#ffe8d1",
+      scopeGrid: "rgba(255, 140, 0, 0.12)",
+      scopeDash: "rgba(255, 46, 61, 0.52)",
+      scopeRing: "rgba(57, 255, 106, 0.34)",
+      cardShadow: "0 0 0 1px rgba(255, 140, 0, 0.18), 4px 4px 0 #1a0204",
     },
   },
   {
-    id: "instrument-mono",
-    name: "Instrument Mono",
-    tagline: "High-density monospace aerospace rack with pure obsidian ground & amber lead",
-    architectureNote: "Compact rail, monospace UI",
+    id: "zzz-hdd",
+    name: "ZZZ Phaethon",
+    tagline: "Molded matte bezels, acid volt lime pills, safety orange VHS cassette bays",
+    architectureNote: "Phaethon HDD topbar, cassette CRT deck",
+    taglineKey: "studio.concept.zzz-hdd.tagline",
+    archKey: "studio.concept.zzz-hdd.arch",
     colorScheme: "dark",
-    typoVoice: "mono",
-    recommended: { layout: "compact", surface: "matte", radius: "sharp" },
-    tokens: {
-      chassis: "#040507",
-      chassisFx: "linear-gradient(180deg, #090b0f 0%, #030406 100%)",
-      chassisFxSize: "100% 100%",
-      chassisFxRepeat: "no-repeat",
-      benchFx: "linear-gradient(180deg, rgba(245, 158, 11, 0.032) 0%, transparent 110px)",
-      benchFxSize: "100% 100%",
-      benchFxRepeat: "no-repeat",
-      logoFilter: "none",
-      panel: "#0b0d11",
-      panel2: "#151820",
-      well: "#06070a",
-      line: "rgba(226, 232, 240, 0.085)",
-      lineHi: "rgba(245, 158, 11, 0.28)",
-      text: "#e9eef5",
-      muted: "#7e8796",
-      inkDark: "#060709",
-      solidLight: "#f59e0b",
-      coral: "#f59e0b",
-      ice: "#34d399",
-      ok: "#34d399",
-      warn: "#e5484d",
-      sliderTrack: "rgba(226, 232, 240, 0.12)",
-      scopeBg: "#040507",
-      scopeDish: "#0a0c10",
-      scopeInk: "#e9eef5",
-      scopeGrid: "rgba(226, 232, 240, 0.06)",
-      scopeDash: "rgba(245, 158, 11, 0.22)",
-      scopeRing: "rgba(226, 232, 240, 0.24)",
-      cardShadow: "none",
-    },
-  },
-  {
-    id: "paper-swiss",
-    name: "Swiss Paper",
-    tagline: "Crisp drafting sheets with ink curves on light calibrated grid canvas",
-    architectureNote: "Floating sheets, light scope",
-    colorScheme: "light",
     typoVoice: "sans",
-    recommended: { layout: "floating", surface: "elevated", radius: "soft" },
+    recommended: { layout: "topbar", surface: "elevated", radius: "soft" },
     tokens: {
-      chassis: "#e6ebf3",
-      chassisFx: "linear-gradient(165deg, #eef2f8 0%, #dde4f0 100%)",
-      chassisFxSize: "100% 100%",
-      chassisFxRepeat: "no-repeat",
-      benchFx: "linear-gradient(180deg, rgba(255, 255, 255, 0.85) 0%, rgba(255, 255, 255, 0) 140px)",
-      benchFxSize: "100% 100%",
-      benchFxRepeat: "no-repeat",
-      logoFilter: "invert(0.92) hue-rotate(196deg) saturate(1.55) brightness(0.96) contrast(1.16)",
-      panel: "#ffffff",
-      panel2: "#e8edf5",
-      well: "#f4f7fb",
-      line: "rgba(15, 23, 42, 0.085)",
-      lineHi: "rgba(15, 23, 42, 0.18)",
-      text: "#0f172a",
-      muted: "#64748b",
-      inkDark: "#ffffff",
-      solidLight: "#0f172a",
-      coral: "#2563eb",
-      ice: "#e11d48",
-      ok: "#16a34a",
-      warn: "#d97706",
-      sliderTrack: "rgba(15, 23, 42, 0.12)",
-      scopeBg: "#fafbfd",
-      scopeDish: "#ffffff",
-      scopeInk: "#0f172a",
-      scopeGrid: "rgba(15, 23, 42, 0.065)",
-      scopeDash: "rgba(37, 99, 235, 0.24)",
-      scopeRing: "rgba(15, 23, 42, 0.22)",
-      cardShadow: "0 1px 3px rgba(15, 23, 42, 0.05), 0 10px 28px rgba(15, 23, 42, 0.05)",
+      chassis: "#121215",
+      chassisFx:
+        "repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.022) 0 1px, transparent 1px 3px), radial-gradient(rgba(200, 255, 0, 0.04) 1px, transparent 1px), radial-gradient(circle at 50% 0%, rgba(255, 123, 28, 0.08) 0%, transparent 58%), linear-gradient(180deg, #17171c 0%, #101014 100%)",
+      chassisFxSize: "100% 3px, 18px 18px, 100% 100%, 100% 100%",
+      chassisFxRepeat: "repeat-y, repeat, no-repeat, no-repeat",
+      benchFx: "radial-gradient(rgba(255, 255, 255, 0.038) 1px, transparent 1px)",
+      benchFxSize: "14px 14px",
+      benchFxRepeat: "repeat",
+      logoFilter: "brightness(1.08) contrast(1.12) drop-shadow(1px 1px 0 #c8ff00)",
+      panel: "#17171b",
+      panel2: "#212127",
+      well: "#0c0d10",
+      line: "rgba(255, 255, 255, 0.14)",
+      lineHi: "rgba(200, 255, 0, 0.72)",
+      text: "#f3f4f6",
+      text2: "#d4d6dc",
+      muted: "#a6aab7",
+      inkDark: "#101013",
+      solidLight: "#c8ff00",
+      coral: "#ff7b1c",
+      ice: "#c8ff00",
+      ok: "#c8ff00",
+      warn: "#ffb800",
+      sliderTrack: "rgba(255, 255, 255, 0.14)",
+      sliderFill: "#c8ff00",
+      scopeBg: "#0b0c0f",
+      scopeDish: "#0e0f13",
+      scopeInk: "#f3f4f6",
+      scopeGrid: "rgba(255, 255, 255, 0.08)",
+      scopeDash: "rgba(255, 123, 28, 0.56)",
+      scopeRing: "rgba(200, 255, 0, 0.42)",
+      cardShadow: "0 1px 0 rgba(255, 255, 255, 0.06), 3px 3px 0 #09090b",
     },
   },
 ];
 
 const LEGACY_THEME_MAP: Record<string, ThemeId> = {
-  "carbon-edge": "obsidian-studio",
-  "braun-silver": "braun-atelier",
-  "nordic-frost": "nordic-pane",
-  "night-telemetry": "nordic-pane",
-  "oled-studio": "instrument-mono",
-  "phantom-crimson": "instrument-mono",
-  "matcha-atelier": "obsidian-studio",
-  "clean-daylight": "paper-swiss",
+  "obsidian-studio": "evangelion-magi",
+  "braun-atelier": "evangelion-magi",
+  "nordic-pane": "evangelion-magi",
+  "instrument-mono": "evangelion-magi",
+  "paper-swiss": "evangelion-magi",
+  "carbon-edge": "evangelion-magi",
+  "braun-silver": "evangelion-magi",
+  "nordic-frost": "evangelion-magi",
+  "night-telemetry": "evangelion-magi",
+  "oled-studio": "evangelion-magi",
+  "phantom-crimson": "evangelion-magi",
+  "matcha-atelier": "evangelion-magi",
+  "clean-daylight": "evangelion-magi",
 };
 
 export const ACCENT_SWATCHES: Array<{ label: string; hex: string }> = [
   { label: "Concept default", hex: "" },
-  { label: "DualSense coral", hex: "#fc575e" },
-  { label: "Vermilion orange", hex: "#dc4a22" },
-  { label: "Sky ice", hex: "#38bdf8" },
-  { label: "Studio amber", hex: "#f59e0b" },
-  { label: "Signal emerald", hex: "#34d399" },
+  { label: "Studio crimson", hex: "#e5484d" },
+  { label: "Vermilion orange", hex: "#d94826" },
+  { label: "Slate blue", hex: "#3b9cd4" },
+  { label: "Studio amber", hex: "#d99326" },
+  { label: "Signal emerald", hex: "#38b27a" },
   { label: "Drafting cobalt", hex: "#2563eb" },
 ];
 
 export function findThemeConcept(id: ThemeId): ThemeConcept {
-  return THEME_CONCEPTS.find((t) => t.id === id) ?? THEME_CONCEPTS[0];
+  return (
+    THEME_CONCEPTS.find((t) => t.id === id) ??
+    THEME_CONCEPTS.find((t) => t.id === DEFAULT_DESIGN_PREFS.themeId) ??
+    THEME_CONCEPTS[0]
+  );
 }
 
 export function hexToRgba(hex: string, alpha: number): string | null {
@@ -343,6 +386,12 @@ export function loadDesignPrefs(): DesignPreferences {
       parsed.motion === "smooth" || parsed.motion === "snappy" || parsed.motion === "reduced"
         ? parsed.motion
         : DEFAULT_DESIGN_PREFS.motion;
+    const validTypo =
+      parsed.typographyVoice === "auto" ||
+      parsed.typographyVoice === "sans" ||
+      parsed.typographyVoice === "mono"
+        ? parsed.typographyVoice
+        : DEFAULT_DESIGN_PREFS.typographyVoice;
     const customAccent =
       typeof parsed.customAccent === "string" && /^#[0-9a-fA-F]{6}$/.test(parsed.customAccent)
         ? parsed.customAccent
@@ -353,6 +402,7 @@ export function loadDesignPrefs(): DesignPreferences {
       surface: validSurface,
       radius: validRadius,
       motion: validMotion,
+      typographyVoice: validTypo,
       customAccent,
     };
   } catch {
@@ -374,13 +424,18 @@ export function applyDesignPrefsToRoot(prefs: DesignPreferences): void {
   const t = concept.tokens;
   const activeAccent = prefs.customAccent && hexToRgba(prefs.customAccent, 1) ? prefs.customAccent : t.coral;
 
+  const effectiveTypo =
+    prefs.typographyVoice === "auto" || !prefs.typographyVoice
+      ? concept.typoVoice
+      : prefs.typographyVoice;
+
   root.dataset.theme = concept.id;
   root.dataset.scheme = concept.colorScheme;
   root.dataset.layout = prefs.layout;
   root.dataset.surface = prefs.surface;
   root.dataset.radius = prefs.radius;
   root.dataset.motion = prefs.motion;
-  root.dataset.typo = concept.typoVoice;
+  root.dataset.typo = effectiveTypo;
   root.style.colorScheme = concept.colorScheme;
 
   root.style.setProperty("--chassis", t.chassis);
@@ -399,6 +454,7 @@ export function applyDesignPrefsToRoot(prefs: DesignPreferences): void {
   root.style.setProperty("--line-hi", t.lineHi);
   root.style.setProperty("--border", t.line);
   root.style.setProperty("--text", t.text);
+  root.style.setProperty("--text-2", t.text2);
   root.style.setProperty("--muted", t.muted);
   root.style.setProperty("--ink-dark", t.inkDark);
   root.style.setProperty("--solid-light", t.solidLight);
@@ -417,6 +473,7 @@ export function applyDesignPrefsToRoot(prefs: DesignPreferences): void {
   root.style.setProperty("--warn-soft", hexToRgba(t.warn, 0.10) ?? "rgba(229, 169, 60, 0.10)");
   root.style.setProperty("--warn-border", hexToRgba(t.warn, 0.42) ?? "rgba(229, 169, 60, 0.42)");
   root.style.setProperty("--slider-track", t.sliderTrack);
+  root.style.setProperty("--slider-fill", t.sliderFill);
   root.style.setProperty("--scope-bg", t.scopeBg);
   root.style.setProperty("--scope-dish", t.scopeDish);
   root.style.setProperty("--scope-ink", t.scopeInk);

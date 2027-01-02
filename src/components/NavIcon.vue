@@ -1,6 +1,7 @@
 <script setup lang="ts">
 defineProps<{
   name:
+    | "home"
     | "right-stick"
     | "left-stick"
     | "triggers"
@@ -10,6 +11,8 @@ defineProps<{
     | "modules"
     | "lightbar"
     | "studio"
+    | "settings"
+    | "globe"
     | "check";
 }>();
 </script>
@@ -27,7 +30,11 @@ defineProps<{
     stroke-linejoin="round"
     aria-hidden="true"
   >
-    <template v-if="name === 'right-stick'">
+    <template v-if="name === 'home'">
+      <path d="M2.5 7.2L8 2.5l5.5 4.7V13a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1V7.2Z" />
+      <path d="M6.2 14V9.5h3.6V14" />
+    </template>
+    <template v-else-if="name === 'right-stick'">
       <circle cx="8" cy="8" r="5.5" />
       <circle cx="8" cy="8" r="1.5" />
       <path d="M8 1.5v1.5M8 13v1.5M1.5 8H3M13 8h1.5" />
@@ -67,6 +74,15 @@ defineProps<{
       <rect x="9" y="2.5" width="4.5" height="4.5" rx="1.2" />
       <rect x="9" y="9" width="4.5" height="4.5" rx="1.2" />
     </template>
+    <template v-else-if="name === 'settings'">
+      <circle cx="8" cy="8" r="2.2" />
+      <path d="M8 1.8v1.6M8 12.6v1.6M1.8 8h1.6M12.6 8h1.6M3.6 3.6l1.1 1.1M11.3 11.3l1.1 1.1M12.4 3.6l-1.1 1.1M4.7 11.3l-1.1 1.1" />
+    </template>
+    <template v-else-if="name === 'globe'">
+      <circle cx="8" cy="8" r="5.5" />
+      <ellipse cx="8" cy="8" rx="2.4" ry="5.5" />
+      <path d="M2.8 6.2h10.4M2.8 9.8h10.4" />
+    </template>
     <template v-else>
       <path d="M3.5 8.5l3 3 6-6.5" />
     </template>
@@ -76,6 +92,5 @@ defineProps<{
 <style scoped>
 .nav-icon {
   flex-shrink: 0;
-  display: block;
 }
 </style>

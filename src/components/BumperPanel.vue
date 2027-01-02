@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "../i18n";
 import TurboControlBlock from "./TurboControlBlock.vue";
 import ValStepper from "./ValStepper.vue";
 import type { BumperConfig, BumperOutput, StickSide } from "../types";
@@ -23,10 +24,10 @@ defineProps<{
   <div class="bump-workspace">
     <div class="seg-group">
       <button class="seg-btn" :class="{ active: side === 'left' }" @click="emit('update:side', 'left')">
-        L1 Bumper (Left)
+        {{ t("bump.l1Title") }}
       </button>
       <button class="seg-btn" :class="{ active: side === 'right' }" @click="emit('update:side', 'right')">
-        R1 Bumper (Right)
+        {{ t("bump.r1Title") }}
       </button>
     </div>
 
@@ -38,14 +39,14 @@ defineProps<{
         @click="emit('update:side', 'left')"
       >
         <div class="bump-head">
-          <span>L1 BUMPER</span>
+          <span>{{ t("bump.l1Title") }}</span>
           <span class="pill" :class="leftBumper.turbo_enabled ? 'warn' : leftBumper.stabilizer_enabled ? 'ok' : 'info'">
             {{
               leftBumper.turbo_enabled
                 ? `Turbo ${Math.round(leftBumper.turbo_rate_hz ?? 20)} Hz${leftBumper.continuous_trigger ? " · Cont" : ""}`
                 : leftBumper.stabilizer_enabled
                   ? `DZ ${leftBumper.press_deadzone_ms}ms · Anti-DZ ${leftBumper.anti_deadzone_ms}ms`
-                  : "Pure Raw 0ms"
+                  : t("bump.pureRaw")
             }}
           </span>
         </div>
@@ -54,8 +55,8 @@ defineProps<{
             leftOut.turbo_active
               ? `TURBO ${Math.round(leftBumper.turbo_rate_hz ?? 20)} Hz`
               : leftOut.out_pressed
-                ? "PRESSED"
-                : "RELEASED"
+                ? t("bump.pressed")
+                : t("bump.released")
           }}
         </div>
         <div class="bump-meta mono">
@@ -69,7 +70,7 @@ defineProps<{
           @pointerup.stop="emit('simulate', 'left', false)"
           @pointerleave.stop="emit('simulate', 'left', false)"
         >
-          Test Hold L1
+          {{ t("bump.testHold", { side: "L1" }) }}
         </button>
       </div>
 
@@ -79,14 +80,14 @@ defineProps<{
         @click="emit('update:side', 'right')"
       >
         <div class="bump-head">
-          <span>R1 BUMPER</span>
+          <span>{{ t("bump.r1Title") }}</span>
           <span class="pill" :class="rightBumper.turbo_enabled ? 'warn' : rightBumper.stabilizer_enabled ? 'ok' : 'info'">
             {{
               rightBumper.turbo_enabled
                 ? `Turbo ${Math.round(rightBumper.turbo_rate_hz ?? 20)} Hz${rightBumper.continuous_trigger ? " · Cont" : ""}`
                 : rightBumper.stabilizer_enabled
                   ? `DZ ${rightBumper.press_deadzone_ms}ms · Anti-DZ ${rightBumper.anti_deadzone_ms}ms`
-                  : "Pure Raw 0ms"
+                  : t("bump.pureRaw")
             }}
           </span>
         </div>
@@ -95,8 +96,8 @@ defineProps<{
             rightOut.turbo_active
               ? `TURBO ${Math.round(rightBumper.turbo_rate_hz ?? 20)} Hz`
               : rightOut.out_pressed
-                ? "PRESSED"
-                : "RELEASED"
+                ? t("bump.pressed")
+                : t("bump.released")
           }}
         </div>
         <div class="bump-meta mono">
@@ -110,15 +111,15 @@ defineProps<{
           @pointerup.stop="emit('simulate', 'right', false)"
           @pointerleave.stop="emit('simulate', 'right', false)"
         >
-          Test Hold R1
+          {{ t("bump.testHold", { side: "R1" }) }}
         </button>
       </div>
     </div>
 
     <!-- Active Bumper Controls -->
-    <div class="bump-panel" v-for="cfg in [side === 'left' ? leftBumper : rightBumper]" :key="side">
+    <div class="ctrl-card bump-panel" v-for="cfg in [side === 'left' ? leftBumper : rightBumper]" :key="side">
       <div class="card-title">
-        <span>{{ side === "left" ? "L1" : "R1" }} Bumper Deadzone, Anti-Deadzone &amp; Stabilizer</span>
+        <span>{{ side === "left" ? t("bump.l1Title") : t("bump.r1Title") }}</span>
       </div>
 
       <label class="checkbox-row">
@@ -127,20 +128,17 @@ defineProps<{
           v-model="cfg.stabilizer_enabled"
           @change="emit('sync', side, true)"
         />
-        <span>Aktifkan Bumper Tuning (Deadzone · Anti-Deadzone · Anti-Drop)</span>
+        <span>{{ t("bump.stabilizer") }}</span>
       </label>
 
-      <div class="brand-sub" v-if="!cfg.stabilizer_enabled">
-        Mode <strong>Pure Raw</strong>: sinyal switch digital L1/R1 diteruskan mentah 0 ms tanpa filter.
-      </div>
-      <div class="brand-sub" v-else>
-        Karena L1/R1 DualSense adalah switch digital (on/off), Deadzone &amp; Anti-Deadzone bekerja presisi pada domain waktu (milidetik).
+      <div class="brand-sub">
+        {{ t("bump.tuningDesc") }}
       </div>
 
       <template v-if="cfg.stabilizer_enabled">
         <div class="field">
           <div class="field-row">
-            <span class="field-label">Bumper Deadzone (Filter sentuhan tipis / noise)</span>
+            <span class="field-label">{{ t("bump.pressDz") }}</span>
             <ValStepper
               :model-value="Math.round(cfg.press_deadzone_ms)"
               :min="0"
@@ -164,7 +162,7 @@ defineProps<{
 
         <div class="field">
           <div class="field-row">
-            <span class="field-label">Bumper Anti-Deadzone (Jamin pulsa min agar tap selalu hit)</span>
+            <span class="field-label">{{ t("bump.antiDz") }}</span>
             <ValStepper
               :model-value="Math.round(cfg.anti_deadzone_ms)"
               :min="0"
@@ -188,7 +186,7 @@ defineProps<{
 
         <div class="field">
           <div class="field-row">
-            <span class="field-label">Release Hold (Jembatani putus switch saat spray)</span>
+            <span class="field-label">{{ t("bump.releaseHold") }}</span>
             <ValStepper
               :model-value="Math.round(cfg.release_hold_ms)"
               :min="0"
@@ -212,7 +210,7 @@ defineProps<{
 
         <div class="field">
           <div class="field-row">
-            <span class="field-label">Chatter Guard (Cegah double-tap pantul)</span>
+            <span class="field-label">{{ t("bump.chatter") }}</span>
             <ValStepper
               :model-value="Math.round(cfg.chatter_guard_ms)"
               :min="0"

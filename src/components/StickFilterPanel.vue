@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, ref, useId, watch } from "vue";
+import { t } from "../i18n";
+import { buildBipolarAreaPaths } from "../utils/diagramGeometry";
 import ValStepper from "./ValStepper.vue";
 import type {
   RcFilterConfig,
@@ -7,6 +9,11 @@ import type {
   StickOutput,
   WaveSample,
 } from "../types";
+
+const rcPosGradId = useId();
+const rcNegGradId = useId();
+const rcClipId = useId();
+const scopeClipId = useId();
 
 const props = defineProps<{
   sideLabel: string;
@@ -80,6 +87,13 @@ const sanitizedPts = computed(() => {
 const velocityCurvePolyline = computed(() =>
   sanitizedPts.value.map((p) => `${velToX(p.x).toFixed(1)},${rcToY(p.y).toFixed(1)}`).join(" ")
 );
+
+const velCurvePts = computed(() =>
+  sanitizedPts.value.map((p) => ({ x: velToX(p.x), y: rcToY(p.y) }))
+);
+
+const rcBipolarArea = computed(() => buildBipolarAreaPaths(velCurvePts.value, rcToY(0)));
+const velGridTicks = [32, 64, 96];
 
 function startNodeDrag(node: "idle" | "p1" | "p2" | "max", evt: PointerEvent) {
   draggingNode.value = node;
@@ -215,7 +229,7 @@ function clampInt(val: number, min: number, max: number): number {
       <template v-if="rcFilter.mode === 'simple'">
         <div class="field">
           <div class="field-row">
-            <span class="field-label">Filter Value</span>
+            <span class="field-label">{{ t("filter.valueLabel") }}</span>
             <ValStepper
               :model-value="rcFilter.filter_value"
               :min="-500"
@@ -267,76 +281,142 @@ function clampInt(val: number, min: number, max: number): number {
               @pointerup="endNodeDrag"
               @pointercancel="endNodeDrag"
             >
-              <rect x="0" y="0" :width="V_W" :height="V_H" fill="var(--scope-bg)" rx="2" />
-              <!-- Gridlines (+500, 0, -500) -->
-              <line
-                :x1="V_PAD_L"
-                :y1="rcToY(500)"
-                :x2="V_W - V_PAD_R"
-                :y2="rcToY(500)"
-                stroke="var(--scope-grid)"
-              />
-              <line
-                :x1="V_PAD_L"
-                :y1="rcToY(0)"
-                :x2="V_W - V_PAD_R"
-                :y2="rcToY(0)"
-                stroke="var(--scope-dash)"
-                stroke-dasharray="3 3"
-              />
-              <line
-                :x1="V_PAD_L"
-                :y1="rcToY(-500)"
-                :x2="V_W - V_PAD_R"
-                :y2="rcToY(-500)"
-                stroke="var(--scope-grid)"
-              />
-              <line :x1="V_PAD_L" :y1="V_PAD_T" :x2="V_PAD_L" :y2="V_H - V_PAD_B" stroke="var(--scope-grid)" />
+              <defs>
+                <linearGradient :id="rcPosGradId" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="var(--ice)" stop-opacity="0.28" />
+                  <stop offset="100%" stop-color="var(--ice)" stop-opacity="0.03" />
+                </linearGradient>
+                <linearGradient :id="rcNegGradId" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="var(--coral)" stop-opacity="0.03" />
+                  <stop offset="100%" stop-color="var(--coral)" stop-opacity="0.28" />
+                </linearGradient>
+                <clipPath :id="rcClipId">
+                  <rect :x="V_PAD_L" :y="V_PAD_T" :width="V_INNER_W" :height="V_INNER_H" rx="2" />
+                </clipPath>
+              </defs>
 
-              <!-- Axis labels -->
-              <text x="4" :y="rcToY(500) + 4" fill="var(--muted)" font-size="9">500</text>
-              <text x="16" :y="rcToY(0) + 3" fill="var(--scope-ink)" font-size="9">0</text>
-              <text x="2" :y="rcToY(-500) + 3" fill="var(--muted)" font-size="9">-500</text>
-              <text :x="V_PAD_L" :y="V_H - 5" fill="var(--muted)" font-size="9">0</text>
-              <text :x="V_W - V_PAD_R - 18" :y="V_H - 5" fill="var(--muted)" font-size="9">128</text>
-
-              <!-- Live Stick Velocity Vertical Cursor -->
-              <line
-                :x1="velToX(output.stick_velocity)"
-                :y1="V_PAD_T"
-                :x2="velToX(output.stick_velocity)"
-                :y2="V_H - V_PAD_B"
-                stroke="var(--ice)"
-                stroke-opacity="0.45"
-                stroke-dasharray="2 2"
+              <rect x="0" y="0" :width="V_W" :height="V_H" fill="var(--scope-bg)" rx="3" />
+              <rect
+                :x="V_PAD_L"
+                :y="V_PAD_T"
+                :width="V_INNER_W"
+                :height="V_INNER_H"
+                fill="var(--scope-dish)"
+                stroke="var(--scope-grid)"
+                stroke-width="0.9"
+                rx="2"
               />
+
+              <g :clip-path="`url(#${rcClipId})`">
+                <!-- Minor & Major Gridlines -->
+                <line :x1="V_PAD_L" :y1="rcToY(250)" :x2="V_W - V_PAD_R" :y2="rcToY(250)" stroke="var(--scope-grid)" stroke-opacity="0.45" stroke-dasharray="2 3" />
+                <line :x1="V_PAD_L" :y1="rcToY(-250)" :x2="V_W - V_PAD_R" :y2="rcToY(-250)" stroke="var(--scope-grid)" stroke-opacity="0.45" stroke-dasharray="2 3" />
+                <line
+                  v-for="vx in velGridTicks"
+                  :key="'vg' + vx"
+                  :x1="velToX(vx)"
+                  :y1="V_PAD_T"
+                  :x2="velToX(vx)"
+                  :y2="V_H - V_PAD_B"
+                  stroke="var(--scope-grid)"
+                  stroke-opacity="0.55"
+                />
+
+                <!-- Shaded Bi-Polar RC Envelopes (+Smooth ice / -Lead coral) -->
+                <path v-if="rcBipolarArea.posPath" :d="rcBipolarArea.posPath" :fill="`url(#${rcPosGradId})`" />
+                <path v-if="rcBipolarArea.negPath" :d="rcBipolarArea.negPath" :fill="`url(#${rcNegGradId})`" />
+
+                <!-- Zero Axis -->
+                <line
+                  :x1="V_PAD_L"
+                  :y1="rcToY(0)"
+                  :x2="V_W - V_PAD_R"
+                  :y2="rcToY(0)"
+                  stroke="var(--scope-dash)"
+                  stroke-dasharray="3 3"
+                />
+
+                <!-- Live Stick Velocity Vertical Cursor -->
+                <line
+                  :x1="velToX(output.stick_velocity)"
+                  :y1="V_PAD_T"
+                  :x2="velToX(output.stick_velocity)"
+                  :y2="V_H - V_PAD_B"
+                  stroke="var(--ice)"
+                  stroke-opacity="0.45"
+                  stroke-dasharray="2 2"
+                />
+              </g>
+
+              <!-- Axis & Velocity Tick Labels -->
+              <text x="4" :y="rcToY(500) + 4" fill="var(--muted)" font-size="8.5" class="mono">500</text>
+              <text x="16" :y="rcToY(0) + 3" fill="var(--scope-ink)" font-size="8.5" class="mono">0</text>
+              <text x="2" :y="rcToY(-500) + 3" fill="var(--muted)" font-size="8.5" class="mono">-500</text>
+              <text :x="V_PAD_L" :y="V_H - 5" fill="var(--muted)" font-size="8.5" class="mono">0</text>
+              <text
+                v-for="vx in velGridTicks"
+                :key="'vt' + vx"
+                :x="velToX(vx)"
+                :y="V_H - 5"
+                fill="var(--muted)"
+                font-size="8.5"
+                text-anchor="middle"
+                class="mono"
+              >
+                {{ vx }}
+              </text>
+              <text :x="V_W - V_PAD_R" :y="V_H - 5" fill="var(--muted)" font-size="8.5" text-anchor="end" class="mono">128</text>
 
               <!-- Curve Polyline -->
-              <polyline :points="velocityCurvePolyline" fill="none" stroke="var(--scope-ink)" stroke-width="2" />
+              <polyline :points="velocityCurvePolyline" fill="none" stroke="var(--scope-ink)" stroke-width="2" stroke-linejoin="round" />
 
-              <!-- Live Operating Point -->
+              <!-- Inline Operating HUD Tag -->
+              <g>
+                <rect :x="V_PAD_L + 5" :y="V_PAD_T + 4" width="114" height="15" rx="3" fill="var(--scope-bg)" fill-opacity="0.88" stroke="var(--scope-grid)" />
+                <text :x="V_PAD_L + 10" :y="V_PAD_T + 14" fill="var(--scope-ink)" font-size="8" class="mono">
+                  V{{ Math.round(output.stick_velocity) }} · RC {{ output.effective_rc_value >= 0 ? "+" : "" }}{{ Math.round(output.effective_rc_value) }}
+                </text>
+              </g>
+
+              <!-- Live Operating Point + Halo -->
               <circle
                 :cx="velToX(output.stick_velocity)"
                 :cy="rcToY(output.effective_rc_value)"
-                r="3.5"
+                r="6.5"
+                fill="var(--ice)"
+                fill-opacity="0.2"
+              />
+              <circle
+                :cx="velToX(output.stick_velocity)"
+                :cy="rcToY(output.effective_rc_value)"
+                r="3.4"
                 fill="var(--scope-ink)"
                 stroke="var(--ice)"
                 stroke-width="1.5"
               />
 
-              <!-- Draggable Control Nodes -->
-              <circle
-                v-for="pt in sanitizedPts"
-                :key="pt.id"
-                :cx="velToX(pt.x)"
-                :cy="rcToY(pt.y)"
-                r="5"
-                :fill="pt.color"
-                stroke="var(--scope-bg)"
-                stroke-width="1.5"
-                style="cursor: grab"
-                @pointerdown="startNodeDrag(pt.id, $event)"
-              />
+              <!-- Draggable Control Nodes with Subtle Rings -->
+              <g v-for="pt in sanitizedPts" :key="pt.id">
+                <circle
+                  :cx="velToX(pt.x)"
+                  :cy="rcToY(pt.y)"
+                  r="7.5"
+                  fill="none"
+                  :stroke="pt.color"
+                  stroke-opacity="0.32"
+                  stroke-width="1"
+                />
+                <circle
+                  :cx="velToX(pt.x)"
+                  :cy="rcToY(pt.y)"
+                  r="4.8"
+                  :fill="pt.color"
+                  stroke="var(--scope-bg)"
+                  stroke-width="1.5"
+                  style="cursor: grab"
+                  @pointerdown="startNodeDrag(pt.id, $event)"
+                />
+              </g>
             </svg>
 
             <div class="vel-meter-row mono">
@@ -617,56 +697,70 @@ function clampInt(val: number, min: number, max: number): number {
         <!-- Live Waveform Oscilloscope -->
         <div class="scope-card">
           <svg :viewBox="`0 0 ${W} ${H}`" class="scope-svg">
-            <rect x="0" y="0" :width="W" :height="H" fill="var(--scope-bg)" rx="2" />
-            <line :x1="0" :y1="MID" :x2="W" :y2="MID" stroke="var(--scope-dash)" stroke-width="1" />
-            <line :x1="0" :y1="normToY(0.25)" :x2="W" :y2="normToY(0.25)" stroke="var(--scope-grid)" stroke-dasharray="3 4" />
-            <line :x1="0" :y1="normToY(-0.25)" :x2="W" :y2="normToY(-0.25)" stroke="var(--scope-grid)" stroke-dasharray="3 4" />
+            <defs>
+              <clipPath :id="scopeClipId">
+                <rect x="0" y="0" :width="W" :height="H" rx="3" />
+              </clipPath>
+            </defs>
 
-            <template v-if="snapbackFilter.enabled">
-              <line
-                :x1="0"
-                :y1="normToY(snapbackEffective.maxRebound)"
-                :x2="W"
-                :y2="normToY(snapbackEffective.maxRebound)"
-                stroke="var(--ok)"
-                stroke-width="1"
-                stroke-opacity="0.45"
-              />
-              <line
-                :x1="0"
-                :y1="normToY(-snapbackEffective.maxRebound)"
-                :x2="W"
-                :y2="normToY(-snapbackEffective.maxRebound)"
-                stroke="var(--ok)"
-                stroke-width="1"
-                stroke-opacity="0.45"
-              />
-              <line
-                :x1="0"
-                :y1="normToY(snapbackEffective.releaseThr)"
-                :x2="W"
-                :y2="normToY(snapbackEffective.releaseThr)"
-                stroke="var(--warn)"
-                stroke-width="1"
-                stroke-dasharray="4 4"
-                stroke-opacity="0.4"
-              />
-              <line
-                :x1="0"
-                :y1="normToY(-snapbackEffective.releaseThr)"
-                :x2="W"
-                :y2="normToY(-snapbackEffective.releaseThr)"
-                stroke="var(--warn)"
-                stroke-width="1"
-                stroke-dasharray="4 4"
-                stroke-opacity="0.4"
-              />
-            </template>
+            <rect x="0" y="0" :width="W" :height="H" fill="var(--scope-bg)" rx="3" />
+            <g :clip-path="`url(#${scopeClipId})`">
+              <!-- Time Vertical Graticule -->
+              <line v-for="tFrac in [0.25, 0.5, 0.75]" :key="'st' + tFrac" :x1="W * tFrac" y1="0" :x2="W * tFrac" :y2="H" stroke="var(--scope-grid)" stroke-opacity="0.45" />
 
-            <polyline :points="rawXLine" fill="none" stroke="var(--coral)" stroke-opacity="0.32" stroke-width="1.2" />
-            <polyline :points="rawYLine" fill="none" stroke="var(--ice)" stroke-opacity="0.32" stroke-width="1.2" />
-            <polyline :points="filtXLine" fill="none" stroke="var(--coral)" stroke-width="1.8" />
-            <polyline :points="filtYLine" fill="none" stroke="var(--ice)" stroke-width="1.8" />
+              <!-- Safe Rebound & Release Guard Shaded Bands -->
+              <template v-if="snapbackFilter.enabled">
+                <rect
+                  x="0"
+                  :y="normToY(snapbackEffective.maxRebound)"
+                  :width="W"
+                  :height="Math.max(0, normToY(-snapbackEffective.maxRebound) - normToY(snapbackEffective.maxRebound))"
+                  fill="var(--ok)"
+                  fill-opacity="0.065"
+                />
+                <rect
+                  x="0"
+                  y="0"
+                  :width="W"
+                  :height="Math.max(0, normToY(snapbackEffective.releaseThr))"
+                  fill="var(--warn)"
+                  fill-opacity="0.045"
+                />
+                <rect
+                  x="0"
+                  :y="normToY(-snapbackEffective.releaseThr)"
+                  :width="W"
+                  :height="Math.max(0, H - normToY(-snapbackEffective.releaseThr))"
+                  fill="var(--warn)"
+                  fill-opacity="0.045"
+                />
+              </template>
+
+              <line :x1="0" :y1="MID" :x2="W" :y2="MID" stroke="var(--scope-dash)" stroke-width="1" />
+              <line :x1="0" :y1="normToY(0.25)" :x2="W" :y2="normToY(0.25)" stroke="var(--scope-grid)" stroke-dasharray="3 4" />
+              <line :x1="0" :y1="normToY(-0.25)" :x2="W" :y2="normToY(-0.25)" stroke="var(--scope-grid)" stroke-dasharray="3 4" />
+
+              <template v-if="snapbackFilter.enabled">
+                <line :x1="0" :y1="normToY(snapbackEffective.maxRebound)" :x2="W" :y2="normToY(snapbackEffective.maxRebound)" stroke="var(--ok)" stroke-width="1" stroke-opacity="0.55" />
+                <line :x1="0" :y1="normToY(-snapbackEffective.maxRebound)" :x2="W" :y2="normToY(-snapbackEffective.maxRebound)" stroke="var(--ok)" stroke-width="1" stroke-opacity="0.55" />
+                <line :x1="0" :y1="normToY(snapbackEffective.releaseThr)" :x2="W" :y2="normToY(snapbackEffective.releaseThr)" stroke="var(--warn)" stroke-width="1" stroke-dasharray="4 4" stroke-opacity="0.5" />
+                <line :x1="0" :y1="normToY(-snapbackEffective.releaseThr)" :x2="W" :y2="normToY(-snapbackEffective.releaseThr)" stroke="var(--warn)" stroke-width="1" stroke-dasharray="4 4" stroke-opacity="0.5" />
+              </template>
+
+              <polyline :points="rawXLine" fill="none" stroke="var(--coral)" stroke-opacity="0.3" stroke-width="1.2" />
+              <polyline :points="rawYLine" fill="none" stroke="var(--ice)" stroke-opacity="0.3" stroke-width="1.2" />
+              <polyline :points="filtXLine" fill="none" stroke="var(--coral)" stroke-width="1.9" />
+              <polyline :points="filtYLine" fill="none" stroke="var(--ice)" stroke-width="1.9" />
+            </g>
+
+            <!-- Scale & Zoom Tags -->
+            <text x="6" :y="normToY(0.25) + 3" fill="var(--muted)" font-size="8.2" class="mono">+25%</text>
+            <text x="6" :y="MID - 3" fill="var(--scope-ink)" font-size="8.2" class="mono">0%</text>
+            <text x="6" :y="normToY(-0.25) + 9" fill="var(--muted)" font-size="8.2" class="mono">-25%</text>
+            <rect :x="W - 88" y="6" width="82" height="15" rx="3" fill="var(--scope-dish)" fill-opacity="0.88" stroke="var(--scope-grid)" />
+            <text :x="W - 47" y="16.5" fill="var(--scope-ink)" font-size="8" text-anchor="middle" class="mono">
+              {{ zoomMode === "center" ? "±50% FOCUS" : "±100% FULL" }}
+            </text>
           </svg>
 
           <div class="scope-bar">
@@ -680,9 +774,24 @@ function clampInt(val: number, min: number, max: number): number {
                 {{ zoomMode === "center" ? "Zoom ±50%" : "Full ±100%" }}
               </button>
               <button v-if="interactive" class="btn btn-sm btn-primary" @click="emit('simulateFlick')">
-                Test Flick
+                {{ t("filter.testFlick") }}
               </button>
-              <button class="btn btn-sm" @click="resetView">Reset View</button>
+              <button class="btn btn-sm" @click="resetView">{{ t("stickVis.reset") }}</button>
+            </div>
+          </div>
+
+          <div class="scope-metrics-row mono">
+            <div class="sm-cell">
+              <span class="sm-k">{{ t("stick.rcFilter") }}</span>
+              <span class="sm-v">{{ rcFilter.enabled ? (output.effective_rc_value >= 0 ? "+" : "") + Math.round(output.effective_rc_value) : "OFF" }}</span>
+            </div>
+            <div class="sm-cell">
+              <span class="sm-k">Cutoff / Arm</span>
+              <span class="sm-v">{{ snapbackEffective.cutoffMs.toFixed(0) }}ms · {{ Math.round(snapbackEffective.releaseThr * 100) }}%</span>
+            </div>
+            <div class="sm-cell">
+              <span class="sm-k">Rebound Cap</span>
+              <span class="sm-v" style="color: var(--ok)">≤{{ Math.round(snapbackEffective.maxRebound * 100) }}%</span>
             </div>
           </div>
         </div>
@@ -709,7 +818,7 @@ function clampInt(val: number, min: number, max: number): number {
           <template v-if="snapbackFilter.mode === 'simple'">
             <div class="field">
               <div class="field-row">
-                <span class="field-label">Filter Strength</span>
+                <span class="field-label">{{ t("filter.strength") }}</span>
                 <ValStepper
                   :model-value="snapbackFilter.strength"
                   :min="0"
@@ -754,7 +863,7 @@ function clampInt(val: number, min: number, max: number): number {
           <template v-else>
             <div class="field">
               <div class="field-row">
-                <span class="field-label">Sensitivity</span>
+                <span class="field-label">{{ t("filter.sensitivity") }}</span>
                 <ValStepper
                   :model-value="snapbackFilter.sensitivity"
                   :min="1"
@@ -828,7 +937,7 @@ function clampInt(val: number, min: number, max: number): number {
 
             <div class="field">
               <div class="field-row">
-                <span class="field-label">RC Filter</span>
+                <span class="field-label">{{ t("filter.rcFilter") }}</span>
                 <ValStepper
                   :model-value="snapbackFilter.rc_filter"
                   :min="0"
@@ -1048,6 +1157,36 @@ function clampInt(val: number, min: number, max: number): number {
 .scope-actions {
   display: flex;
   gap: 6px;
+}
+
+.scope-metrics-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  padding-top: 4px;
+}
+
+.sm-cell {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-ctrl);
+  padding: 6px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sm-k {
+  font-size: 9.5px;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.sm-v {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text);
 }
 
 .snap-controls {

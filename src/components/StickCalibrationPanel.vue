@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
+import { t } from "../i18n";
+import { computeTickArcMarks } from "../utils/diagramGeometry";
 import ValStepper from "./ValStepper.vue";
 import type { CalibrationSnapshot, StickCalibration, StickOutput, StickSide } from "../types";
 
@@ -135,6 +137,41 @@ function cardinalCoords(step: number) {
   if (step === 2) return { x: C - R, y: C };
   return { x: C, y: C - R };
 }
+
+const calPerimeterTicks = computeTickArcMarks(24, {
+  cx: C,
+  cy: C,
+  innerR: R + 3,
+  outerR: R + 8,
+  startDeg: -90,
+  sweepDeg: 345,
+});
+
+function sectorBarsFor(s: StickSide) {
+  const snap = props.calSnap;
+  const liveSweep = isRunning(s) && snap?.phase === "rim_sweep";
+  const src = liveSweep ? snap?.rim_max : calFor(s).rim_gains;
+  if (!src || src.length !== 72) return [];
+  const bars: { idx: number; x1: number; y1: number; x2: number; y2: number; ok: boolean }[] = [];
+  for (let i = 0; i < 72; i++) {
+    const val = src[i];
+    if (liveSweep && val < 0.55) continue;
+    if (!liveSweep && val <= 0) continue;
+    const normR = liveSweep ? Math.min(1.2, val) : Math.min(1.2, 1.0 / Math.max(0.55, val));
+    const rad = ((i * 5 + 2.5) * Math.PI) / 180;
+    const cos = Math.cos(rad);
+    const sin = Math.sin(rad);
+    bars.push({
+      idx: i,
+      x1: C + R * cos,
+      y1: C + R * sin,
+      x2: C + normR * R * cos,
+      y2: C + normR * R * sin,
+      ok: Math.abs(normR - 1.0) <= 0.05,
+    });
+  }
+  return bars;
+}
 </script>
 
 <template>
@@ -159,10 +196,33 @@ function cardinalCoords(step: number) {
         <div class="cal-stage">
           <svg :viewBox="`0 0 ${S} ${S}`" class="cal-radar">
             <circle :cx="C" :cy="C" :r="R + 12" fill="var(--scope-bg)" stroke="var(--scope-grid)" stroke-width="1" />
+            <line
+              v-for="tk in calPerimeterTicks"
+              :key="'ctk' + tk.index"
+              :x1="tk.x1"
+              :y1="tk.y1"
+              :x2="tk.x2"
+              :y2="tk.y2"
+              :stroke="tk.index % 6 === 0 ? 'var(--scope-dash)' : 'var(--scope-grid)'"
+              :stroke-width="tk.index % 6 === 0 ? 1.2 : 0.7"
+            />
             <circle :cx="C" :cy="C" :r="R" fill="var(--scope-dish)" stroke="var(--scope-ring)" stroke-width="1.2" />
             <circle :cx="C" :cy="C" :r="R * 0.5" fill="none" stroke="var(--scope-grid)" stroke-dasharray="2 3" />
             <line :x1="C - R" :y1="C" :x2="C + R" :y2="C" stroke="var(--scope-grid)" />
             <line :x1="C" :y1="C - R" :x2="C" :y2="C + R" stroke="var(--scope-grid)" />
+
+            <!-- 72-Sector Radial Circularity Error Bars -->
+            <line
+              v-for="b in sectorBarsFor(s)"
+              :key="'sb' + b.idx"
+              :x1="b.x1"
+              :y1="b.y1"
+              :x2="b.x2"
+              :y2="b.y2"
+              :stroke="b.ok ? 'var(--ok)' : 'var(--warn)'"
+              stroke-width="1.6"
+              stroke-opacity="0.78"
+            />
 
             <!-- Saved 360-degree measured physical rim outline -->
             <polygon
@@ -214,13 +274,29 @@ function cardinalCoords(step: number) {
               />
             </template>
 
-            <!-- Raw (grey) & Calibrated Output (white + crimson ring) markers -->
+            <!-- Raw (grey) & Calibrated Output (white + crimson ring + vector chord) markers -->
+            <line
+              :x1="C"
+              :y1="C"
+              :x2="C + outFor(s).out_norm_x * R"
+              :y2="C + outFor(s).out_norm_y * R"
+              stroke="var(--scope-ink)"
+              stroke-opacity="0.55"
+              stroke-width="1.2"
+            />
             <circle
               :cx="C + outFor(s).raw_norm_x * R"
               :cy="C + outFor(s).raw_norm_y * R"
               r="3.8"
               fill="var(--muted)"
               opacity="0.7"
+            />
+            <circle
+              :cx="C + outFor(s).out_norm_x * R"
+              :cy="C + outFor(s).out_norm_y * R"
+              r="8.5"
+              fill="var(--coral)"
+              fill-opacity="0.16"
             />
             <circle
               :cx="C + outFor(s).out_norm_x * R"
@@ -267,9 +343,9 @@ function cardinalCoords(step: number) {
         <div class="cal-actions">
           <template v-if="!isRunning(s)">
             <button class="btn btn-primary" style="flex: 1" @click="emit('start', s)">
-              Start 3-Step Calibration
+              {{ t("cal.start") }}
             </button>
-            <button class="btn" @click="emit('reset', s)">Reset</button>
+            <button class="btn" @click="emit('reset', s)">{{ t("stickVis.reset") }}</button>
           </template>
           <template v-else-if="calSnap">
             <div class="wizard-box">
@@ -346,7 +422,7 @@ function cardinalCoords(step: number) {
         </div>
         <div class="field">
           <div class="field-row">
-            <span class="field-label">Trim X (sub-LSB)</span>
+            <span class="field-label">{{ t("calib.trimX") }}</span>
             <ValStepper
               :model-value="activeCal.neutral_trim_x ?? 0"
               :min="-15"
@@ -368,7 +444,7 @@ function cardinalCoords(step: number) {
         </div>
         <div class="field">
           <div class="field-row">
-            <span class="field-label">Trim Y (sub-LSB)</span>
+            <span class="field-label">{{ t("calib.trimY") }}</span>
             <ValStepper
               :model-value="activeCal.neutral_trim_y ?? 0"
               :min="-15"
@@ -419,7 +495,7 @@ function cardinalCoords(step: number) {
         <div class="dir-grid">
           <div class="field">
             <div class="field-row">
-              <span class="field-label">Up (↑)</span>
+              <span class="field-label">{{ t("calib.dirUp") }}</span>
               <ValStepper
                 :model-value="Math.round((activeCal.up_scale ?? 1) * 100)"
                 :min="50"
@@ -442,7 +518,7 @@ function cardinalCoords(step: number) {
           </div>
           <div class="field">
             <div class="field-row">
-              <span class="field-label">Down (↓)</span>
+              <span class="field-label">{{ t("calib.dirDown") }}</span>
               <ValStepper
                 :model-value="Math.round((activeCal.down_scale ?? 1) * 100)"
                 :min="50"
@@ -465,7 +541,7 @@ function cardinalCoords(step: number) {
           </div>
           <div class="field">
             <div class="field-row">
-              <span class="field-label">Left (←)</span>
+              <span class="field-label">{{ t("calib.dirLeft") }}</span>
               <ValStepper
                 :model-value="Math.round((activeCal.left_scale ?? 1) * 100)"
                 :min="50"
@@ -488,7 +564,7 @@ function cardinalCoords(step: number) {
           </div>
           <div class="field">
             <div class="field-row">
-              <span class="field-label">Right (→)</span>
+              <span class="field-label">{{ t("calib.dirRight") }}</span>
               <ValStepper
                 :model-value="Math.round((activeCal.right_scale ?? 1) * 100)"
                 :min="50"

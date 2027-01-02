@@ -1,0 +1,713 @@
+/* Persona 5 — Extreme Zine & Calling-Card Theme
+   Strictly isolated under :root[data-theme="persona5"] so the five Studio
+   themes and base src/styles.css invariants remain 100% untouched. */
+
+:root[data-theme="persona5"] {
+  --p5-red: var(--coral);
+  --p5-ink: #0a0a0c;
+  --p5-slate: #131319;
+  --p5-paper: #ffffff;
+  --p5-star: #ffe600;
+  --p5-shadow-blk: 4px 4px 0 #000000;
+  --p5-shadow-red: 4px 4px 0 var(--p5-red);
+  --p5-modal-shadow: 8px 8px 0 #000000;
+  --p5-display: "Archivo Black", "Barlow Condensed", "Geist Variable", sans-serif;
+  --p5-condensed: "Barlow Condensed", "Geist Variable", sans-serif;
+}
+
+/* Honor Corner Scale controls in ThemeStudioPanel while keeping default sharp zine cuts */
+:root[data-theme="persona5"][data-radius="sharp"] {
+  --radius-frame: 2px !important;
+  --radius-card: 2px !important;
+  --radius-ctrl: 1px !important;
+}
+
+:root[data-theme="persona5"][data-radius="precision"] {
+  --radius-frame: 6px !important;
+  --radius-card: 4px !important;
+  --radius-ctrl: 2px !important;
+}
+
+:root[data-theme="persona5"][data-radius="soft"] {
+  --radius-frame: 10px !important;
+  --radius-card: 7px !important;
+  --radius-ctrl: 4px !important;
+}
+
+/* Honor Panel Material controls cleanly without blurring GPU render targets */
+:root[data-theme="persona5"][data-surface="matte"] {
+  --p5-shadow-blk: none;
+  --p5-shadow-red: none;
+  --p5-modal-shadow: none;
+}
+
+:root[data-theme="persona5"][data-surface="glass"] {
+  --panel: rgba(15, 15, 20, 0.92) !important;
+  --panel-2: rgba(24, 24, 32, 0.94) !important;
+  --well: rgba(8, 8, 11, 0.88) !important;
+}
+
+:root[data-theme="persona5"][data-surface="glass"] :is(.topbar-shell, .bench, .oled-stage, .strip, .pawon-backdrop) {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+/* Multilingual Typography Guardrails (EN / ID / JA / Mono) */
+:root[data-theme="persona5"][data-lang="ja"] {
+  --p5-display: "Dela Gothic One", "Noto Sans JP Variable", sans-serif;
+  --p5-condensed: "Noto Sans JP Variable", sans-serif;
+}
+
+:root[data-theme="persona5"][data-lang="ja"] :is(h1, h2, h3, .brand-title, .home-center-headline, .slot-id-label, .pawon-title, .studio-title, .topbar-tab, .seg-btn, .btn, .card-title, .curve-title, .slot-game-title) {
+  font-style: normal;
+  line-break: strict;
+}
+
+:root[data-theme="persona5"][data-lang="ja"] :is(.brand-title, .home-center-headline, .slot-id-label, .pawon-title, .studio-title, .wing-dz) {
+  font-weight: 400;
+  font-synthesis-weight: none;
+  text-shadow: none;
+}
+
+:root[data-theme="persona5"] :is(.brand-title, .home-center-headline, .slot-id-label, .pawon-title, .studio-title, .wing-dz) {
+  font-family: var(--p5-display);
+  letter-spacing: -0.02em;
+}
+
+:root[data-theme="persona5"] :is(.topbar-tab, .seg-btn, .btn, .card-title, .curve-title, .slot-game-title, .wing-title-btn, .curve-card, .topbar-chip, .theme-quick-btn) {
+  font-family: var(--p5-condensed);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+:root[data-theme="persona5"][data-typo="mono"] :is(.brand-title, .home-center-headline, .slot-id-label, .pawon-title, .studio-title, .topbar-tab, .seg-btn, .btn, .card-title, .curve-title, .slot-game-title, .wing-title-btn, .curve-card) {
+  font-family: var(--mono);
+  letter-spacing: -0.01em;
+}
+
+/* Frame & Bench Overflow Protection */
+:root[data-theme="persona5"] .console-frame {
+  background-color: var(--p5-ink);
+}
+
+:root[data-theme="persona5"] .bench {
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+/* Topbar Shell & Polygon Command Plaques */
+:root[data-theme="persona5"] .topbar-shell {
+  background: var(--p5-ink);
+  border-bottom: 3px solid var(--p5-red);
+  box-shadow: 0 2px 0 rgba(255, 255, 255, 0.24);
+  gap: 10px;
+}
+
+:root[data-theme="persona5"][data-layout="floating"] .topbar-shell,
+:root[data-theme="persona5"][data-layout="compact"] .topbar-shell {
+  border: 2px solid rgba(255, 255, 255, 0.88);
+  border-bottom: 3px solid var(--p5-red);
+  box-shadow: var(--p5-shadow-blk);
+}
+
+:root[data-theme="persona5"] .topbar-brand {
+  border-right: 2px solid var(--p5-red);
+}
+
+:root[data-theme="persona5"] .brand-title {
+  color: var(--p5-paper);
+  text-transform: uppercase;
+  padding-left: 6px;
+  border-left: 3px solid var(--p5-red);
+}
+
+:root[data-theme="persona5"] .topbar-nav {
+  align-items: center;
+  gap: 4px;
+  padding: 4px 2px;
+}
+
+:root[data-theme="persona5"] .topbar-tab {
+  position: relative;
+  height: auto;
+  min-height: 30px;
+  padding: 4px 13px;
+  border-bottom: none;
+  border-radius: 0;
+  color: #e4e7ef;
+  background: rgba(255, 255, 255, 0.04);
+  font-size: 13px;
+  clip-path: polygon(6px 0%, 100% 0%, calc(100% - 6px) 100%, 0% 100%);
+  transition: background-color var(--dur-fast) var(--ease-ui), color var(--dur-fast) var(--ease-ui), transform var(--dur-fast) var(--ease-ui);
+}
+
+:root[data-theme="persona5"] .topbar-tab:hover {
+  background: var(--p5-red);
+  color: var(--p5-paper);
+  transform: translateY(-1px);
+}
+
+:root[data-theme="persona5"] .topbar-tab.active {
+  background: linear-gradient(90deg, var(--p5-red) 0, var(--p5-red) 5px, var(--p5-paper) 5px, var(--p5-paper) 100%);
+  color: var(--p5-ink);
+  font-weight: 800;
+}
+
+:root[data-theme="persona5"] .topbar-tab.active::after {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-left: 5px;
+  background: var(--p5-red);
+  flex-shrink: 0;
+  clip-path: polygon(50% 0%, 62% 35%, 98% 35%, 69% 57%, 80% 92%, 50% 70%, 20% 92%, 31% 57%, 2% 35%, 38% 35%);
+}
+
+:root[data-theme="persona5"] .topbar-chip,
+:root[data-theme="persona5"] .theme-quick-btn {
+  background: var(--p5-slate);
+  border: 1.5px solid rgba(255, 255, 255, 0.78);
+  border-radius: var(--radius-ctrl);
+  color: var(--p5-paper);
+  box-shadow: 2px 2px 0 var(--p5-red);
+  font-size: 12px;
+}
+
+:root[data-theme="persona5"] .topbar-chip:hover,
+:root[data-theme="persona5"] .theme-quick-btn:hover {
+  background: var(--p5-paper);
+  color: var(--p5-ink);
+  border-color: var(--p5-paper);
+}
+
+:root[data-theme="persona5"] .topbar-theme-chip {
+  background: var(--p5-red);
+  border-color: var(--p5-paper);
+  color: var(--p5-paper);
+  box-shadow: 2px 2px 0 #000000;
+}
+
+:root[data-theme="persona5"] .topbar-theme-chip .theme-dot {
+  background: var(--p5-star) !important;
+  border: 1px solid #000000;
+}
+
+/* Sharp Ink Comic Cards, Strips, Buttons & Segmented Controls */
+:root[data-theme="persona5"] :is(.ctrl-card, .angle-box, .settings-card, .vis-stage, .curve-stage, .oled-stage) {
+  background-color: var(--panel);
+  border: 1.5px solid rgba(255, 255, 255, 0.78);
+  border-radius: var(--radius-card);
+  box-shadow: var(--p5-shadow-blk);
+}
+
+:root[data-theme="persona5"] .strip-block {
+  border-bottom: 1.5px solid rgba(255, 255, 255, 0.24);
+  padding-bottom: 9px;
+}
+
+:root[data-theme="persona5"] :is(.telemetry-strip, .signal-summary) {
+  border-color: rgba(255, 255, 255, 0.28);
+}
+
+:root[data-theme="persona5"] :is(.tel-cell, .sig-card) {
+  border-right: 1px solid rgba(255, 255, 255, 0.22);
+}
+
+:root[data-theme="persona5"] :is(.tel-cell:first-child, .sig-card:first-child) {
+  padding-left: 8px;
+}
+
+:root[data-theme="persona5"] .card-title {
+  color: var(--p5-paper);
+  font-size: 13px;
+  text-transform: uppercase;
+  padding-left: 7px;
+  border-left: 3px solid var(--p5-red);
+}
+
+:root[data-theme="persona5"] .seg-group {
+  background: var(--p5-ink);
+  border: 1.5px solid rgba(255, 255, 255, 0.45);
+  border-radius: var(--radius-ctrl);
+}
+
+:root[data-theme="persona5"] .seg-btn {
+  border-radius: 0;
+  color: #cfd5e2;
+  font-size: 12px;
+}
+
+:root[data-theme="persona5"] .seg-btn:hover {
+  color: var(--p5-paper);
+  background: rgba(230, 0, 18, 0.28);
+}
+
+:root[data-theme="persona5"] .seg-btn.active {
+  background: var(--p5-paper);
+  color: var(--p5-ink);
+  border-color: var(--p5-red);
+  box-shadow: inset 0 -2px 0 var(--p5-red);
+  font-weight: 800;
+}
+
+:root[data-theme="persona5"] .btn {
+  background: var(--p5-slate);
+  border: 1.5px solid rgba(255, 255, 255, 0.82);
+  border-radius: var(--radius-ctrl);
+  color: var(--p5-paper);
+  box-shadow: 2px 2px 0 #000000;
+}
+
+:root[data-theme="persona5"] .btn:hover {
+  background: var(--p5-paper);
+  color: var(--p5-ink);
+  border-color: var(--p5-paper);
+}
+
+:root[data-theme="persona5"] .btn-primary,
+:root[data-theme="persona5"] .btn-accent {
+  background: var(--p5-red);
+  border: 1.5px solid var(--p5-paper);
+  color: var(--p5-paper);
+  box-shadow: 3px 3px 0 #000000;
+}
+
+:root[data-theme="persona5"] .btn-primary:hover,
+:root[data-theme="persona5"] .btn-accent:hover {
+  background: var(--p5-paper);
+  color: var(--p5-ink);
+  border-color: var(--p5-red);
+  box-shadow: 3px 3px 0 var(--p5-red);
+}
+
+:root[data-theme="persona5"] :is(.preset-chips .btn-primary, .btn.btn-selected) {
+  background: var(--p5-paper);
+  border-color: var(--p5-paper);
+  color: var(--p5-ink);
+  font-weight: 800;
+  box-shadow: inset 0 -2px 0 var(--p5-red), 2px 2px 0 #000000;
+}
+
+:root[data-theme="persona5"] :is(.preset-chips .btn-primary, .btn.btn-selected):hover:not(:disabled) {
+  background: var(--p5-red);
+  border-color: var(--p5-paper);
+  color: var(--p5-paper);
+}
+
+/* Home Stage: Asymmetric Wing Frames & Tilted P1-P4 Collage Plates */
+:root[data-theme="persona5"] .home-shell {
+  padding: 2px 6px 6px;
+  overflow-x: hidden;
+}
+
+:root[data-theme="persona5"] .dot-scope-wing {
+  background: var(--panel);
+  border: 2px solid rgba(255, 255, 255, 0.86);
+  border-radius: var(--radius-card);
+  box-shadow: var(--p5-shadow-blk);
+}
+
+:root[data-theme="persona5"] .wing-title-btn {
+  padding: 4px 14px;
+  background: var(--p5-red);
+  color: var(--p5-paper);
+  border-radius: 0;
+  transform: skewX(-9deg);
+  box-shadow: 2px 2px 0 #000000;
+}
+
+:root[data-theme="persona5"] .wing-title-btn > span,
+:root[data-theme="persona5"] .wing-title-btn > svg {
+  transform: skewX(9deg);
+}
+
+:root[data-theme="persona5"] .wing-title-btn:hover {
+  background: var(--p5-paper);
+  color: var(--p5-ink);
+}
+
+:root[data-theme="persona5"] .home-center-stage {
+  min-width: 0;
+  background: linear-gradient(155deg, rgba(230, 0, 18, 0.08) 0%, transparent 45%, rgba(255, 255, 255, 0.03) 100%);
+  border: 1.5px solid rgba(255, 255, 255, 0.28);
+  border-radius: var(--radius-card);
+}
+
+:root[data-theme="persona5"] .home-center-headline {
+  font-size: 20px;
+  color: var(--p5-paper);
+  padding-left: 9px;
+  border-left: 4px solid var(--p5-red);
+  text-shadow: 2px 2px 0 #000000;
+  text-transform: uppercase;
+}
+
+:root[data-theme="persona5"] .slots-dock-section {
+  padding-top: 2px;
+}
+
+:root[data-theme="persona5"] .slots-grid-4 {
+  gap: 14px;
+  padding: 8px 6px 12px;
+}
+
+:root[data-theme="persona5"] .slot-card {
+  position: relative;
+  border-radius: var(--radius-card);
+  border: 2px solid rgba(255, 255, 255, 0.86);
+  background: var(--p5-slate);
+  box-shadow: var(--p5-shadow-blk);
+  transition: transform var(--dur-fast) var(--ease-ui), border-color var(--dur-fast) var(--ease-ui), box-shadow var(--dur-fast) var(--ease-ui);
+}
+
+:root[data-theme="persona5"] .slot-card:nth-child(1) {
+  transform: rotate(-1.1deg);
+}
+
+:root[data-theme="persona5"] .slot-card:nth-child(2) {
+  transform: rotate(1deg);
+}
+
+:root[data-theme="persona5"] .slot-card:nth-child(3) {
+  transform: rotate(-0.9deg);
+}
+
+:root[data-theme="persona5"] .slot-card:nth-child(4) {
+  transform: rotate(1.15deg);
+}
+
+:root[data-theme="persona5"] .slot-card:hover {
+  transform: rotate(0deg) translateY(-2px);
+  border-color: var(--p5-paper);
+  background: #1a1a22;
+}
+
+:root[data-theme="persona5"] .slot-card.active {
+  transform: rotate(0deg) translateY(-3px);
+  border: 2px solid var(--p5-star);
+  background: #18141a;
+  box-shadow: var(--p5-shadow-red);
+}
+
+:root[data-theme="persona5"] .slot-id-label {
+  display: inline-block;
+  padding: 1px 7px;
+  background: var(--p5-red);
+  color: var(--p5-paper);
+  font-size: 14px;
+  transform: skewX(-8deg);
+}
+
+:root[data-theme="persona5"] .slot-card.active .slot-id-label {
+  background: var(--p5-star);
+  color: var(--p5-ink);
+}
+
+:root[data-theme="persona5"] .slot-state-txt.on {
+  position: relative;
+  padding: 1px 7px 1px 16px;
+  background: var(--p5-red);
+  color: var(--p5-paper);
+  font-family: var(--p5-condensed);
+  font-weight: 800;
+  font-size: 11px;
+  text-transform: uppercase;
+}
+
+:root[data-theme="persona5"] .slot-state-txt.on::before {
+  content: "";
+  position: absolute;
+  left: 5px;
+  top: 50%;
+  width: 8px;
+  height: 8px;
+  background: var(--p5-star);
+  transform: translateY(-50%);
+  clip-path: polygon(50% 0%, 62% 35%, 98% 35%, 69% 57%, 80% 92%, 50% 70%, 20% 92%, 31% 57%, 2% 35%, 38% 35%);
+}
+
+:root[data-theme="persona5"] .slot-game-row {
+  border-radius: var(--radius-ctrl);
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  background: var(--p5-ink);
+}
+
+:root[data-theme="persona5"] .slot-game-row:hover,
+:root[data-theme="persona5"] .slot-game-row.current {
+  background: var(--p5-paper);
+  color: var(--p5-ink);
+  border-color: var(--p5-red);
+}
+
+:root[data-theme="persona5"] .slot-game-row:hover .slot-game-title,
+:root[data-theme="persona5"] .slot-game-row.current .slot-game-title {
+  color: var(--p5-ink);
+}
+
+:root[data-theme="persona5"] .slot-game-row.current .status-dot.ok {
+  background: var(--p5-red);
+  box-shadow: 0 0 0 1px var(--p5-ink);
+}
+
+:root[data-theme="persona5"] .slot-art-frame {
+  border-radius: 1px;
+  border: 1px solid rgba(255, 255, 255, 0.65);
+}
+
+/* Japanese Safety Rule on Skewed Plaques */
+:root[data-theme="persona5"][data-lang="ja"] :is(.wing-title-btn, .wing-title-btn > span, .wing-title-btn > svg, .slot-id-label) {
+  transform: none;
+}
+
+/* Calling-Card & SYSTEM -> CONFIG Modal (ProfileSettingsModal.vue) */
+:root[data-theme="persona5"] .pawon-backdrop {
+  background-color: rgba(8, 8, 10, 0.86);
+  background-image: radial-gradient(rgba(230, 0, 18, 0.16) 1.4px, transparent 1.4px);
+  background-size: 10px 10px;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+:root[data-theme="persona5"] .pawon-modal {
+  background: var(--p5-ink);
+  border: 2px solid var(--p5-red);
+  border-radius: var(--radius-frame);
+  box-shadow: var(--p5-modal-shadow);
+}
+
+:root[data-theme="persona5"] .pawon-left {
+  background: var(--p5-slate);
+  border-right: 2px solid var(--p5-red);
+}
+
+:root[data-theme="persona5"] .pawon-art-banner {
+  border-radius: var(--radius-ctrl);
+  border: 2px solid var(--p5-paper);
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 10px), 0 100%);
+}
+
+:root[data-theme="persona5"] :is(.pawon-float-pill, .monogram-chip) {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  background: rgba(10, 10, 12, 0.92);
+  border-color: var(--p5-paper);
+}
+
+:root[data-theme="persona5"] .pawon-stat-cell {
+  background: var(--p5-ink);
+  border: 1.5px solid rgba(255, 255, 255, 0.72);
+  border-radius: var(--radius-ctrl);
+  border-left: 3px solid var(--p5-red);
+}
+
+:root[data-theme="persona5"] .pawon-title {
+  text-transform: uppercase;
+  padding-left: 8px;
+  border-left: 4px solid var(--p5-red);
+  text-shadow: 2px 2px 0 #000000;
+}
+
+:root[data-theme="persona5"] .pawon-check-row {
+  position: relative;
+  background: #121218;
+  border: 1.5px solid rgba(255, 255, 255, 0.65);
+  border-radius: var(--radius-ctrl);
+  color: #e6e9f2;
+  transition: background-color var(--dur-fast) var(--ease-ui), color var(--dur-fast) var(--ease-ui);
+}
+
+:root[data-theme="persona5"] .pawon-check-row:hover,
+:root[data-theme="persona5"] .pawon-check-row.checked {
+  background: var(--p5-paper);
+  color: var(--p5-ink);
+  border-color: var(--p5-red);
+  box-shadow: 3px 3px 0 var(--p5-red);
+}
+
+:root[data-theme="persona5"] .pawon-check-row.checked .pawon-check-meta,
+:root[data-theme="persona5"] .pawon-check-row:hover .pawon-check-meta {
+  color: var(--p5-ink);
+  font-weight: 700;
+}
+
+:root[data-theme="persona5"] .pawon-check-row.checked::after {
+  content: "";
+  width: 9px;
+  height: 9px;
+  background: var(--p5-red);
+  flex-shrink: 0;
+  clip-path: polygon(50% 0%, 62% 35%, 98% 35%, 69% 57%, 80% 92%, 50% 70%, 20% 92%, 31% 57%, 2% 35%, 38% 35%);
+}
+
+/* Curve Workbench Chrome & Presets */
+:root[data-theme="persona5"] :is(.curve-top, .vis-top) {
+  padding-bottom: 6px;
+  border-bottom: 1.5px solid rgba(255, 255, 255, 0.28);
+}
+
+:root[data-theme="persona5"] .curve-hud-pill {
+  background: var(--p5-ink);
+  border: 1.5px solid var(--ice);
+  border-radius: var(--radius-ctrl);
+  color: var(--p5-paper);
+  font-weight: 700;
+}
+
+:root[data-theme="persona5"] .curve-footer {
+  font-family: var(--sans);
+  font-size: 10px;
+}
+
+:root[data-theme="persona5"] .curve-card {
+  background: var(--p5-ink);
+  border: 1.5px solid rgba(255, 255, 255, 0.45);
+  border-radius: var(--radius-ctrl);
+  color: #d6dbe6;
+}
+
+:root[data-theme="persona5"] .curve-card:hover {
+  border-color: var(--p5-paper);
+  color: var(--p5-paper);
+}
+
+:root[data-theme="persona5"] .curve-card.active {
+  background: var(--p5-paper);
+  color: var(--p5-ink);
+  border-color: var(--p5-red);
+  box-shadow: 2px 2px 0 var(--p5-red);
+  font-weight: 800;
+}
+
+/* ThemeStudio Concept Cards */
+:root[data-theme="persona5"] .concept-row {
+  border-bottom: 1.5px solid rgba(255, 255, 255, 0.22);
+}
+
+:root[data-theme="persona5"] .concept-row:hover {
+  background: #1a1a22;
+}
+
+:root[data-theme="persona5"] .concept-row.active {
+  background: var(--p5-paper);
+  color: var(--p5-ink);
+}
+
+:root[data-theme="persona5"] .concept-row.active :is(strong, .concept-arch, .concept-desc) {
+  color: var(--p5-ink);
+}
+
+:root[data-theme="persona5"] .concept-row.active .concept-state {
+  background: var(--p5-red);
+  border-color: var(--p5-ink);
+  color: var(--p5-paper);
+}
+
+/* Notched Persona 5 Range Sliders (overrides styles.css & DualRangeSlider.vue cleanly) */
+:root[data-theme="persona5"] input[type="range"]:not(.thumb-input)::-webkit-slider-runnable-track {
+  height: 5px;
+  border-radius: 0;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+}
+
+:root[data-theme="persona5"] input[type="range"].thumb-input::-webkit-slider-runnable-track {
+  height: 5px;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+}
+
+:root[data-theme="persona5"] .slider-track .track-bg {
+  height: 5px;
+  border-radius: 0;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+}
+
+:root[data-theme="persona5"] .slider-track .track-fill {
+  height: 5px;
+  border-radius: 0;
+  background: var(--p5-red);
+}
+
+:root[data-theme="persona5"] input[type="range"]::-webkit-slider-thumb {
+  width: 12px;
+  height: 16px;
+  margin-top: -6px;
+  border-radius: 1px;
+  background: var(--p5-paper);
+  border: 2px solid var(--p5-ink);
+  box-shadow: 2px 2px 0 var(--p5-red);
+}
+
+:root[data-theme="persona5"] input[type="range"]:hover::-webkit-slider-thumb,
+:root[data-theme="persona5"] input[type="range"]:focus-visible::-webkit-slider-thumb {
+  background: var(--p5-star);
+  border-color: var(--p5-ink);
+  transform: scale(1.08);
+}
+
+/* Geometry-Protected Diagram SVGs & Hero Canvas (Strictly Upright, Zero Skew) */
+:root[data-theme="persona5"] :is(.curve-svg, .dish-svg, .dot-matrix-svg, .pawon-spark-svg, .wheel-svg, .scope-svg, .vel-svg, .cal-radar, .bz-svg, .gauge-svg, .gimbal-svg, .wave-svg, .mod-chart, .hero-ds5-svg, .ds5-canvas-el) {
+  transform: none;
+}
+
+/* Apply-Flash High-Contrast Guards (Prevents yellow-on-white or dark-on-dark washout) */
+:root[data-theme="persona5"] :is(.btn, .theme-quick-btn, .topbar-chip, .curve-card).just-applied {
+  background: var(--p5-ink) !important;
+  border-color: var(--p5-star) !important;
+  color: var(--p5-star) !important;
+}
+
+:root[data-theme="persona5"] .concept-row.just-applied {
+  background: var(--p5-paper) !important;
+  border-color: var(--p5-star) !important;
+  color: var(--p5-ink) !important;
+}
+
+:root[data-theme="persona5"] :is(.btn-primary.just-applied, .btn-accent.just-applied, .concept-row.active.just-applied .concept-state) {
+  background: var(--p5-star) !important;
+  border-color: var(--p5-ink) !important;
+  color: var(--p5-ink) !important;
+}
+
+/* Reduced Motion Guard */
+:root[data-theme="persona5"][data-motion="reduced"] :is(.topbar-tab, .slot-card, .pawon-check-row, .btn, .seg-btn, .wing-title-btn, input[type="range"]::-webkit-slider-thumb) {
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-theme="persona5"] :is(.topbar-tab, .slot-card, .pawon-check-row, .btn, .seg-btn, .wing-title-btn, input[type="range"]::-webkit-slider-thumb) {
+    transition: none;
+  }
+}
+
+@media (max-width: 1140px) {
+  :root[data-theme="persona5"] .topbar-shell {
+    gap: 6px;
+    padding: 0 8px;
+  }
+  :root[data-theme="persona5"] .topbar-brand {
+    gap: 5px;
+    padding-right: 6px;
+  }
+  :root[data-theme="persona5"] .topbar-tab {
+    padding: 4px 7px;
+    font-size: 11.5px;
+    gap: 4px;
+    clip-path: polygon(4px 0%, 100% 0%, calc(100% - 4px) 100%, 0% 100%);
+  }
+  :root[data-theme="persona5"] .topbar-tab.active::after {
+    display: none;
+  }
+  :root[data-theme="persona5"] .topbar-right {
+    gap: 5px;
+  }
+  :root[data-theme="persona5"] .topbar-profile-chip {
+    max-width: 132px;
+    padding: 0 7px;
+  }
+  :root[data-theme="persona5"] .topbar-theme-chip {
+    max-width: 108px;
+    padding: 0 7px;
+  }
+}

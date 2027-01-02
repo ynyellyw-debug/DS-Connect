@@ -1,0 +1,869 @@
+/* ==========================================================================
+   DS Connect — Neon Genesis Evangelion NERV MAGI Emergency Theme
+   Strictly scoped under :root[data-theme="evangelion-magi"] — zero bleed.
+   ========================================================================== */
+
+:root[data-theme="evangelion-magi"] {
+  --eva-amber: #ff9d3b;
+  --eva-cream: #ffe8d1;
+  --eva-void: #090304;
+  --eva-panel: #120607;
+  --eva-panel-deep: #2a0c0f;
+  --eva-alert-fill: #a80d18;
+  --eva-phosphor: #39ff6a;
+  --eva-hazard-yellow: #ffcc00;
+  --eva-shadow-blk: 0 0 0 1px rgba(255, 140, 0, 0.18), 4px 4px 0 #1a0204;
+  --eva-shadow-modal: 0 0 0 1px rgba(255, 157, 59, 0.45), 6px 6px 0 #240205;
+  --eva-display: "Shippori Mincho", "Noto Sans JP Variable", Georgia, serif;
+  --eva-cond: "Barlow Condensed", "Geist Variable", "Noto Sans JP Variable", sans-serif;
+}
+
+:root[data-theme="evangelion-magi"][data-radius="sharp"] {
+  --radius-frame: 0px !important;
+  --radius-card: 0px !important;
+  --radius-ctrl: 0px !important;
+}
+
+:root[data-theme="evangelion-magi"][data-radius="precision"] {
+  --radius-frame: 3px !important;
+  --radius-card: 2px !important;
+  --radius-ctrl: 1px !important;
+}
+
+:root[data-theme="evangelion-magi"][data-radius="soft"] {
+  --radius-frame: 6px !important;
+  --radius-card: 4px !important;
+  --radius-ctrl: 2px !important;
+}
+
+:root[data-theme="evangelion-magi"][data-surface="matte"] {
+  --eva-shadow-blk: none;
+  --eva-shadow-modal: none;
+}
+
+:root[data-theme="evangelion-magi"][data-surface="glass"] {
+  --panel: rgba(18, 6, 7, 0.88) !important;
+  --panel-2: rgba(28, 9, 11, 0.90) !important;
+  --well: rgba(7, 2, 3, 0.86) !important;
+}
+
+:root[data-theme="evangelion-magi"][data-surface="glass"] :is(.topbar-shell, .bench, .oled-stage, .strip, .pawon-backdrop) {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+:root[data-theme="evangelion-magi"][data-typo="mono"] {
+  --eva-display: var(--mono);
+  --eva-cond: var(--mono);
+}
+
+/* Base EN / ID Two-Tier Typography */
+:root[data-theme="evangelion-magi"] :is(
+  h1,
+  h2,
+  h3,
+  .brand-title,
+  .home-center-headline,
+  .pawon-title,
+  .pawon-game-display,
+  .slot-id-label,
+  .concept-name-row strong
+) {
+  font-family: var(--eva-display);
+  letter-spacing: -0.01em;
+}
+
+:root[data-theme="evangelion-magi"] :is(
+  .topbar-tab,
+  .card-title,
+  .wing-title-btn,
+  .concept-state,
+  .topbar-chip,
+  .theme-quick-btn,
+  .btn,
+  .seg-btn,
+  .pill
+) {
+  font-family: var(--eva-cond);
+  line-height: normal;
+}
+
+/* Japanese Two-Tier Rules: Shippori Mincho on Display, Noto Sans JP on Compact Controls */
+:root[data-theme="evangelion-magi"][data-lang="ja"] :is(
+  h1,
+  h2,
+  h3,
+  .brand-title,
+  .home-center-headline,
+  .pawon-title,
+  .pawon-game-display,
+  .slot-id-label,
+  .concept-name-row strong
+) {
+  font-family: "Shippori Mincho", "Noto Sans JP Variable", serif;
+  font-style: normal;
+  line-break: strict;
+  font-synthesis-weight: none;
+  text-shadow: none;
+  letter-spacing: 0;
+}
+
+:root[data-theme="evangelion-magi"][data-lang="ja"] :is(
+  .topbar-tab,
+  .card-title,
+  .wing-title-btn,
+  .concept-state,
+  .topbar-chip,
+  .theme-quick-btn,
+  .btn,
+  .seg-btn,
+  .pill
+) {
+  font-family: "Noto Sans JP Variable", sans-serif;
+  font-style: normal;
+  line-break: strict;
+  font-synthesis-weight: none;
+  text-shadow: none;
+  letter-spacing: 0;
+}
+
+:root[data-theme="evangelion-magi"][data-lang="ja"][data-typo="mono"] :is(
+  h1,
+  h2,
+  h3,
+  .brand-title,
+  .home-center-headline,
+  .pawon-title,
+  .pawon-game-display,
+  .slot-id-label,
+  .concept-name-row strong,
+  .topbar-tab,
+  .card-title,
+  .wing-title-btn,
+  .concept-state,
+  .topbar-chip,
+  .theme-quick-btn,
+  .btn,
+  .seg-btn,
+  .pill
+) {
+  font-family: var(--mono);
+  font-style: normal;
+  line-break: strict;
+  font-synthesis-weight: none;
+  text-shadow: none;
+  letter-spacing: 0;
+}
+
+/* CRT Honeycomb Hex Backdrop */
+:root[data-theme="evangelion-magi"] body {
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='42' height='24' viewBox='0 0 42 24'%3E%3Cpath d='M0 12L7 0H21L28 12L21 24 M0 12L7 24 M28 12H42' fill='none' stroke='%23e60012' stroke-opacity='0.20' stroke-width='0.9'/%3E%3C/svg%3E"),
+    radial-gradient(circle at 50% 18%, rgba(230, 0, 18, 0.12) 0%, transparent 56%),
+    linear-gradient(172deg, #130406 0%, #090304 65%, #050202 100%);
+  background-size: 42px 24px, 100% 100%, 100% 100%;
+  background-position: 0 0, 0 0, 0 0;
+  background-repeat: repeat, no-repeat, no-repeat;
+}
+
+/* Topbar Shell, Emergency Hazard Rim & MAGI Command Tabs */
+:root[data-theme="evangelion-magi"] .topbar-shell {
+  background-color: var(--panel);
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(168, 13, 24, 0.72) 0 6px,
+    rgba(18, 6, 7, 0.96) 6px 12px
+  );
+  background-size: 100% 3px;
+  background-repeat: no-repeat;
+  background-position: top left;
+  border-bottom: 2px solid var(--eva-amber);
+  box-shadow: 0 3px 0 #1a0204;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+:root[data-theme="evangelion-magi"] .brand-title {
+  color: var(--eva-amber);
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+:root[data-theme="evangelion-magi"] .topbar-nav {
+  align-items: center;
+  padding-top: 3px;
+}
+
+:root[data-theme="evangelion-magi"] .topbar-tab {
+  height: 30px;
+  padding: 0 9px;
+  border-radius: var(--radius-ctrl);
+  background: var(--eva-void);
+  border: 1px solid rgba(255, 140, 0, 0.25);
+  color: var(--eva-cream);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+:root[data-theme="evangelion-magi"] .topbar-tab:hover {
+  background: var(--eva-panel-deep);
+  border-color: var(--eva-amber);
+  color: var(--eva-cream);
+}
+
+:root[data-theme="evangelion-magi"] .topbar-tab.active {
+  background: var(--eva-alert-fill);
+  border-color: var(--eva-amber);
+  color: var(--eva-cream);
+  font-weight: 700;
+  box-shadow: inset 0 1px 0 rgba(255, 204, 0, 0.28);
+}
+
+:root[data-theme="evangelion-magi"] .topbar-tab.active::before {
+  content: "";
+  display: inline-block;
+  width: 3px;
+  height: 11px;
+  background: var(--eva-hazard-yellow);
+  flex-shrink: 0;
+}
+
+:root[data-theme="evangelion-magi"] .topbar-tab.active .nav-icon {
+  color: var(--eva-cream);
+}
+
+:root[data-theme="evangelion-magi"] :is(.topbar-chip, .theme-quick-btn) {
+  border-radius: var(--radius-ctrl);
+  background: var(--eva-void);
+  border: 1px solid rgba(255, 157, 59, 0.45);
+  color: var(--eva-cream);
+  box-shadow: none;
+}
+
+:root[data-theme="evangelion-magi"] :is(.topbar-chip, .theme-quick-btn):hover:not(:disabled) {
+  background: var(--eva-panel-deep);
+  border-color: var(--eva-amber);
+  color: var(--eva-cream);
+}
+
+:root[data-theme="evangelion-magi"] .topbar-profile-chip {
+  max-width: 164px;
+}
+
+:root[data-theme="evangelion-magi"] .topbar-theme-chip {
+  background: var(--eva-alert-fill);
+  border-color: var(--eva-amber);
+  color: var(--eva-cream);
+  font-weight: 700;
+}
+
+:root[data-theme="evangelion-magi"] .topbar-theme-chip:hover:not(:disabled) {
+  background: var(--eva-panel-deep);
+  border-color: var(--eva-hazard-yellow);
+  color: var(--eva-cream);
+}
+
+:root[data-theme="evangelion-magi"] .topbar-theme-chip .theme-dot {
+  background: #ffcc00 !important;
+  border: 1px solid var(--eva-cream);
+}
+
+/* Home CRT Telemetry Wings, Corner L-Brackets & MAGI Slot Dock */
+:root[data-theme="evangelion-magi"] .dot-scope-wing {
+  background-color: var(--panel);
+  background-image:
+    repeating-linear-gradient(-45deg, rgba(168, 13, 24, 0.85) 0 6px, rgba(18, 6, 7, 0.96) 6px 12px),
+    linear-gradient(var(--eva-amber), var(--eva-amber)),
+    linear-gradient(var(--eva-amber), var(--eva-amber)),
+    linear-gradient(var(--eva-amber), var(--eva-amber)),
+    linear-gradient(var(--eva-amber), var(--eva-amber)),
+    linear-gradient(var(--eva-amber), var(--eva-amber)),
+    linear-gradient(var(--eva-amber), var(--eva-amber)),
+    linear-gradient(var(--eva-amber), var(--eva-amber)),
+    linear-gradient(var(--eva-amber), var(--eva-amber));
+  background-size:
+    100% 3px,
+    10px 2px, 2px 10px,
+    10px 2px, 2px 10px,
+    10px 2px, 2px 10px,
+    10px 2px, 2px 10px;
+  background-position:
+    top left,
+    top left, top left,
+    top right, top right,
+    bottom left, bottom left,
+    bottom right, bottom right;
+  background-repeat: no-repeat;
+  border: 1px solid rgba(255, 157, 59, 0.36);
+  border-radius: var(--radius-card);
+  box-shadow: var(--eva-shadow-blk);
+}
+
+:root[data-theme="evangelion-magi"] .wing-title-btn {
+  background: var(--eva-alert-fill);
+  border: 1px solid var(--eva-amber);
+  border-radius: var(--radius-ctrl);
+  padding: 4px 10px;
+  color: var(--eva-cream);
+  font-weight: 700;
+  letter-spacing: 0.05em;
+}
+
+:root[data-theme="evangelion-magi"] .wing-title-btn:hover {
+  background: var(--eva-amber);
+  border-color: var(--eva-amber);
+  color: var(--eva-void);
+}
+
+:root[data-theme="evangelion-magi"] .wing-title-btn .wing-chev {
+  color: currentColor;
+  opacity: 0.95;
+}
+
+:root[data-theme="evangelion-magi"] .dot-matrix-btn:hover {
+  background: rgba(255, 157, 59, 0.07);
+}
+
+:root[data-theme="evangelion-magi"] .home-center-stage {
+  min-width: 0;
+  background: var(--well);
+  border: 1px solid rgba(255, 157, 59, 0.35);
+  border-radius: var(--radius-frame);
+  padding: 12px 14px;
+  box-shadow: inset 0 0 0 1px rgba(230, 0, 18, 0.25);
+}
+
+:root[data-theme="evangelion-magi"] .home-center-headline {
+  border-left: 5px solid var(--coral);
+  padding-left: 8px;
+  color: var(--eva-cream);
+}
+
+:root[data-theme="evangelion-magi"] .hero-keycap {
+  background: var(--panel-2);
+  border-color: rgba(255, 157, 59, 0.45);
+  border-radius: var(--radius-ctrl);
+  color: var(--eva-cream);
+}
+
+:root[data-theme="evangelion-magi"] .slots-manage-link {
+  border-radius: var(--radius-ctrl);
+  color: var(--eva-amber);
+}
+
+:root[data-theme="evangelion-magi"] .slot-card {
+  background: var(--panel);
+  border: 1px solid rgba(255, 157, 59, 0.36);
+  border-radius: var(--radius-card);
+  box-shadow: var(--eva-shadow-blk);
+}
+
+:root[data-theme="evangelion-magi"] .slot-card:hover {
+  background: var(--panel-2);
+  border-color: var(--eva-amber);
+}
+
+:root[data-theme="evangelion-magi"] .slot-card.active {
+  background-color: var(--panel-2);
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(168, 13, 24, 0.92) 0 6px,
+    rgba(18, 6, 7, 0.96) 6px 12px
+  );
+  background-size: 100% 4px;
+  background-repeat: no-repeat;
+  background-position: top left;
+  border: 1px solid var(--eva-amber);
+  border-left: 4px solid var(--coral);
+  box-shadow: var(--eva-shadow-blk);
+}
+
+:root[data-theme="evangelion-magi"] .slot-id-label {
+  display: inline-block;
+  padding: 1px 7px;
+  background: var(--eva-amber);
+  color: var(--eva-void);
+  font-weight: 800;
+  font-size: 13px;
+  letter-spacing: 0.04em;
+}
+
+:root[data-theme="evangelion-magi"] .slot-state-txt.on {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px;
+  background: var(--eva-void);
+  border: 1px solid var(--eva-phosphor);
+  color: var(--eva-phosphor);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+:root[data-theme="evangelion-magi"] .slot-state-txt.on::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  background: var(--eva-phosphor);
+  flex-shrink: 0;
+}
+
+:root[data-theme="evangelion-magi"] .slot-art-frame {
+  border-radius: var(--radius-ctrl);
+  border-color: rgba(255, 157, 59, 0.45);
+}
+
+:root[data-theme="evangelion-magi"] .slot-game-row {
+  border-radius: var(--radius-ctrl);
+  background: var(--well);
+  border-color: rgba(255, 157, 59, 0.24);
+  color: var(--eva-cream);
+}
+
+:root[data-theme="evangelion-magi"] :is(.slot-game-row:hover, .slot-game-row.current) {
+  background: var(--eva-alert-fill);
+  border-color: var(--eva-amber);
+  color: var(--eva-cream);
+}
+
+:root[data-theme="evangelion-magi"] .slot-game-row.current .status-dot.ok {
+  background: var(--eva-phosphor);
+  box-shadow: 0 0 0 1px rgba(9, 3, 4, 0.65);
+}
+
+:root[data-theme="evangelion-magi"] .slot-cfg-icon {
+  border-radius: var(--radius-ctrl);
+  background: var(--well);
+  border-color: rgba(255, 157, 59, 0.36);
+  color: var(--eva-amber);
+}
+
+:root[data-theme="evangelion-magi"] .slot-cfg-icon:hover {
+  background: var(--eva-alert-fill);
+  border-color: var(--eva-amber);
+  color: var(--eva-cream);
+}
+
+/* NERV MAGI SYSTEM Modal */
+:root[data-theme="evangelion-magi"] .pawon-backdrop {
+  background: rgba(10, 2, 3, 0.78);
+  background-image:
+    linear-gradient(rgba(230, 0, 18, 0.06) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 157, 59, 0.05) 1px, transparent 1px);
+  background-size: 16px 16px;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+:root[data-theme="evangelion-magi"] .pawon-modal {
+  background-color: var(--panel);
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(168, 13, 24, 0.92) 0 6px,
+    rgba(18, 6, 7, 0.96) 6px 12px
+  );
+  background-size: 100% 4px;
+  background-repeat: no-repeat;
+  background-position: top left;
+  border: 2px solid var(--eva-amber);
+  border-radius: var(--radius-frame);
+  box-shadow: var(--eva-shadow-modal);
+}
+
+:root[data-theme="evangelion-magi"] .pawon-left {
+  background: var(--well);
+  border-right: 1px solid rgba(255, 157, 59, 0.35);
+}
+
+:root[data-theme="evangelion-magi"] .pawon-hero-card {
+  background: var(--panel);
+  border: 1px solid rgba(255, 157, 59, 0.45);
+  border-radius: var(--radius-card);
+}
+
+:root[data-theme="evangelion-magi"] .pawon-art-banner {
+  border-radius: var(--radius-ctrl);
+  border-color: var(--eva-amber);
+}
+
+:root[data-theme="evangelion-magi"] :is(.pawon-float-pill, .monogram-chip) {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  background: var(--eva-alert-fill);
+  color: var(--eva-cream);
+  border: 1px solid var(--eva-amber);
+  border-radius: var(--radius-ctrl);
+}
+
+:root[data-theme="evangelion-magi"] .pawon-float-pill.ok::before {
+  background: var(--eva-phosphor);
+}
+
+:root[data-theme="evangelion-magi"] .pawon-spark-svg {
+  border-radius: var(--radius-ctrl);
+  border-color: rgba(255, 157, 59, 0.35);
+}
+
+:root[data-theme="evangelion-magi"] .pawon-stat-cell {
+  background: var(--panel);
+  border: 1px solid rgba(255, 157, 59, 0.32);
+  border-left: 3px solid var(--eva-amber);
+  border-radius: var(--radius-ctrl);
+}
+
+:root[data-theme="evangelion-magi"] .pawon-close-btn {
+  border-radius: var(--radius-ctrl);
+  background: var(--well);
+  border-color: rgba(255, 157, 59, 0.45);
+  color: var(--eva-cream);
+}
+
+:root[data-theme="evangelion-magi"] .pawon-close-btn:hover {
+  background: var(--eva-alert-fill);
+  border-color: var(--eva-amber);
+  color: var(--eva-cream);
+}
+
+:root[data-theme="evangelion-magi"] .pawon-check-row {
+  border-radius: var(--radius-ctrl);
+  background: var(--well);
+  border-color: rgba(255, 157, 59, 0.28);
+  color: var(--eva-cream);
+}
+
+:root[data-theme="evangelion-magi"] :is(.pawon-check-row:hover, .pawon-check-row.checked) {
+  background: var(--eva-alert-fill);
+  border-color: var(--eva-amber);
+  color: var(--eva-cream);
+  font-weight: 600;
+}
+
+:root[data-theme="evangelion-magi"] :is(.pawon-check-row:hover, .pawon-check-row.checked) .pawon-check-meta {
+  color: var(--eva-cream);
+}
+
+:root[data-theme="evangelion-magi"] .pawon-check-row.checked .pawon-check-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+:root[data-theme="evangelion-magi"] .pawon-check-row.checked .pawon-check-meta::after {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  background: var(--eva-phosphor);
+  flex-shrink: 0;
+}
+
+:root[data-theme="evangelion-magi"] .pawon-footer {
+  background: var(--well);
+  border-top-color: rgba(255, 157, 59, 0.35);
+}
+
+/* Workbench Cards, L-Bracket Frames, Dividers & Controls */
+:root[data-theme="evangelion-magi"] :is(.ctrl-card, .angle-box, .settings-card, .oled-stage) {
+  background-color: var(--panel);
+  background-image:
+    linear-gradient(var(--eva-amber), var(--eva-amber)),
+    linear-gradient(var(--eva-amber), var(--eva-amber)),
+    linear-gradient(var(--eva-amber), var(--eva-amber)),
+    linear-gradient(var(--eva-amber), var(--eva-amber)),
+    linear-gradient(var(--eva-amber), var(--eva-amber)),
+    linear-gradient(var(--eva-amber), var(--eva-amber)),
+    linear-gradient(var(--eva-amber), var(--eva-amber)),
+    linear-gradient(var(--eva-amber), var(--eva-amber));
+  background-size: 9px 1.5px, 1.5px 9px;
+  background-position:
+    top left, top left,
+    top right, top right,
+    bottom left, bottom left,
+    bottom right, bottom right;
+  background-repeat: no-repeat;
+  border: 1px solid rgba(255, 157, 59, 0.34);
+  border-radius: var(--radius-card);
+  box-shadow: var(--eva-shadow-blk);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+:root[data-theme="evangelion-magi"] :is(.vis-stage, .curve-stage) {
+  border: 1px solid rgba(255, 157, 59, 0.42);
+  border-radius: var(--radius-card);
+  box-shadow: var(--eva-shadow-blk);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+:root[data-theme="evangelion-magi"] .strip-block:not(:last-child) {
+  border-bottom-color: rgba(255, 140, 0, 0.24);
+}
+
+:root[data-theme="evangelion-magi"] :is(.tel-cell, .sig-card) {
+  border-right-color: rgba(255, 140, 0, 0.24);
+}
+
+:root[data-theme="evangelion-magi"] :is(.telemetry-strip .tel-cell:first-child, .signal-summary .sig-card:first-child) {
+  padding-left: 8px;
+}
+
+:root[data-theme="evangelion-magi"] .diag-grid-2 {
+  border-color: rgba(255, 157, 59, 0.38);
+}
+
+:root[data-theme="evangelion-magi"] .card-title {
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--eva-amber);
+}
+
+:root[data-theme="evangelion-magi"] :is(.bench-topbar, .subtab-strip) {
+  border-bottom-color: rgba(255, 157, 59, 0.32);
+}
+
+:root[data-theme="evangelion-magi"] .vis-top {
+  flex-wrap: wrap;
+  min-width: 0;
+  gap: 6px;
+}
+
+:root[data-theme="evangelion-magi"] .vis-actions {
+  min-width: 0;
+  max-width: 100%;
+  flex-shrink: 1;
+  flex-wrap: wrap;
+}
+
+:root[data-theme="evangelion-magi"] .err-badge {
+  white-space: normal;
+  font-size: 10px;
+}
+
+:root[data-theme="evangelion-magi"] .vis-footer {
+  flex-wrap: wrap;
+  gap: 4px;
+  font-size: 10px;
+}
+
+:root[data-theme="evangelion-magi"] :is(.btn, select) {
+  border-radius: var(--radius-ctrl);
+}
+
+:root[data-theme="evangelion-magi"] .btn {
+  background: var(--well);
+  border-color: rgba(255, 157, 59, 0.42);
+  color: var(--eva-cream);
+  box-shadow: none;
+}
+
+:root[data-theme="evangelion-magi"] .btn:hover:not(:disabled) {
+  background: var(--eva-alert-fill);
+  border-color: var(--eva-amber);
+  color: var(--eva-cream);
+}
+
+:root[data-theme="evangelion-magi"] :is(.btn-primary, .btn-accent) {
+  background: var(--eva-amber);
+  border-color: var(--eva-amber);
+  color: var(--eva-void);
+  font-weight: 700;
+}
+
+:root[data-theme="evangelion-magi"] :is(.btn-primary, .btn-accent):hover:not(:disabled) {
+  background: var(--eva-alert-fill);
+  border-color: var(--eva-amber);
+  color: var(--eva-cream);
+  opacity: 1;
+}
+
+:root[data-theme="evangelion-magi"] .btn-primary:disabled {
+  background: var(--panel-2);
+  border-color: var(--line);
+  color: var(--muted);
+}
+
+:root[data-theme="evangelion-magi"] :is(.preset-chips .btn-primary, .btn.btn-selected) {
+  background: var(--eva-alert-fill);
+  border-color: var(--eva-amber);
+  color: var(--eva-cream);
+  box-shadow: inset 0 -2px 0 var(--eva-phosphor);
+}
+
+:root[data-theme="evangelion-magi"] :is(.preset-chips .btn-primary, .btn.btn-selected):hover:not(:disabled) {
+  background: var(--eva-panel-deep);
+  border-color: var(--eva-hazard-yellow);
+  color: var(--eva-cream);
+}
+
+:root[data-theme="evangelion-magi"] .seg-group {
+  background: var(--well);
+  border-color: rgba(255, 157, 59, 0.36);
+  border-radius: var(--radius-ctrl);
+}
+
+:root[data-theme="evangelion-magi"] .seg-btn {
+  border-radius: var(--radius-ctrl);
+  color: var(--text-2);
+}
+
+:root[data-theme="evangelion-magi"] .seg-btn.active {
+  background: var(--eva-alert-fill);
+  border-color: var(--eva-amber);
+  color: var(--eva-cream);
+}
+
+:root[data-theme="evangelion-magi"] .lang-card.active {
+  border-color: var(--eva-amber);
+  background: var(--panel-2);
+  box-shadow: inset 0 -2px 0 var(--eva-phosphor);
+}
+
+:root[data-theme="evangelion-magi"] .lang-card.active :is(.lang-badge, .lang-sample) {
+  color: var(--eva-amber);
+}
+
+:root[data-theme="evangelion-magi"] .concept-row {
+  border-radius: var(--radius-ctrl);
+  border-color: rgba(255, 157, 59, 0.24);
+}
+
+:root[data-theme="evangelion-magi"] .concept-row.active {
+  border-color: var(--eva-amber);
+  box-shadow: inset 3px 0 0 var(--coral), var(--eva-shadow-blk);
+}
+
+:root[data-theme="evangelion-magi"] :is(.concept-row.active, .concept-row.just-applied) :is(.concept-arch, .concept-desc) {
+  color: var(--eva-cream);
+}
+
+:root[data-theme="evangelion-magi"] .concept-row.active .concept-state {
+  background: var(--eva-amber);
+  color: var(--eva-void);
+  border-color: var(--eva-amber);
+  font-weight: 700;
+}
+
+/* Range Sliders & Centered 4px DualRangeSlider */
+:root[data-theme="evangelion-magi"] input[type="range"]:not(.thumb-input)::-webkit-slider-runnable-track {
+  height: 5px;
+  border-radius: var(--radius-ctrl);
+  border: 1px solid rgba(255, 157, 59, 0.36);
+}
+
+:root[data-theme="evangelion-magi"] input[type="range"]:not(.thumb-input)::-webkit-slider-thumb {
+  width: 9px;
+  height: 16px;
+  margin-top: -6px;
+  border-radius: var(--radius-ctrl);
+  background: var(--eva-amber);
+  border: 1.5px solid var(--eva-void);
+  box-shadow: 1px 1px 0 var(--coral);
+}
+
+:root[data-theme="evangelion-magi"] :is(
+  input[type="range"]:not(.thumb-input):hover::-webkit-slider-thumb,
+  input[type="range"]:not(.thumb-input):focus-visible::-webkit-slider-thumb
+) {
+  background: var(--coral);
+  border-color: var(--eva-cream);
+  box-shadow: 0 0 0 1px var(--eva-hazard-yellow);
+}
+
+:root[data-theme="evangelion-magi"] input[type="range"].thumb-input::-webkit-slider-runnable-track {
+  height: 4px;
+  background: transparent;
+  border: none;
+}
+
+:root[data-theme="evangelion-magi"] :is(.slider-track, .slider-track:hover, .slider-track:focus-within) .track-fill {
+  background: var(--coral);
+}
+
+:root[data-theme="evangelion-magi"] .slider-track .track-bg {
+  border: 1px solid rgba(255, 157, 59, 0.32);
+}
+
+/* Apply-Flash WCAG AA Contrasts */
+:root[data-theme="evangelion-magi"] :is(.btn, .theme-quick-btn, .topbar-chip, .curve-card, .lang-card).just-applied {
+  background: var(--eva-amber) !important;
+  color: var(--eva-void) !important;
+  border-color: var(--coral) !important;
+}
+
+:root[data-theme="evangelion-magi"] .lang-card.just-applied :is(.lang-badge, .lang-sample) {
+  color: var(--eva-void) !important;
+}
+
+:root[data-theme="evangelion-magi"] .concept-row.just-applied {
+  background: var(--eva-panel-deep) !important;
+  color: var(--eva-cream) !important;
+  border-color: var(--eva-amber) !important;
+}
+
+:root[data-theme="evangelion-magi"] :is(.btn-primary.just-applied, .btn-accent.just-applied, .concept-row.active.just-applied .concept-state) {
+  background: var(--eva-alert-fill) !important;
+  color: var(--eva-cream) !important;
+  border-color: var(--eva-amber) !important;
+}
+
+/* Upright Schematic SVGs & Canvases (Zero Transform Distortion) */
+:root[data-theme="evangelion-magi"] :is(
+  .curve-svg,
+  .dish-svg,
+  .dot-matrix-svg,
+  .pawon-spark-svg,
+  .wheel-svg,
+  .scope-svg,
+  .vel-svg,
+  .cal-radar,
+  .bz-svg,
+  .gauge-svg,
+  .gimbal-svg,
+  .wave-svg,
+  .mod-chart,
+  .hero-ds5-svg,
+  .ds5-canvas-el
+) {
+  transform: none;
+}
+
+/* Reduced Motion Restraint */
+:root[data-theme="evangelion-magi"][data-motion="reduced"] * {
+  transition-duration: 0ms !important;
+  animation: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-theme="evangelion-magi"] * {
+    transition-duration: 0ms !important;
+    animation: none !important;
+  }
+}
+
+/* Compact Desktop Window Fit (1020x700 & <=1200px) */
+@media (max-width: 1200px) {
+  :root[data-theme="evangelion-magi"] .topbar-shell {
+    gap: 6px;
+    padding: 0 8px;
+  }
+
+  :root[data-theme="evangelion-magi"] .topbar-tab {
+    height: 28px;
+    padding: 0 7px;
+    font-size: 11px;
+  }
+
+  :root[data-theme="evangelion-magi"] .topbar-tab.active::before {
+    display: none;
+  }
+
+  :root[data-theme="evangelion-magi"] .topbar-profile-chip {
+    max-width: 132px;
+  }
+
+  :root[data-theme="evangelion-magi"] .topbar-theme-chip {
+    max-width: 108px;
+  }
+}

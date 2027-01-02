@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "../utils/tauriBridge";
 import type {
   TelemetryFrame,
   UsbPollingApplyResult,
@@ -169,11 +169,16 @@ onMounted(() => {
       </div>
       <div class="tel-cell">
         <span class="tel-k">DS5 MCU Fresh Samples</span>
-        <span class="tel-v" style="color: var(--ok)">{{ telemetry?.mcu_hz ?? 0 }} Hz</span>
+        <span class="tel-v"><span class="status-dot ok" style="margin-right: 6px"></span>{{ telemetry?.mcu_hz ?? 0 }} Hz</span>
       </div>
       <div class="tel-cell">
         <span class="tel-k">HIDUSBF Kernel Driver</span>
-        <span class="tel-v" :style="{ color: status?.driver_file_exists && status?.service_installed ? 'var(--ok)' : 'var(--warn)' }">
+        <span class="tel-v">
+          <span
+            class="status-dot"
+            style="margin-right: 6px"
+            :class="status?.driver_file_exists && status?.service_installed ? 'ok' : 'warn'"
+          ></span>
           {{
             !status
               ? "Probing..."
@@ -189,7 +194,7 @@ onMounted(() => {
 
     <!-- Main Configuration Grid -->
     <div class="usb-grid">
-      <section class="strip">
+      <section class="ctrl-card">
         <div class="card-title">
           <span>Target USB Composite Port</span>
           <button class="btn" :disabled="probing" @click="refreshStatus(true)">
@@ -252,7 +257,7 @@ onMounted(() => {
         </label>
       </section>
 
-      <section class="strip">
+      <section class="ctrl-card">
         <div class="card-title">
           <span>Hardware USB Polling Rate (<code>bInterval</code>)</span>
           <span class="pill info">{{ status?.process_elevated ? "Admin Mode" : "UAC Prompt on Apply" }}</span>
@@ -334,14 +339,21 @@ onMounted(() => {
   flex-direction: column;
   gap: 14px;
   min-height: 0;
+  min-width: 0;
+  width: 100%;
 }
 
 .usb-grid {
   display: grid;
-  grid-template-columns: 1fr 1.15fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
   gap: 14px;
   min-height: 0;
+  min-width: 0;
   flex: 1;
+}
+
+.usb-grid > * {
+  min-width: 0;
 }
 
 .usb-meta-box {
@@ -401,9 +413,9 @@ onMounted(() => {
   padding-top: 10px;
 }
 
-@media (max-width: 1000px) {
+@media (max-width: 1120px) {
   .usb-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 </style>
