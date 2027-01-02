@@ -7,8 +7,11 @@ import {
   buildDeadzoneBands,
   buildDeadzoneWedgePath,
   buildDeviationBandPath,
+  buildSmoothSplinePath,
+  buildPolarDotMatrix,
   computeLocalSlope,
   computeTickArcMarks,
+  evaluateCurveHoverAt,
   stepPeakHoldDecay,
 } from "../src/utils/diagramGeometry.ts";
 
@@ -140,6 +143,65 @@ test("stepPeakHoldDecay reschedules decay after partial hold release so peak nev
   const waiting = stepPeakHoldDecay(0.5, 0.0, true);
   assert.equal(waiting.nextPeak, 0.5);
   assert.equal(waiting.shouldScheduleDecay, false);
+});
+
+test("buildSmoothSplinePath emits cubic Bezier splines smoothly and honors linearSegmentsOnly for binary steps", () => {
+  const pts = [
+    { x: 0, y: 0 },
+    { x: 0.25, y: 0.42 },
+    { x: 0.65, y: 0.85 },
+    { x: 1, y: 1 },
+  ];
+  const mapX = (x) => 20 + x * 200;
+  const mapY = (y) => 220 - y * 200;
+
+  const smooth = buildSmoothSplinePath(pts, mapX, mapY);
+  assert.ok(smooth.startsWith("M20.0,220.0 "));
+  assert.ok(smooth.includes(" C"), `expected cubic Bezier segments in: ${smooth}`);
+
+  const linear = buildSmoothSplinePath(pts, mapX, mapY, { linearSegmentsOnly: true });
+  assert.ok(linear.startsWith("M20.0,220.0 "));
+  assert.ok(linear.includes(" L"), `expected straight line segments when linearSegmentsOnly: ${linear}`);
+  assert.equal(linear.includes(" C"), false);
+  assert.equal(buildSmoothSplinePath([{ x: 0, y: 0 }], mapX, mapY), "");
+});
+
+test("evaluateCurveHoverAt linearly interpolates Y, computes slope and byte value, and guards degenerate inputs", () => {
+  const pts = [
+    { x: 0, y: 0 },
+    { x: 0.5, y: 0.7 },
+    { x: 1, y: 1 },
+  ];
+  const mid = evaluateCurveHoverAt(pts, 0.25);
+  assert.ok(mid);
+  assert.ok(Math.abs(mid.x - 0.25) < 1e-6);
+  assert.ok(Math.abs(mid.y - 0.35) < 1e-6);
+  assert.ok(Math.abs(mid.slope - 1.4) < 1e-5);
+  assert.equal(mid.rawByte, 64);
+
+  const clampedHigh = evaluateCurveHoverAt(pts, 1.5);
+  assert.equal(clampedHigh?.x, 1);
+  assert.equal(clampedHigh?.rawByte, 255);
+
+  assert.equal(evaluateCurveHoverAt(pts, Number.NaN), null);
+  assert.equal(evaluateCurveHoverAt([], 0.5), null);
+});
+
+test("buildPolarDotMatrix lays out concentric rings cleanly and illuminates dots near the active vector", () => {
+  const rings = [
+    { radius: 0.35, count: 8 },
+    { radius: 0.7, count: 16 },
+    { radius: 1.0, count: 24 },
+  ];
+  const restDots = buildPolarDotMatrix(rings, 100, 100, 80, 0, 0);
+  assert.equal(restDots.length, 48);
+  assert.ok(restDots.every((d) => Number.isFinite(d.x) && Number.isFinite(d.y) && d.glow === 0));
+
+  const rightDots = buildPolarDotMatrix(rings, 100, 100, 80, 0.95, 0);
+  const brightRight = rightDots.filter((d) => d.x > 160 && Math.abs(d.y - 100) < 15);
+  const farLeft = rightDots.filter((d) => d.x < 40);
+  assert.ok(brightRight.length > 0 && brightRight[0].glow > 0.6);
+  assert.ok(farLeft.length > 0 && farLeft.every((d) => d.glow < 0.1));
 });
 
 

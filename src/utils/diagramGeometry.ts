@@ -330,3 +330,166 @@ export function stepPeakHoldDecay(
   }
   return { nextPeak: peak, shouldScheduleDecay: false };
 }
+
+/**
+ * Generates an SVG path using Fritsch-Carlson monotone cubic Hermite splines
+ * (never overshoots), falling back to straight `M / L` segments when
+ * `linearSegmentsOnly` is set to keep sharp steps/knees visually honest.
+ */
+export function buildSmoothSplinePath(
+  samples: readonly Point2D[],
+  mapX: (normX: number) => number,
+  mapY: (normY: number) => number,
+  opts?: { linearSegmentsOnly?: boolean },
+): string {
+  if (samples.length < 2) return "";
+  const pts = samples.map((s) => ({ x: mapX(s.x), y: mapY(s.y) }));
+  if (opts?.linearSegmentsOnly || pts.length < 3) {
+    return pts.map((p, i) => `${i === 0 ? "M" : "L"}${fmtPt(p.x, p.y)}`).join(" ");
+  }
+
+  const n = pts.length;
+  const h: number[] = new Array(n - 1);
+  const delta: number[] = new Array(n - 1);
+  for (let i = 0; i < n - 1; i++) {
+    const dx = pts[i + 1].x - pts[i].x;
+    h[i] = dx;
+    delta[i] = Math.abs(dx) > 1e-6 ? (pts[i + 1].y - pts[i].y) / dx : 0;
+  }
+
+  const m: number[] = new Array(n).fill(0);
+  m[0] = delta[0];
+  m[n - 1] = delta[n - 2];
+  for (let i = 1; i < n - 1; i++) {
+    if (delta[i - 1] * delta[i] <= 0) {
+      m[i] = 0;
+    } else {
+      m[i] = (2 * delta[i - 1] * delta[i]) / (delta[i - 1] + delta[i]);
+    }
+  }
+
+  for (let i = 0; i < n - 1; i++) {
+    if (Math.abs(delta[i]) < 1e-9) {
+      m[i] = 0;
+      m[i + 1] = 0;
+      continue;
+    }
+    const alpha = m[i] / delta[i];
+    const beta = m[i + 1] / delta[i];
+    const norm2 = alpha * alpha + beta * beta;
+    if (norm2 > 9) {
+      const tau = 3 / Math.sqrt(norm2);
+      m[i] = tau * alpha * delta[i];
+      m[i + 1] = tau * beta * delta[i];
+    }
+  }
+
+  const cmds: string[] = [`M${fmtPt(pts[0].x, pts[0].y)}`];
+  for (let i = 0; i < n - 1; i++) {
+    const hi = h[i];
+    if (Math.abs(hi) <= 1e-6) {
+      cmds.push(`L${fmtPt(pts[i + 1].x, pts[i + 1].y)}`);
+      continue;
+    }
+    const third = hi / 3;
+    const cx1 = pts[i].x + third;
+    const cy1 = pts[i].y + m[i] * third;
+    const cx2 = pts[i + 1].x - third;
+    const cy2 = pts[i + 1].y - m[i + 1] * third;
+    cmds.push(`C${fmtPt(cx1, cy1)},${fmtPt(cx2, cy2)},${fmtPt(pts[i + 1].x, pts[i + 1].y)}`);
+  }
+  return cmds.join(" ");
+}
+
+export interface CurveHoverReadout {
+  x: number;
+  y: number;
+  slope: number;
+  rawByte: number;
+}
+
+/**
+ * Evaluates normalized output, instantaneous gain slope, and raw 8-bit ADC byte
+ * along sampled curve points at any pointer X coordinate `[0..1]`.
+ */
+export function evaluateCurveHoverAt(
+  samples: readonly Point2D[],
+  normX: number,
+): CurveHoverReadout | null {
+  if (samples.length < 2 || !Number.isFinite(normX)) return null;
+  const x = clamp01(normX);
+  let idx = 0;
+  for (let i = 0; i < samples.length - 1; i++) {
+    if (samples[i].x <= x) idx = i;
+  }
+  const a = samples[idx];
+  const b = samples[Math.min(samples.length - 1, idx + 1)];
+  const dx = b.x - a.x;
+  const t = Math.abs(dx) > 1e-9 ? Math.max(0, Math.min(1, (x - a.x) / dx)) : 0;
+  const y = clamp01(a.y + (b.y - a.y) * t);
+  const rawSlope = Math.abs(dx) > 1e-6 ? (b.y - a.y) / dx : 0;
+  const slope = Number.isFinite(rawSlope) ? Math.max(-25, Math.min(25, rawSlope)) : 0;
+  return {
+    x,
+    y,
+    slope,
+    rawByte: Math.round(x * 255),
+  };
+}
+
+export interface PolarDot {
+  x: number;
+  y: number;
+  ringFrac: number;
+  glow: number;
+  r: number;
+}
+
+/**
+ * Builds concentric dot-matrix reticle coordinates and vector-proximity glow
+ * weights (`0..1`) inspired by Stick Labs hardware scopes.
+ */
+export function buildPolarDotMatrix(
+  rings: readonly { radius: number; count: number }[],
+  cx: number,
+  cy: number,
+  plotR: number,
+  activeX: number,
+  activeY: number,
+): PolarDot[] {
+  if (!Number.isFinite(cx) || !Number.isFinite(cy) || !Number.isFinite(plotR) || plotR <= 0) {
+    return [];
+  }
+  const axNorm = Number.isFinite(activeX) ? Math.max(-1, Math.min(1, activeX)) : 0;
+  const ayNorm = Number.isFinite(activeY) ? Math.max(-1, Math.min(1, activeY)) : 0;
+  const actMag = Math.hypot(axNorm, ayNorm);
+  const axPx = cx + axNorm * plotR;
+  const ayPx = cy + ayNorm * plotR;
+  const influenceR = Math.max(12, plotR * 0.44);
+
+  const dots: PolarDot[] = [];
+  for (const ring of rings) {
+    const count = Math.max(1, Math.floor(ring.count));
+    const rf = clamp01(ring.radius);
+    const pr = rf * plotR;
+    for (let i = 0; i < count; i++) {
+      const ang = (i / count) * Math.PI * 2 - Math.PI / 2;
+      const x = cx + pr * Math.cos(ang);
+      const y = cy + pr * Math.sin(ang);
+      let glow = 0;
+      if (actMag > 0.03) {
+        const dist = Math.hypot(x - axPx, y - ayPx);
+        const falloff = Math.max(0, 1 - dist / influenceR);
+        glow = Math.min(1, falloff * falloff * Math.min(1, actMag * 1.35));
+      }
+      dots.push({
+        x,
+        y,
+        ringFrac: rf,
+        glow,
+        r: 1.15 + glow * 1.15,
+      });
+    }
+  }
+  return dots;
+}
