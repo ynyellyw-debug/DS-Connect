@@ -162,6 +162,23 @@ fn delete_profile(state: State<AppState>, index: usize) -> Result<StoreSnapshot,
 }
 
 #[tauri::command]
+fn import_profile(
+    state: State<AppState>,
+    profile: ProfileState,
+    replace_active: bool,
+) -> Result<StoreSnapshot, String> {
+    let (path, snapshot, ui_snap) = {
+        let mut guard = lock_state(&state.0);
+        guard.store.import_profile(profile, replace_active)?;
+        guard.force_ui_emit = true;
+        guard.bump_revision();
+        (guard.store_path.clone(), guard.store.clone(), snapshot_from_guard(&guard))
+    };
+    profiles::save_to_path(&path, &snapshot)?;
+    Ok(ui_snap)
+}
+
+#[tauri::command]
 fn create_filter_preset(
     state: State<AppState>,
     name: String,
@@ -1133,6 +1150,7 @@ pub fn run() {
             switch_profile,
             rename_profile,
             delete_profile,
+            import_profile,
             create_filter_preset,
             rename_filter_preset,
             delete_filter_preset,

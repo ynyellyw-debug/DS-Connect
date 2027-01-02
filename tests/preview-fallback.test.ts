@@ -57,5 +57,30 @@ test("handlePreviewInvoke never returns undefined for mutating profile, filter p
   assert.ok(handlePreviewInvoke(boot, "update_hardware_switches", { config: boot.store.hardware_switches }));
   const usbRes = handlePreviewInvoke(boot, "set_usb_polling_rate", { instanceId: "sim", targetHz: 1000, filterOn: true, restartDevice: false }) as { ok?: boolean; status?: unknown };
   assert.ok(usbRes && typeof usbRes.ok === "boolean" && usbRes.status);
+
+  const active = boot.store.profiles[boot.store.active_index];
+  active.right_stick.calibration.center_x = 132.25;
+  const alien = structuredClone(active);
+  alien.name = active.name;
+  alien.right_stick.calibration.center_x = 200;
+  alien.right_stick.aa_boost = 0.88;
+
+  const afterAppend = handlePreviewInvoke(boot, "import_profile", { profile: alien, replaceActive: false }) as {
+    active_index: number;
+    profiles: { name: string; right_stick: { calibration: { center_x: number }; aa_boost?: number } }[];
+  };
+  assert.ok(afterAppend && Array.isArray(afterAppend.profiles));
+  const newProf = afterAppend.profiles[afterAppend.active_index];
+  assert.equal(newProf.name, `${active.name} (Shared)`);
+  assert.equal(newProf.right_stick.calibration.center_x, 132.25);
+  assert.equal(newProf.right_stick.aa_boost, 0.88);
+
+  const replaced = handlePreviewInvoke(boot, "import_profile", {
+    profile: { ...alien, name: "Overwritten Slot" },
+    replaceActive: true,
+  }) as typeof afterAppend;
+  assert.equal(replaced.profiles.length, afterAppend.profiles.length);
+  assert.equal(replaced.profiles[replaced.active_index].name, "Overwritten Slot");
+  assert.equal(replaced.profiles[replaced.active_index].right_stick.calibration.center_x, 132.25);
 });
 

@@ -425,6 +425,50 @@ export function handlePreviewInvoke(
       }
       return cloneStore();
     }
+    case "import_profile": {
+      const cur = activeProf();
+      const replaceActive = Boolean(args?.replaceActive);
+      const rawIncoming = args?.profile as ProfileState | undefined;
+      if (!rawIncoming) return cloneStore();
+      const next: ProfileState = {
+        ...JSON.parse(JSON.stringify(rawIncoming)),
+        left_stick: {
+          ...JSON.parse(JSON.stringify(rawIncoming.left_stick)),
+          calibration: JSON.parse(JSON.stringify(cur.left_stick.calibration)),
+        },
+        right_stick: {
+          ...JSON.parse(JSON.stringify(rawIncoming.right_stick)),
+          calibration: JSON.parse(JSON.stringify(cur.right_stick.calibration)),
+        },
+        gyro: {
+          ...JSON.parse(JSON.stringify(rawIncoming.gyro ?? cur.gyro ?? makeGyro())),
+          calibration: JSON.parse(JSON.stringify((cur.gyro ?? makeGyro()).calibration)),
+        },
+      };
+      const baseName = String(next.name ?? "").trim().slice(0, 64) || `Shared Profile ${p.store.profiles.length + 1}`;
+      if (replaceActive) {
+        next.name = baseName;
+        p.store.profiles[p.store.active_index] = next;
+        return cloneStore();
+      }
+      let finalName = baseName;
+      if (p.store.profiles.some((item) => item.name === finalName)) {
+        let seq = 1;
+        while (true) {
+          const suffix = seq === 1 ? " (Shared)" : ` (Shared ${seq})`;
+          const candidate = `${baseName.slice(0, 64 - suffix.length).trimEnd()}${suffix}`;
+          if (!p.store.profiles.some((item) => item.name === candidate)) {
+            finalName = candidate;
+            break;
+          }
+          seq++;
+        }
+      }
+      next.name = finalName;
+      p.store.profiles.push(next);
+      p.store.active_index = p.store.profiles.length - 1;
+      return cloneStore();
+    }
     case "create_filter_preset": {
       const preset = {
         id: `preview_${Date.now()}`,
