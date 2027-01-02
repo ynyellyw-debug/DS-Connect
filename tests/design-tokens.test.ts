@@ -211,3 +211,13 @@ test("persona5.css scopes every selector strictly, guards JA typography, avoids 
     }
   }
 });
+
+test("persona5.css fixes just-applied white/yellow contrast, JA kanji title shadow, active dot, and compact topbar fit", () => {
+  const css = fs.readFileSync(path.join(rootDir, "src/styles/persona5.css"), "utf8");
+  assert.match(css, /:root\[data-theme="persona5"\]\s+:is\([^)]*\.theme-quick-btn[^)]*\)\.just-applied[\s\S]*background:\s*var\(--p5-ink\)\s*!important/);
+  assert.match(css, /:root\[data-theme="persona5"\]\s+\.concept-row\.just-applied[\s\S]*background:\s*var\(--p5-paper\)\s*!important/);
+  assert.match(css, /:root\[data-theme="persona5"\]\s+\.slot-game-row\.current\s+\.status-dot\.ok[\s\S]*background:\s*var\(--p5-red\)/);
+  assert.match(css, /:root\[data-theme="persona5"\]\[data-lang="ja"\][\s\S]*font-weight:\s*400[\s\S]*font-synthesis-weight:\s*none[\s\S]*text-shadow:\s*none/);
+  assert.match(css, /:root\[data-theme="persona5"\]\s+\.home-center-stage[\s\S]*min-width:\s*0/);
+  assert.match(css, /@media\s*\(max-width:\s*1140px\)[\s\S]*\.topbar-profile-chip[\s\S]*max-width:\s*132px/);
+});
