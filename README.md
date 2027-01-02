@@ -11,7 +11,7 @@
 [![Stack](https://img.shields.io/badge/Stack-Tauri%202%20%C2%B7%20Rust%20%C2%B7%20Vue%203-orange)](#build-from-source)
 [![Latest Release](https://img.shields.io/github/v/release/ynyellyw-debug/DS-Connect?display_name=tag&label=Download)](https://github.com/ynyellyw-debug/DS-Connect/releases)
 
-[**Download App (Releases)**](https://github.com/ynyellyw-debug/DS-Connect/releases) · [Quick Start](#quick-start) · [Features](#features) · [Signal Pipeline](#signal-pipeline) · [Build from Source](#build-from-source) · [Security](#security)
+[**Download App (Releases)**](https://github.com/ynyellyw-debug/DS-Connect/releases) · [Quick Start](#quick-start) · [Features](#features) · [Signal Pipeline](#signal-pipeline) · [Build from Source](#build-from-source) · [Security](#security) · [Credits](#credits--acknowledgments)
 
 </div>
 
@@ -150,3 +150,15 @@ DS Connect includes process, IPC, and OS-level hardening without affecting contr
 - **Safe Privileged & IPC Paths:** Resolves `HidHideCLI.exe` exclusively from `HKLM` registry roots, strictly validates USB instance IDs and UAC report paths against traversal/ADS/system directories using `OPEN_EXISTING | FILE_FLAG_OPEN_REPARSE_POINT` with 128-bit `BCryptGenRandom` nonces, sanitizes `NaN`/`Infinity` floats at the IPC boundary, and saves profiles atomically via `MoveFileExW`.
 
 See [SECURITY.md](SECURITY.md) for vulnerability reporting and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for third-party attributions (`CC-BY-4.0` DualSense 3D asset by Taohid Animation and external driver notices).
+
+---
+
+## Credits & Acknowledgments
+
+DS Connect is independently implemented in Rust and Vue, taking UI layout inspiration and controller tuning concepts from the following ecosystems:
+
+- **GameSir (`GameSir Connect`)** — Inspired the desktop tuning layout, **Point Adjustment (AR & AA)** center bias controls, response curve workflow, and stick calibration scope structure.
+- **Void Gaming (`Void Link` / FireBird)** — Inspired the 4-point velocity-mapped **RC Filter** (`idle → P1 → P2 → max_speed`), spring rebound **Snapback Guard**, directional **Angle Map**, and rim/edge calibration model.
+- **Stick Labs (`Vortex` / `@RealKiyoshi`)** — Inspired the Home **P1–P4 game slot deck** with live dot-matrix stick scopes, Radial & 8-Direction **Bit Zones**, and shareable **Profile Share Codes**.
+
+Additional third-party attributions, external driver links (`ViGEmBus` & `HidHide` by Nefarius Software Solutions), and `CC-BY-4.0` 3D controller asset credits (**Taohid Animation**) are documented in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
