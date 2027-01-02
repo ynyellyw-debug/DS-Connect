@@ -430,6 +430,9 @@ export function handlePreviewInvoke(
       const replaceActive = Boolean(args?.replaceActive);
       const rawIncoming = args?.profile as ProfileState | undefined;
       if (!rawIncoming) return cloneStore();
+      if (!replaceActive && p.store.profiles.length >= 64) {
+        throw new Error("Maximum profile limit (64) reached");
+      }
       const next: ProfileState = {
         ...JSON.parse(JSON.stringify(rawIncoming)),
         left_stick: {
@@ -445,7 +448,9 @@ export function handlePreviewInvoke(
           calibration: JSON.parse(JSON.stringify((cur.gyro ?? makeGyro()).calibration)),
         },
       };
-      const baseName = String(next.name ?? "").trim().slice(0, 64) || `Shared Profile ${p.store.profiles.length + 1}`;
+      const baseName =
+        Array.from(String(next.name ?? "").trim()).slice(0, 64).join("").trim() ||
+        `Shared Profile ${p.store.profiles.length + 1}`;
       if (replaceActive) {
         next.name = baseName;
         p.store.profiles[p.store.active_index] = next;
@@ -456,7 +461,8 @@ export function handlePreviewInvoke(
         let seq = 1;
         while (true) {
           const suffix = seq === 1 ? " (Shared)" : ` (Shared ${seq})`;
-          const candidate = `${baseName.slice(0, 64 - suffix.length).trimEnd()}${suffix}`;
+          const prefixLimit = Math.max(0, 64 - Array.from(suffix).length);
+          const candidate = `${Array.from(baseName).slice(0, prefixLimit).join("").trimEnd()}${suffix}`;
           if (!p.store.profiles.some((item) => item.name === candidate)) {
             finalName = candidate;
             break;

@@ -246,4 +246,20 @@ test("ProfileShareBar compiles cleanly and wires Copy/Import Code into SettingsH
   assert.match(appSrc, /buildProfileFromShareImport/);
   assert.match(appSrc, /@import-profile="onImportShareCode"/);
   assert.match(appSrc, /invoke<ProfileStoreSnapshot>\("import_profile"/);
+  assert.match(appSrc, /:import-result="modalImportResult"/);
+
+  // Modal import recovery, sourceProfileName targeting, and slot-deck reconciliation
+  assert.match(modal.src, /importResult/);
+  assert.match(modal.src, /sourceProfileName/);
+  const importFn = appSrc.match(/async function onImportShareCode[\s\S]*?\n\}/);
+  assert.ok(importFn, "onImportShareCode found");
+  assert.match(importFn[0], /switch_profile/);
+  assert.match(importFn[0], /reconcileSlotDeck/);
+  assert.doesNotMatch(importFn[0], /\}\s*else\s*if\s*\(\s*opts\.replaceActive/);
+
+  // Localized preview badges & clipboard timeout fallback in ProfileShareBar
+  assert.match(shareBar.src, /onUnmounted/);
+  assert.match(shareBar.src, /t\(["']modal\.bitZones["']\)/);
+  assert.match(shareBar.src, /t\(["']nav\.gyro["']\)/);
+  assert.match(shareBar.src, /execCommand/);
 });

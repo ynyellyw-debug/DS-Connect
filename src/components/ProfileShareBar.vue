@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, useId, watch } from "vue";
+import { computed, onUnmounted, ref, useId, watch } from "vue";
 import { t } from "../i18n";
 import type { ProfileState } from "../types";
 import {
@@ -38,13 +38,22 @@ const decodedPayload = ref<DecodedSharePayload | null>(null);
 const decodedSummary = ref<DecodedShareSummary | null>(null);
 const decodeError = ref<ShareCodeErrorCode | null>(null);
 let decodeSeq = 0;
+let copiedTimer: number | null = null;
 
 watch(
   () => props.profile?.name,
   () => {
     fallbackCode.value = "";
+    copiedCode.value = false;
   }
 );
+
+onUnmounted(() => {
+  if (copiedTimer !== null) {
+    window.clearTimeout(copiedTimer);
+    copiedTimer = null;
+  }
+});
 
 const errorMessage = computed(() => {
   switch (decodeError.value) {
@@ -63,22 +72,61 @@ const errorMessage = computed(() => {
   }
 });
 
+async function writeClipboardWithFallback(text: string): Promise<boolean> {
+  if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+    try {
+      const ok = await Promise.race<boolean>([
+        navigator.clipboard.writeText(text).then(() => true).catch(() => false),
+        new Promise<boolean>((resolve) => window.setTimeout(() => resolve(false), 350)),
+      ]);
+      if (ok) return true;
+    } catch {
+      // fall through to execCommand
+    }
+  }
+  if (typeof document !== "undefined") {
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      const copied = document.execCommand("copy");
+      document.body.removeChild(ta);
+      if (copied) return true;
+    } catch {
+      // fallback box shown cleanly
+    }
+  }
+  return false;
+}
+
 async function onCopyShareCode() {
   if (!props.profile || props.disabled) return;
-  const code = await encodeProfileShareCode(props.profile, props.gameTag);
-  fallbackCode.value = "";
+  let code = "";
   try {
-    await navigator.clipboard.writeText(code);
+    code = await encodeProfileShareCode(props.profile, props.gameTag);
+  } catch {
+    emit("notify", t("share.errCorrupt"), "share-copy-err");
+    return;
+  }
+  fallbackCode.value = "";
+  const copied = await writeClipboardWithFallback(code);
+  if (copied) {
     copiedCode.value = true;
     emit(
       "notify",
       t("share.copiedToast", { name: props.profile.name, chars: String(code.length) }),
       "share-copy"
     );
-    window.setTimeout(() => {
+    if (copiedTimer !== null) window.clearTimeout(copiedTimer);
+    copiedTimer = window.setTimeout(() => {
       copiedCode.value = false;
+      copiedTimer = null;
     }, 1500);
-  } catch {
+  } else {
     fallbackCode.value = code;
   }
 }
@@ -197,8 +245,8 @@ function selectAllInput(evt: FocusEvent) {
             {{ t("share.previewAr") }}:
             <strong class="mono">{{ decodedSummary.pointAdjPct !== null ? `${decodedSummary.pointAdjPct}%` : t("share.previewOff") }}</strong>
           </span>
-          <span v-if="decodedSummary.bitZonesEnabled" class="pill ok">Bit Zones: {{ t("share.previewOn") }}</span>
-          <span v-if="decodedSummary.gyroEnabled" class="pill ok">Gyro: {{ t("share.previewOn") }}</span>
+          <span v-if="decodedSummary.bitZonesEnabled" class="pill ok">{{ t("modal.bitZones") }}: {{ t("share.previewOn") }}</span>
+          <span v-if="decodedSummary.gyroEnabled" class="pill ok">{{ t("nav.gyro") }}: {{ t("share.previewOn") }}</span>
           <span v-if="decodedPayload.gameTag" class="pill info">{{ decodedPayload.gameTag }}</span>
         </div>
 

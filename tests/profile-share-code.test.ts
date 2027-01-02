@@ -274,8 +274,78 @@ test("decodeProfileShareCode neutralizes prototype pollution, strips control cha
   assert.equal(res.payload.right_stick.point_adjustment?.y_offset, 0.2);
   assert.equal(res.payload.right_stick.point_adjustment?.mode, "always");
   assert.equal(res.payload.right_stick.quantization_bits, 12);
-  assert.ok(res.payload.right_stick.x_scale <= 2.0 && res.payload.right_stick.y_scale >= 0.1);
+  assert.equal(res.payload.right_stick.x_scale, 1.5);
+  assert.equal(res.payload.right_stick.y_scale, 0.5);
   assert.equal(res.payload.right_stick.aa_boost, 1.0);
   assert.equal(res.payload.right_stick.control_points.length, 2);
   assert.ok(res.payload.right_stick.control_points[0].x <= res.payload.right_stick.control_points[1].x);
+});
+
+test("decodeProfileShareCode rejects unsupported versions, corrupt payloads, preserves omitted combat zone bits, and respects code-point limits", async () => {
+  const unsupported = await compressRawWithCrc(JSON.stringify({ v: 99, n: "Future" }));
+  const vRes = await decodeProfileShareCode(unsupported);
+  assert.equal(vRes.ok, false);
+  if (!vRes.ok) assert.equal(vRes.errorCode, "unsupported_version");
+
+  const nonJson = await compressRawWithCrc("{broken json");
+  const jsonErr = await decodeProfileShareCode(nonJson);
+  assert.equal(jsonErr.ok, false);
+  if (!jsonErr.ok) assert.equal(jsonErr.errorCode, "corrupt_payload");
+
+  const nonObj = await compressRawWithCrc("42");
+  const objErr = await decodeProfileShareCode(nonObj);
+  assert.equal(objErr.ok, false);
+  if (!objErr.ok) assert.equal(objErr.errorCode, "corrupt_payload");
+
+  const exactAtCap = `${SHARE_CODE_PREFIX}${"A".repeat(16_368)}.00000000`;
+  assert.equal(exactAtCap.length, 16_383);
+  const capRes = await decodeProfileShareCode(exactAtCap);
+  assert.equal(capRes.ok, false);
+  if (!capRes.ok) assert.equal(capRes.errorCode, "checksum_mismatch");
+
+  // Omitted bits on combat zone 0 must stay null (not turn into 12) and tight Rust DSP clamps must apply
+  const starName = `${"★".repeat(62)}𝐀𝐁𝐂`; // 65 Unicode code points with supplementary surrogate pairs at tail
+  const tightPayload = await compressRawWithCrc(
+    JSON.stringify({
+      v: 1,
+      n: starName,
+      rs: {
+        bit_zones: {
+          combat: {
+            radial_zones: [
+              { end_pct: 0.6 },
+              { end_pct: 0.82, bits: 14 },
+              { end_pct: 1.0, bits: 12 },
+              { end_pct: 1.0 },
+            ],
+          },
+        },
+      },
+      rt: { hysteresis: 0.25, actuation_point: 0.99, turbo_duty_pct: 90, min_pulse_ms: 150 },
+      rb: { chatter_guard_ms: 80, turbo_duty_pct: 10 },
+      gy: { tightening_dps: 15, smoothing_ms: 40, stick_anti_deadzone: 0.4, stick_curve_power: 3 },
+      li: { brightness_pct: 0, speed_pct: 2 },
+    })
+  );
+  const res = await decodeProfileShareCode(tightPayload);
+  assert.equal(res.ok, true);
+  if (!res.ok) throw new Error("expected valid clamped decode");
+
+  assert.equal(Array.from(res.payload.name).length, 64);
+  assert.ok(res.payload.name.isWellFormed(), "Must not end on orphaned UTF-16 surrogate");
+  assert.ok(res.payload.name.endsWith("𝐀𝐁"), "Supplementary glyphs stay intact");
+  assert.equal(res.payload.right_stick.bit_zones?.combat.radial_zones[0].bits, null);
+  assert.equal(res.payload.right_stick.bit_zones?.combat.radial_zones[3].bits, null);
+  assert.equal(res.payload.right_trigger.hysteresis, 0.05);
+  assert.equal(res.payload.right_trigger.actuation_point, 0.95);
+  assert.equal(res.payload.right_trigger.turbo_duty_pct, 75);
+  assert.equal(res.payload.right_trigger.min_pulse_ms, 40);
+  assert.equal(res.payload.right_bumper.chatter_guard_ms, 20);
+  assert.equal(res.payload.right_bumper.turbo_duty_pct, 25);
+  assert.equal(res.payload.gyro.tightening_dps, 5);
+  assert.equal(res.payload.gyro.smoothing_ms, 20);
+  assert.equal(res.payload.gyro.stick_anti_deadzone, 0.35);
+  assert.equal(res.payload.gyro.stick_curve_power, 2);
+  assert.equal(res.payload.lightbar.brightness_pct, 10);
+  assert.equal(res.payload.lightbar.speed_pct, 10);
 });

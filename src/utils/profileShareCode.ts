@@ -416,7 +416,7 @@ function sanitizeTextLabel(raw: unknown, maxLen: number, fallback: string): stri
       clean += ch;
     }
   }
-  clean = clean.trim().slice(0, maxLen).trim();
+  clean = Array.from(clean.trim()).slice(0, maxLen).join("").trim();
   return clean || fallback;
 }
 
@@ -569,7 +569,7 @@ function sanitizeBitLayer(raw: unknown, def: StickBitZoneLayer): StickBitZoneLay
     if (!isPlainRecord(z)) return { ...fb };
     return {
       end_pct: numIn(z.end_pct, 0.05, 1.0, fb.end_pct),
-      bits: z.bits === null ? null : intIn(z.bits, 2, 16, fb.bits ?? 12),
+      bits: z.bits === undefined ? fb.bits : z.bits === null ? null : intIn(z.bits, 2, 16, fb.bits ?? 12),
     };
   }) as [RadialBitZone, RadialBitZone, RadialBitZone, RadialBitZone];
 
@@ -638,8 +638,8 @@ function sanitizeStick(raw: unknown): ShareStickConfig {
     rc_filter: sanitizeRcFilter(r.rc_filter, def.rc_filter),
     snapback_filter: sanitizeSnapback(r.snapback_filter, def.snapback_filter),
     angle_correction: sanitizeAngleCorrection(r.angle_correction, def.angle_correction),
-    x_scale: numIn(r.x_scale, 0.1, 2.0, def.x_scale),
-    y_scale: numIn(r.y_scale, 0.1, 2.0, def.y_scale),
+    x_scale: numIn(r.x_scale, 0.5, 1.5, def.x_scale),
+    y_scale: numIn(r.y_scale, 0.5, 1.5, def.y_scale),
     point_adjustment: sanitizePointAdjustment(r.point_adjustment, def.point_adjustment!),
     aa_boost: numIn(r.aa_boost, 0, 1, def.aa_boost ?? 0),
     bit_zones: sanitizeBitZones(r.bit_zones, def.bit_zones!),
@@ -654,21 +654,21 @@ function sanitizeTrigger(raw: unknown): TriggerConfig {
     curve_mode: sanitizeCurveMode(r.curve_mode, def.curve_mode),
     control_points: sanitizeControlPoints(r.control_points, def.control_points),
     hair_mode: enumIn<HairTriggerMode>(r.hair_mode, ["off", "fixed", "adaptive"], def.hair_mode),
-    actuation_point: numIn(r.actuation_point, 0.01, 0.99, def.actuation_point),
-    fixed_max: numIn(r.fixed_max, 0.01, 0.99, def.fixed_max),
-    rapid_press_delta: numIn(r.rapid_press_delta, 0.005, 0.5, def.rapid_press_delta),
-    rapid_release_delta: numIn(r.rapid_release_delta, 0.005, 0.5, def.rapid_release_delta),
+    actuation_point: numIn(r.actuation_point, 0.005, 0.95, def.actuation_point),
+    fixed_max: numIn(r.fixed_max, 0.005, 1.0, def.fixed_max),
+    rapid_press_delta: numIn(r.rapid_press_delta, 0.01, 0.3, def.rapid_press_delta),
+    rapid_release_delta: numIn(r.rapid_release_delta, 0.03, 0.3, def.rapid_release_delta),
     physical_stop: enumIn<PhysicalTriggerStop>(
       r.physical_stop,
       ["off", "clicky_snap", "light_wall", "firm_wall"],
       def.physical_stop
     ),
-    hysteresis: numIn(r.hysteresis, 0, 0.25, def.hysteresis),
-    min_pulse_ms: numIn(r.min_pulse_ms, 0, 200, def.min_pulse_ms),
-    release_hold_ms: numIn(r.release_hold_ms, 0, 100, def.release_hold_ms),
+    hysteresis: numIn(r.hysteresis, 0, 0.05, def.hysteresis),
+    min_pulse_ms: numIn(r.min_pulse_ms, 0, 40, def.min_pulse_ms),
+    release_hold_ms: numIn(r.release_hold_ms, 0, 40, def.release_hold_ms),
     turbo_enabled: boolOr(r.turbo_enabled, def.turbo_enabled ?? false),
     turbo_rate_hz: numIn(r.turbo_rate_hz, 1, 30, def.turbo_rate_hz ?? 16),
-    turbo_duty_pct: numIn(r.turbo_duty_pct, 10, 90, def.turbo_duty_pct ?? 50),
+    turbo_duty_pct: numIn(r.turbo_duty_pct, 25, 75, def.turbo_duty_pct ?? 50),
     continuous_trigger: boolOr(r.continuous_trigger, def.continuous_trigger ?? false),
   };
 }
@@ -678,13 +678,13 @@ function sanitizeBumper(raw: unknown): BumperConfig {
   const r = isPlainRecord(raw) ? raw : {};
   return {
     stabilizer_enabled: boolOr(r.stabilizer_enabled, def.stabilizer_enabled),
-    press_deadzone_ms: numIn(r.press_deadzone_ms, 0, 50, def.press_deadzone_ms),
-    anti_deadzone_ms: numIn(r.anti_deadzone_ms, 0, 100, def.anti_deadzone_ms),
-    release_hold_ms: numIn(r.release_hold_ms, 0, 100, def.release_hold_ms),
-    chatter_guard_ms: numIn(r.chatter_guard_ms, 0, 100, def.chatter_guard_ms),
+    press_deadzone_ms: numIn(r.press_deadzone_ms, 0, 30, def.press_deadzone_ms),
+    anti_deadzone_ms: numIn(r.anti_deadzone_ms, 0, 60, def.anti_deadzone_ms),
+    release_hold_ms: numIn(r.release_hold_ms, 0, 60, def.release_hold_ms),
+    chatter_guard_ms: numIn(r.chatter_guard_ms, 0, 20, def.chatter_guard_ms),
     turbo_enabled: boolOr(r.turbo_enabled, def.turbo_enabled ?? false),
     turbo_rate_hz: numIn(r.turbo_rate_hz, 1, 30, def.turbo_rate_hz ?? 20),
-    turbo_duty_pct: numIn(r.turbo_duty_pct, 10, 90, def.turbo_duty_pct ?? 50),
+    turbo_duty_pct: numIn(r.turbo_duty_pct, 25, 75, def.turbo_duty_pct ?? 50),
     continuous_trigger: boolOr(r.continuous_trigger, def.continuous_trigger ?? false),
   };
 }
@@ -705,19 +705,19 @@ function sanitizeGyro(raw: unknown): ShareGyroConfig {
       def.activation
     ),
     space: enumIn<GyroSpace>(r.space, ["player_space", "local_yaw", "local_roll"], def.space),
-    sens_x: numIn(r.sens_x, 0.1, 12, def.sens_x),
-    sens_y: numIn(r.sens_y, 0.1, 12, def.sens_y),
+    sens_x: numIn(r.sens_x, 0.05, 16, def.sens_x),
+    sens_y: numIn(r.sens_y, 0.05, 16, def.sens_y),
     invert_x: boolOr(r.invert_x, def.invert_x),
     invert_y: boolOr(r.invert_y, def.invert_y),
-    tightening_dps: numIn(r.tightening_dps, 0, 20, def.tightening_dps),
-    smoothing_ms: numIn(r.smoothing_ms, 0, 50, def.smoothing_ms),
-    accel_curve: numIn(r.accel_curve, 0, 1, def.accel_curve),
-    stick_max_dps: numIn(r.stick_max_dps, 20, 600, def.stick_max_dps),
-    stick_anti_deadzone: numIn(r.stick_anti_deadzone, 0, 0.4, def.stick_anti_deadzone),
-    stick_curve_power: numIn(r.stick_curve_power, 0.25, 3, def.stick_curve_power),
+    tightening_dps: numIn(r.tightening_dps, 0, 5, def.tightening_dps),
+    smoothing_ms: numIn(r.smoothing_ms, 0, 20, def.smoothing_ms),
+    accel_curve: numIn(r.accel_curve, 0, 2, def.accel_curve),
+    stick_max_dps: numIn(r.stick_max_dps, 15, 500, def.stick_max_dps),
+    stick_anti_deadzone: numIn(r.stick_anti_deadzone, 0, 0.35, def.stick_anti_deadzone),
+    stick_curve_power: numIn(r.stick_curve_power, 0.4, 2, def.stick_curve_power),
     stick_blend_mode: enumIn<GyroStickBlend>(r.stick_blend_mode, ["additive", "max_priority"], def.stick_blend_mode),
-    mouse_counts_per_deg: numIn(r.mouse_counts_per_deg, 1, 80, def.mouse_counts_per_deg),
-    mouse_fov_scale: numIn(r.mouse_fov_scale, 0.1, 2, def.mouse_fov_scale),
+    mouse_counts_per_deg: numIn(r.mouse_counts_per_deg, 0.1, 100, def.mouse_counts_per_deg),
+    mouse_fov_scale: numIn(r.mouse_fov_scale, 0.2, 2, def.mouse_fov_scale),
     auto_bias_drift: boolOr(r.auto_bias_drift, def.auto_bias_drift),
   };
 }
@@ -739,8 +739,8 @@ function sanitizeLightbar(raw: unknown): LightbarConfig {
       intIn(c2[1], 0, 255, def.secondary[1]),
       intIn(c2[2], 0, 255, def.secondary[2]),
     ],
-    brightness_pct: intIn(r.brightness_pct, 0, 100, def.brightness_pct),
-    speed_pct: intIn(r.speed_pct, 1, 100, def.speed_pct),
+    brightness_pct: intIn(r.brightness_pct, 10, 100, def.brightness_pct),
+    speed_pct: intIn(r.speed_pct, 10, 100, def.speed_pct),
     player_leds: intIn(r.player_leds, 0, 31, def.player_leds),
   };
 }

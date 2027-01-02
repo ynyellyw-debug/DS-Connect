@@ -116,6 +116,7 @@ const slotDeck = ref<GameSlotEntry[]>([]);
 const activeSlotId = ref<SlotId | null>("P1");
 const modalSlotId = ref<SlotId | null>(null);
 const isModalSaving = ref(false);
+const modalImportResult = ref<{ seq: number; ok: boolean }>({ seq: 0, ok: false });
 const modalSlot = computed(
   () => slotDeck.value.find((s) => s.slotId === modalSlotId.value) ?? null
 );
@@ -246,77 +247,88 @@ async function onModalCloneProfile(sourceProfileName: string) {
 
 async function onImportShareCode(
   payload: DecodedSharePayload,
-  opts: { profileName: string; replaceActive: boolean },
+  opts: { profileName: string; replaceActive: boolean; sourceProfileName?: string },
   modalSlotTarget?: SlotId
 ) {
   if (!store.value) return;
-  await flushDiskSave();
-  const baseProf = store.value.profiles[store.value.active_index] ?? store.value.profiles[0];
-  if (!baseProf) return;
-  const built = buildProfileFromShareImport(baseProf, payload, opts.profileName);
-  const prevCount = store.value.profiles.length;
-  const prevName = baseProf.name;
+  if (modalSlotTarget) isModalSaving.value = true;
+  let importOk = false;
   try {
-    store.value = await invoke<ProfileStoreSnapshot>("import_profile", {
-      profile: built,
-      replaceActive: opts.replaceActive,
-    });
-  } catch (err) {
-    notifyApplied(String(err), "profile-import-err");
-    return;
-  }
-  await refreshCurveSamples();
-  const importedProf = store.value.profiles[store.value.active_index];
-  if (!importedProf) return;
+    await flushDiskSave();
+    if (opts.replaceActive && opts.sourceProfileName) {
+      const targetIdx = store.value.profiles.findIndex((p) => p.name === opts.sourceProfileName);
+      if (targetIdx >= 0 && targetIdx !== store.value.active_index) {
+        store.value = await invoke<ProfileStoreSnapshot>("switch_profile", { index: targetIdx });
+      }
+    }
+    const baseProf = store.value.profiles[store.value.active_index] ?? store.value.profiles[0];
+    if (!baseProf) return;
+    const built = buildProfileFromShareImport(baseProf, payload, opts.profileName);
+    const prevCount = store.value.profiles.length;
+    const prevName = baseProf.name;
+    try {
+      store.value = await invoke<ProfileStoreSnapshot>("import_profile", {
+        profile: built,
+        replaceActive: opts.replaceActive,
+      });
+    } catch (err) {
+      notifyApplied(String(err), "profile-import-err");
+      return;
+    }
+    await refreshCurveSamples();
+    const importedProf = store.value.profiles[store.value.active_index];
+    if (!importedProf) return;
 
-  const targetName = importedProf.name;
-  if (payload.gameTag) {
-    profileGameMap.value = setProfileGame(profileGameMap.value, targetName, payload.gameTag);
-  } else if (!opts.replaceActive && store.value.profiles.length > prevCount) {
-    profileGameMap.value = reconcileProfileGameMap(profileGameMap.value, {
-      type: "clone",
-      from: prevName,
-      to: targetName,
-    });
-  }
+    const targetName = importedProf.name;
+    if (payload.gameTag) {
+      profileGameMap.value = setProfileGame(profileGameMap.value, targetName, payload.gameTag);
+    } else if (!opts.replaceActive && store.value.profiles.length > prevCount) {
+      profileGameMap.value = reconcileProfileGameMap(profileGameMap.value, {
+        type: "clone",
+        from: prevName,
+        to: targetName,
+      });
+    }
 
-  if (modalSlotTarget) {
-    const nextDeck = slotDeck.value.map((s) => {
-      if (s.slotId !== modalSlotTarget) return s;
-      const nextGames =
-        payload.gameTag && !s.games.some((g) => g.toLowerCase() === payload.gameTag!.toLowerCase())
-          ? [payload.gameTag, ...s.games].slice(0, 3)
-          : s.games;
-      return {
-        ...s,
-        profileName: targetName,
-        games: nextGames,
-        activeGameIndex: payload.gameTag ? 0 : s.activeGameIndex,
-      };
-    });
-    slotDeck.value = nextDeck;
-    saveSlotDeck(nextDeck);
-    activeSlotId.value = modalSlotTarget;
-  } else if (opts.replaceActive && prevName !== targetName) {
-    slotDeck.value = reconcileSlotDeck(
-      slotDeck.value,
-      { type: "rename", from: prevName, to: targetName },
-      store.value.profiles
-    );
-    saveSlotDeck(slotDeck.value);
-    activeSlotId.value = resolveSlotForProfileSwitch(
-      slotDeck.value,
-      activeSlotId.value,
-      targetName
-    );
-  } else {
-    activeSlotId.value = resolveSlotForProfileSwitch(
-      slotDeck.value,
-      activeSlotId.value,
-      targetName
-    );
+    if (opts.replaceActive && prevName !== targetName) {
+      slotDeck.value = reconcileSlotDeck(
+        slotDeck.value,
+        { type: "rename", from: prevName, to: targetName },
+        store.value.profiles
+      );
+      saveSlotDeck(slotDeck.value);
+    }
+
+    if (modalSlotTarget) {
+      const nextDeck = slotDeck.value.map((s) => {
+        if (s.slotId !== modalSlotTarget) return s;
+        const nextGames =
+          payload.gameTag && !s.games.some((g) => g.toLowerCase() === payload.gameTag!.toLowerCase())
+            ? [payload.gameTag, ...s.games].slice(0, 3)
+            : s.games;
+        return {
+          ...s,
+          profileName: targetName,
+          games: nextGames,
+          activeGameIndex: payload.gameTag ? 0 : s.activeGameIndex,
+        };
+      });
+      slotDeck.value = nextDeck;
+      saveSlotDeck(nextDeck);
+      activeSlotId.value = modalSlotTarget;
+    } else {
+      activeSlotId.value = resolveSlotForProfileSwitch(
+        slotDeck.value,
+        activeSlotId.value,
+        targetName
+      );
+    }
+    importOk = true;
+    notifyApplied(t("share.importedToast", { name: targetName }), "profile-import");
+  } finally {
+    if (modalSlotTarget) isModalSaving.value = false;
+    modalImportResult.value = { seq: modalImportResult.value.seq + 1, ok: importOk };
   }
-  notifyApplied(t("share.importedToast", { name: targetName }), "profile-import");
 }
 
 async function onModalOpenFullCurve(pendingDraft: ProfileSlotModalDraft | null) {
@@ -2641,6 +2653,7 @@ onUnmounted(() => {
         :profiles="store.profiles"
         :active-slot-id="activeSlotId"
         :saving="isModalSaving"
+        :import-result="modalImportResult"
         @close="modalSlotId = null"
         @switch-modal-slot="onSwitchModalSlot"
         @save-apply="onSaveModalDraft"

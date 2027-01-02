@@ -605,6 +605,7 @@ impl ProfileStore {
         next.left_bumper.sanitize_finite();
         next.right_bumper.sanitize_finite();
         next.gyro.sanitize_finite();
+        clamp_imported_profile(&mut next);
 
         let clean_name = sanitize_profile_name(&next.name);
         if replace_active {
@@ -649,6 +650,123 @@ impl ProfileStore {
             n += 1;
         }
     }
+}
+
+fn clamp_imported_profile(prof: &mut ProfileState) {
+    for stick in [&mut prof.left_stick, &mut prof.right_stick] {
+        stick.deadzone.inner = stick.deadzone.inner.clamp(0.0, 0.49);
+        stick.deadzone.outer = stick
+            .deadzone
+            .outer
+            .clamp((stick.deadzone.inner + 0.05).min(1.0), 1.0);
+        stick.deadzone.anti_inner = stick.deadzone.anti_inner.clamp(0.0, 0.49);
+        stick.deadzone.anti_outer = stick
+            .deadzone
+            .anti_outer
+            .clamp((stick.deadzone.anti_inner + 0.05).min(1.0), 1.0);
+        match &mut stick.curve_mode {
+            CurveMode::Linear => {}
+            CurveMode::Concave { curvature }
+            | CurveMode::Convex { curvature }
+            | CurveMode::Custom { curvature } => {
+                *curvature = curvature.clamp(0.0, 1.0);
+            }
+        }
+        stick.control_points.truncate(8);
+        for pt in &mut stick.control_points {
+            pt.x = pt.x.clamp(0.01, 0.99);
+            pt.y = pt.y.clamp(0.0, 1.0);
+        }
+        stick.quantization_bits = stick.quantization_bits.map(|b| b.clamp(8, 12));
+        stick.anti_jitter = stick.anti_jitter.clamp(0.0, 1.0);
+        stick.x_scale = stick.x_scale.clamp(0.50, 1.50);
+        stick.y_scale = stick.y_scale.clamp(0.50, 1.50);
+        stick.aa_boost = stick.aa_boost.clamp(0.0, 1.0);
+        stick.point_adjustment.x_offset = stick.point_adjustment.x_offset.clamp(-0.20, 0.20);
+        stick.point_adjustment.y_offset = stick.point_adjustment.y_offset.clamp(-0.20, 0.20);
+        stick.angle_correction.angle_offset =
+            stick.angle_correction.angle_offset.clamp(-45.0, 45.0);
+        stick.angle_correction.snap_width = stick.angle_correction.snap_width.clamp(0.0, 15.0);
+        stick.angle_correction.user_map_count = stick.angle_correction.user_map_count.min(8);
+        stick.rc_filter.filter_value = stick.rc_filter.filter_value.clamp(-500, 500);
+        stick.rc_filter.idle_value = stick.rc_filter.idle_value.clamp(-500, 500);
+        stick.rc_filter.p1_vel = stick.rc_filter.p1_vel.clamp(1, 126);
+        stick.rc_filter.p1_value = stick.rc_filter.p1_value.clamp(-500, 500);
+        stick.rc_filter.p2_vel = stick
+            .rc_filter
+            .p2_vel
+            .clamp(stick.rc_filter.p1_vel + 1, 127);
+        stick.rc_filter.p2_value = stick.rc_filter.p2_value.clamp(-500, 500);
+        stick.rc_filter.max_speed_value = stick.rc_filter.max_speed_value.clamp(-500, 500);
+        stick.rc_filter.time_constant_ms = stick.rc_filter.time_constant_ms.clamp(0.0, 50.0);
+        stick.rc_filter.micro_threshold = stick.rc_filter.micro_threshold.clamp(0.0, 0.25);
+        stick.snapback_filter.strength = stick.snapback_filter.strength.clamp(0, 100);
+        stick.snapback_filter.sensitivity = stick.snapback_filter.sensitivity.clamp(1, 100);
+        stick.snapback_filter.time_ticks = stick.snapback_filter.time_ticks.clamp(1, 50);
+        stick.snapback_filter.rc_filter = stick.snapback_filter.rc_filter.clamp(0, 100);
+    }
+
+    for trig in [&mut prof.left_trigger, &mut prof.right_trigger] {
+        trig.deadzone.inner = trig.deadzone.inner.clamp(0.0, 0.49);
+        trig.deadzone.outer = trig
+            .deadzone
+            .outer
+            .clamp((trig.deadzone.inner + 0.05).min(1.0), 1.0);
+        trig.deadzone.anti_inner = trig.deadzone.anti_inner.clamp(0.0, 0.49);
+        trig.deadzone.anti_outer = trig
+            .deadzone
+            .anti_outer
+            .clamp((trig.deadzone.anti_inner + 0.05).min(1.0), 1.0);
+        match &mut trig.curve_mode {
+            CurveMode::Linear => {}
+            CurveMode::Concave { curvature }
+            | CurveMode::Convex { curvature }
+            | CurveMode::Custom { curvature } => {
+                *curvature = curvature.clamp(0.0, 1.0);
+            }
+        }
+        trig.control_points.truncate(8);
+        for pt in &mut trig.control_points {
+            pt.x = pt.x.clamp(0.01, 0.99);
+            pt.y = pt.y.clamp(0.0, 1.0);
+        }
+        trig.actuation_point = trig.actuation_point.clamp(0.005, 0.95);
+        trig.fixed_max = trig.fixed_max.clamp(0.005, 1.0);
+        trig.rapid_press_delta = trig.rapid_press_delta.clamp(0.01, 0.30);
+        trig.rapid_release_delta = trig.rapid_release_delta.clamp(0.03, 0.30);
+        trig.hysteresis = trig.hysteresis.clamp(0.0, 0.05);
+        trig.min_pulse_ms = trig.min_pulse_ms.clamp(0.0, 40.0);
+        trig.release_hold_ms = trig.release_hold_ms.clamp(0.0, 40.0);
+        trig.turbo_rate_hz = trig.turbo_rate_hz.clamp(1.0, 30.0);
+        trig.turbo_duty_pct = trig.turbo_duty_pct.clamp(25.0, 75.0);
+    }
+
+    for bmp in [&mut prof.left_bumper, &mut prof.right_bumper] {
+        bmp.press_deadzone_ms = bmp.press_deadzone_ms.clamp(0.0, 30.0);
+        bmp.anti_deadzone_ms = bmp.anti_deadzone_ms.clamp(0.0, 60.0);
+        bmp.release_hold_ms = bmp.release_hold_ms.clamp(0.0, 60.0);
+        bmp.chatter_guard_ms = bmp.chatter_guard_ms.clamp(0.0, 20.0);
+        bmp.turbo_rate_hz = bmp.turbo_rate_hz.clamp(1.0, 30.0);
+        bmp.turbo_duty_pct = bmp.turbo_duty_pct.clamp(25.0, 75.0);
+    }
+
+    prof.gyro.sens_x = prof.gyro.sens_x.clamp(0.05, 16.0);
+    prof.gyro.sens_y = prof.gyro.sens_y.clamp(0.05, 16.0);
+    prof.gyro.tightening_dps = prof.gyro.tightening_dps.clamp(0.0, 5.0);
+    prof.gyro.smoothing_ms = prof.gyro.smoothing_ms.clamp(0.0, 20.0);
+    prof.gyro.accel_curve = prof.gyro.accel_curve.clamp(0.0, 2.0);
+    prof.gyro.stick_max_dps = prof.gyro.stick_max_dps.clamp(15.0, 500.0);
+    prof.gyro.stick_anti_deadzone = prof.gyro.stick_anti_deadzone.clamp(0.0, 0.35);
+    prof.gyro.stick_curve_power = prof.gyro.stick_curve_power.clamp(0.4, 2.0);
+    prof.gyro.mouse_counts_per_deg = prof.gyro.mouse_counts_per_deg.clamp(0.1, 100.0);
+    prof.gyro.mouse_fov_scale = prof.gyro.mouse_fov_scale.clamp(0.2, 2.0);
+
+    prof.lightbar.brightness_pct = prof.lightbar.brightness_pct.clamp(10, 100);
+    prof.lightbar.speed_pct = prof.lightbar.speed_pct.clamp(10, 100);
+    prof.lightbar.player_leds = prof.lightbar.player_leds.clamp(0, 31);
+}
+
+impl ProfileStore {
 
     pub fn switch_to(&mut self, index: usize) -> bool {
         if index < self.profiles.len() {
@@ -1153,5 +1271,38 @@ mod tests {
         }
         assert!(store.import_profile(replacement.clone(), false).is_err());
         assert!(store.import_profile(replacement, true).is_ok());
+    }
+
+    #[test]
+    fn import_profile_clamps_extreme_finite_values_and_truncates_unicode_names_safely() {
+        let mut store = ProfileStore::default();
+        let mut incoming = ProfileState::default();
+        incoming.name = format!("{}★", "A".repeat(MAX_PROFILE_NAME_LEN));
+        incoming.right_stick.deadzone.inner = 1e300;
+        incoming.right_stick.deadzone.outer = 0.01;
+        incoming.right_stick.x_scale = 9999.0;
+        incoming.right_stick.y_scale = -50.0;
+        incoming.right_stick.point_adjustment.y_offset = -500.0;
+        incoming.right_stick.aa_boost = 99.0;
+        incoming.right_trigger.hysteresis = 99.0;
+        incoming.right_bumper.chatter_guard_ms = 99.0;
+        incoming.gyro.tightening_dps = 99.0;
+        incoming.lightbar.brightness_pct = 1;
+        incoming.lightbar.speed_pct = 2;
+
+        let idx = store.import_profile(incoming, false).unwrap();
+        let imported = &store.profiles[idx];
+        assert!(imported.name.chars().count() <= MAX_PROFILE_NAME_LEN);
+        assert!(imported.right_stick.deadzone.inner <= 0.49);
+        assert!(imported.right_stick.deadzone.outer >= imported.right_stick.deadzone.inner + 0.05);
+        assert_eq!(imported.right_stick.x_scale, 1.50);
+        assert_eq!(imported.right_stick.y_scale, 0.50);
+        assert_eq!(imported.right_stick.point_adjustment.y_offset, -0.20);
+        assert_eq!(imported.right_stick.aa_boost, 1.0);
+        assert_eq!(imported.right_trigger.hysteresis, 0.05);
+        assert_eq!(imported.right_bumper.chatter_guard_ms, 20.0);
+        assert_eq!(imported.gyro.tightening_dps, 5.0);
+        assert_eq!(imported.lightbar.brightness_pct, 10);
+        assert_eq!(imported.lightbar.speed_pct, 10);
     }
 }

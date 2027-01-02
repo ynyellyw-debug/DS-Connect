@@ -82,5 +82,16 @@ test("handlePreviewInvoke never returns undefined for mutating profile, filter p
   assert.equal(replaced.profiles.length, afterAppend.profiles.length);
   assert.equal(replaced.profiles[replaced.active_index].name, "Overwritten Slot");
   assert.equal(replaced.profiles[replaced.active_index].right_stick.calibration.center_x, 132.25);
+
+  while (boot.store.profiles.length < 64) {
+    handlePreviewInvoke(boot, "import_profile", { profile: { ...alien, name: `Fill ${boot.store.profiles.length}` }, replaceActive: false });
+  }
+  assert.throws(
+    () => handlePreviewInvoke(boot, "import_profile", { profile: { ...alien, name: "Overflow" }, replaceActive: false }),
+    /Maximum profile limit/i
+  );
+  const atCapReplace = handlePreviewInvoke(boot, "import_profile", { profile: { ...alien, name: "Still Allowed" }, replaceActive: true }) as typeof afterAppend;
+  assert.equal(atCapReplace.profiles.length, 64);
+  assert.equal(atCapReplace.profiles[atCapReplace.active_index].name, "Still Allowed");
 });
 

@@ -31,6 +31,7 @@ const props = defineProps<{
   profiles: readonly ProfileState[];
   activeSlotId: SlotId | null;
   saving?: boolean;
+  importResult?: { seq: number; ok: boolean };
 }>();
 
 const emit = defineEmits<{
@@ -41,7 +42,7 @@ const emit = defineEmits<{
   "open-full-curve": [draft: ProfileSlotModalDraft | null];
   "import-profile": [
     payload: DecodedSharePayload,
-    opts: { profileName: string; replaceActive: boolean },
+    opts: { profileName: string; replaceActive: boolean; sourceProfileName?: string },
     slotId?: SlotId,
   ];
   notify: [msg: string, flashKey?: string];
@@ -254,6 +255,7 @@ function onTogglePointAdj(checked: boolean) {
 function onRequestClose() {
   if (props.saving) return;
   pendingSlotTarget.value = null;
+  pendingImportModalRefresh.value = false;
   emit("close");
 }
 
@@ -298,12 +300,13 @@ function onCloneSourceProfile() {
   emit("clone-profile", draft.value.profileName);
 }
 
-// Allow parent rebind after clone or import updates props.profiles / slot.profileName
+// Reset or rehydrate draft deterministically when modal import attempt settles
 watch(
-  () => [props.slot?.profileName, props.profiles] as const,
+  () => props.importResult?.seq,
   () => {
-    if (pendingImportModalRefresh.value && props.open && props.slot) {
-      pendingImportModalRefresh.value = false;
+    if (!pendingImportModalRefresh.value) return;
+    pendingImportModalRefresh.value = false;
+    if (props.importResult?.ok && props.open && props.slot) {
       hydrateDraftFromProps();
     }
   }
@@ -505,7 +508,7 @@ onUnmounted(() => window.removeEventListener("keydown", onKeyDown));
                   :game-tag="activeGameTitle"
                   compact
                   :disabled="saving"
-                  @import-profile="(payload, opts) => { pendingImportModalRefresh = true; emit('import-profile', payload, opts, draft?.slotId); }"
+                  @import-profile="(payload, opts) => { pendingImportModalRefresh = true; emit('import-profile', payload, { ...opts, sourceProfileName: draft?.profileName }, draft?.slotId); }"
                   @notify="(msg, fk) => emit('notify', msg, fk)"
                 />
               </div>
